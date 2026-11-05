@@ -1,0 +1,227 @@
+{
+  "@@locale": "en",
+  "cancel": "Cancel",
+  "close": "Close",
+  "retry": "Retry",
+  "gotIt": "Got it",
+  "done": "Done",
+  "settings": "Settings",
+  "filters": "Filters",
+  "segmentLabel": "Clip {number}",
+  "@segmentLabel": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "segmentReplacing": "{label}, being replaced",
+  "@segmentReplacing": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteAllTitle": "Delete all clips?",
+  "deleteAllBody": "{count, plural, =1{The recorded clip will be deleted. This can't be undone.} other{All {count} recorded clips will be deleted. This can't be undone.}}",
+  "@deleteAllBody": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "deleteAll": "Delete all",
+  "deleteAllTooltip": "Delete all clips",
+  "deleteLastSegment": "Delete last clip",
+  "deleteSegment": "Delete clip {number}",
+  "@deleteSegment": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "torchUnavailable": "Flash only with the back camera",
+  "torchTurnOff": "Turn flash off",
+  "torchTurnOn": "Flash while recording",
+  "preparingVideo": "Preparing the video…",
+  "recordToReplace": "Record to replace clip {number}",
+  "@recordToReplace": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "finishTooltip": "Done: join clips",
+  "swapCameras": "Swap cameras",
+  "switchCamera": "Switch camera",
+  "dualCameras": "2 cameras",
+  "dualCamerasTooltip": "Record with both cameras",
+  "gestures": "Gestures",
+  "gesturesTurnOff": "Turn off gesture control",
+  "gesturesTurnOn": "Record with hand gestures",
+  "gesturesHelpTitle": "Record with gestures",
+  "gesturesHelpBody": "Show your hand to the camera and hold the sign for a moment. With the back camera, the flash blinks to confirm.",
+  "gestureOpenPalm": "Open palm: starts or stops recording",
+  "gestureOk": "OK: ends the clip",
+  "errorPermissions": "Camera and microphone access is needed.",
+  "errorCameraOpen": "Couldn't open the camera or microphone.",
+  "errorStart": "Couldn't start recording. Try again.",
+  "errorStop": "Nothing was recorded. Hold a little longer.",
+  "errorImportTooLong": "The video is longer than the time left.",
+  "errorImport": "Couldn't use that video.",
+  "errorBackground": "Couldn't apply the background.",
+  "errorDualUnsupported": "This phone can't use both cameras at once.",
+  "errorDualResolution": "This phone can't record in {resolution} with both cameras. Lower the resolution in Settings.",
+  "@errorDualResolution": {
+    "placeholders": {
+      "resolution": {
+        "type": "String"
+      }
+    }
+  },
+  "errorDualFailed": "Couldn't use both cameras at once.",
+  "replaceSegmentTitle": "Replace clip {number}",
+  "@replaceSegmentTitle": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "rerecord": "Record it again",
+  "rerecordHint": "Your next recording takes its place",
+  "fromGallery": "Video from the gallery",
+  "useOtherSegment": "Use another clip",
+  "trimHint": "Drag the ends to cut the start or the end.",
+  "trimStart": "Start {time}",
+  "@trimStart": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "trimKeeps": "Keeps {duration}",
+  "@trimKeeps": {
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "trimEnd": "End {time}",
+  "@trimEnd": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "useWholeSegment": "Use the whole clip",
+  "trimSegmentTitle": "Trim clip {number}",
+  "@trimSegmentTitle": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "segmentTitle": "Clip {number} · {duration}",
+  "@segmentTitle": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      },
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "replace": "Replace",
+  "trim": "Trim",
+  "delete": "Delete",
+  "apply": "Apply",
+  "keep": "Keep",
+  "recordingValue": "Recording",
+  "recordButtonHint": "Tap to record or press and hold; slide up to zoom",
+  "pipLabel": "Second camera: tap to swap, drag to move it",
+  "yourVideo": "Your video",
+  "newVideo": "New video",
+  "save": "Save",
+  "saved": "Saved",
+  "joiningSegments": "Joining clips…",
+  "errorExport": "Couldn't export the video.",
+  "noSpeech": "No speech was found in the video.",
+  "errorCaptions": "Couldn't generate the subtitles.",
+  "errorGeneric": "Something went wrong. Try again.",
+  "errorSave": "Couldn't save the video.",
+  "savedToPhotos": "Video saved to Photos: in {app}, pick the newest one from your gallery.",
+  "@savedToPhotos": {
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "appNotInstalled": "{app} isn't installed; choose where to share.",
+  "@appNotInstalled": {
+    "placeholders": {
+      "app": {
+        "type": "String"
+      }
+    }
+  },
+  "generatingCaptions": "Generating subtitles…",
+  "generateCaptions": "Generate subtitles with AI",
+  "captionsInVideo": "Subtitles in the video",
+  "captionsOnHint": "They'll show in the video you save or share.",
+  "captionsOffHint": "The video will be saved without subtitles.",
+  "editText": "Edit text",
+  "shareOn": "Share on",
+  "more": "More",
+  "changeSettingsTitle": "Change settings?",
+  "changeSettingsBody": "{count, plural, =1{All clips in a video must have the same resolution and fps. 1 clip will be deleted.} other{All clips in a video must have the same resolution and fps. {count} clips will be deleted.}}",
+  "@changeSettingsBody": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "change": "Change",
+  "videoResolution": "Video resolution",
+  "no4kEffects": "This phone can't record in 4K with effects.",
+  "no4kDual": "This phone doesn't record in 4K with both cameras.",
+  "resolutionHint": "More resolution = more quality and bigger files.",
+  "frameRateTitle": "Frames per second",
+  "frameRateHint": "24 fps: film look · 30 fps: standard · 60 fps: smoother motion.",
+  "no60fps": "This phone doesn't record at 60 fps in {resolution}.",
+  "@no60fps": {
+    "placeholders": {
+      "resolution": {
+        "type": "String"
+      }
+    }
+  },
+  "backgrounds": "Backgrounds",
+  "filtersHint": "Remove or blur the background behind you, or swap it for a photo or a video.",
+  "backgroundNone": "None",
+  "backgroundPhoto": "Photo",
+  "backgroundVideo": "Video",
+  "backgroundBlur": "Blur",
+  "blurAmount": "Blur {percent} %",
+  "@blurAmount": {
+    "placeholders": {
+      "percent": {
+        "type": "int"
+      }
+    }
+  },
+  "editCaptions": "Edit subtitles",
+  "noCaptionsLeft": "No subtitles left.",
+  "removePhrase": "Remove this phrase"
+}

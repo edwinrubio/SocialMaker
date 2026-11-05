@@ -1,6 +1,8 @@
 import 'package:bg_camera/bg_camera.dart';
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_localizations.dart';
+
 /// Touch target over the second camera's window, which the native renderer
 /// draws into the preview (and the recording). Tap swaps the cameras; drag
 /// moves the window itself, live, and it stays where it is released.
@@ -100,9 +102,7 @@ class _PipOverlayState extends State<PipOverlay> {
               rect: rect,
               child: Semantics(
                 button: true,
-                label:
-                    'Segunda cámara: toca para intercambiar, '
-                    'arrástrala para moverla',
+                label: AppLocalizations.of(context).pipLabel,
                 child: GestureDetector(
                   key: const Key('pip-window'),
                   behavior: HitTestBehavior.opaque,

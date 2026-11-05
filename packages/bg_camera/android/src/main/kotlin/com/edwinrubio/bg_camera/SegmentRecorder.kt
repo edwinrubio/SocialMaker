@@ -34,6 +34,29 @@ object Recordings {
     fun clear(context: Context) {
         dir(context).listFiles()?.forEach { it.delete() }
     }
+
+    /** Saves the first frame of [video] next to it as a small JPEG. */
+    fun writeThumbnail(video: File): String? =
+        runCatching {
+            val retriever = MediaMetadataRetriever()
+            try {
+                retriever.setDataSource(video.path)
+                val frame = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return null
+                val scale = THUMBNAIL_SIZE.toFloat() / maxOf(frame.width, frame.height)
+                val small =
+                    Bitmap.createScaledBitmap(frame, (frame.width * scale).toInt(), (frame.height * scale).toInt(), true)
+                val file = File(video.path.removeSuffix(".mp4") + ".jpg")
+                file.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+                file.path
+            } finally {
+                retriever.release()
+            }
+        }.getOrElse {
+            Log.w("bg_camera", "Thumbnail failed", it)
+            null
+        }
+
+    private const val THUMBNAIL_SIZE = 240
 }
 
 class RecordedSegment(
@@ -151,7 +174,7 @@ class SegmentRecorder(
                 check(muxerStarted && lastVideoUs >= 0) { "Segment too short" }
                 muxer.stop()
             }
-            return RecordedSegment(output.path, (lastVideoUs - firstVideoUs) / 1000, writeThumbnail())
+            return RecordedSegment(output.path, (lastVideoUs - firstVideoUs) / 1000, Recordings.writeThumbnail(output))
         } catch (e: Exception) {
             output.delete()
             throw e
@@ -166,27 +189,6 @@ class SegmentRecorder(
         release()
         output.delete()
     }
-
-    /** Saves the first frame next to the video as a small JPEG. */
-    private fun writeThumbnail(): String? =
-        runCatching {
-            val retriever = MediaMetadataRetriever()
-            try {
-                retriever.setDataSource(output.path)
-                val frame = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return null
-                val scale = THUMBNAIL_SIZE.toFloat() / maxOf(frame.width, frame.height)
-                val small =
-                    Bitmap.createScaledBitmap(frame, (frame.width * scale).toInt(), (frame.height * scale).toInt(), true)
-                val file = File(output.path.removeSuffix(".mp4") + ".jpg")
-                file.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 80, it) }
-                file.path
-            } finally {
-                retriever.release()
-            }
-        }.getOrElse {
-            Log.w(TAG, "Thumbnail failed", it)
-            null
-        }
 
     private fun captureAudio() {
         try {
@@ -327,7 +329,6 @@ class SegmentRecorder(
         const val TIMEOUT_US = 10_000L
         const val MAX_IDLE_ROUNDS = 100
         const val AUDIO_JOIN_TIMEOUT_MS = 2_000L
-        const val THUMBNAIL_SIZE = 240
         const val TAG = "bg_camera"
     }
 }

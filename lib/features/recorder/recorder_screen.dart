@@ -1,8 +1,11 @@
 import 'package:bg_camera/bg_camera.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../export/export_screen.dart';
 import '../filters/filters_sheet.dart';
+import '../gestures/hand_gesture.dart';
+import '../../l10n/app_localizations.dart';
 import '../settings/settings_sheet.dart';
 import '../segments/segment_strip.dart';
 import '../segments/segment_viewer.dart';
@@ -32,7 +35,10 @@ class _RecorderScreenState extends State<RecorderScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) _controller.stopSegment();
+    if (state != AppLifecycleState.resumed) {
+      _controller.stopSegment();
+      _controller.setGesturesEnabled(false);
+    }
   }
 
   @override
@@ -52,42 +58,66 @@ class _RecorderScreenState extends State<RecorderScreen>
   );
 
   /// Shows the fragment full screen (highlighted in the strip meanwhile);
-  /// the user keeps, trims or deletes it there.
+  /// the user keeps, trims, replaces or deletes it there.
   Future<void> _openSegment(int index) async {
     final c = _controller;
     if (c.selectedIndex != index) c.toggleSelection(index);
-    final decision = await showSegmentViewer(context, c.segments[index], index);
-    if (decision is DeleteSegment) {
-      c.removeSegmentAt(index);
-      return;
-    }
-    if (decision case TrimSegment(:final start, :final end)) {
-      c.trimSegmentAt(index, start, end);
-    }
+    final decision = await showSegmentViewer(context, c.segments, index);
     if (c.selectedIndex == index) c.toggleSelection(index);
+    switch (decision) {
+      case DeleteSegment():
+        c.removeSegmentAt(index);
+      case TrimSegment(:final start, :final end):
+        c.trimSegmentAt(index, start, end);
+      case RerecordSegment():
+        c.beginReplace(index);
+      case ReplaceFromGallery():
+        final video = await ImagePicker().pickVideo(
+          source: ImageSource.gallery,
+        );
+        if (video != null) await c.replaceWithImported(index, video.path);
+      case ReplaceWithSegment(:final sourceIndex):
+        c.replaceWithCopy(index, sourceIndex);
+      case null:
+    }
+  }
+
+  static const _gesturesHelpKey = 'gestures-help-seen';
+
+  /// The first time, explains the signs before turning gestures on.
+  Future<void> _toggleGestures() async {
+    final c = _controller;
+    if (!c.gesturesEnabled && await c.settings.read(_gesturesHelpKey) == null) {
+      if (!mounted) return;
+      final ok = await showModalBottomSheet<bool>(
+        context: context,
+        backgroundColor: Brand.night,
+        showDragHandle: true,
+        builder: (context) => const _GesturesHelp(),
+      );
+      if (ok != true) return;
+      await c.settings.write(_gesturesHelpKey, '1');
+    }
+    await c.toggleGestures();
   }
 
   Future<void> _deleteAllSegments() async {
     final count = _controller.segments.length;
+    final l = AppLocalizations.of(context);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('¿Borrar todos los fragmentos?'),
-        content: Text(
-          count == 1
-              ? 'Se borrará el fragmento grabado. No se puede deshacer.'
-              : 'Se borrarán los $count fragmentos grabados. '
-                    'No se puede deshacer.',
-        ),
+        title: Text(l.deleteAllTitle),
+        content: Text(l.deleteAllBody(count)),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancelar'),
+            child: Text(l.cancel),
           ),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: Brand.pink),
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Borrar todo'),
+            child: Text(l.deleteAll),
           ),
         ],
       ),
@@ -137,7 +167,7 @@ class _RecorderScreenState extends State<RecorderScreen>
                 _CameraPreview(preview: preview)
               else
                 _Placeholder(
-                  error: _controller.error,
+                  error: _errorText(context),
                   onRetry: _controller.initialize,
                 ),
               if (preview != null && _controller.dualEnabled)
@@ -158,8 +188,31 @@ class _RecorderScreenState extends State<RecorderScreen>
     );
   }
 
+  /// The controller's last error, in the user's language.
+  String? _errorText(BuildContext context) {
+    final error = _controller.error;
+    if (error == null) return null;
+    final l = AppLocalizations.of(context);
+    return switch (error) {
+      RecorderError.permissions => l.errorPermissions,
+      RecorderError.cameraOpen => l.errorCameraOpen,
+      RecorderError.startFailed => l.errorStart,
+      RecorderError.stopFailed => l.errorStop,
+      RecorderError.importTooLong => l.errorImportTooLong,
+      RecorderError.importFailed => l.errorImport,
+      RecorderError.background => l.errorBackground,
+      RecorderError.dualUnsupported => l.errorDualUnsupported,
+      RecorderError.dualResolution => l.errorDualResolution(
+        _controller.resolution.label,
+      ),
+      RecorderError.dualFailed => l.errorDualFailed,
+    };
+  }
+
   Widget _buildOverlay() {
     final c = _controller;
+    final l = AppLocalizations.of(context);
+    final error = _errorText(context);
     final idle = !c.isRecording;
     final hasSegments = c.segments.isNotEmpty;
     return Padding(
@@ -171,7 +224,21 @@ class _RecorderScreenState extends State<RecorderScreen>
             current: c.currentSegmentDuration,
             max: c.maxDuration,
           ),
-          if (c.error != null && c.preview != null)
+          Align(
+            alignment: Alignment.centerRight,
+            child: _ControlButton(
+              key: const Key('torch'),
+              icon: c.torchOn ? Icons.flash_on : Icons.flash_off,
+              tooltip: !c.torchSupported
+                  ? l.torchUnavailable
+                  : c.torchOn
+                  ? l.torchTurnOff
+                  : l.torchTurnOn,
+              color: c.torchOn ? Brand.orange : Colors.white,
+              onPressed: c.torchSupported ? c.toggleTorch : null,
+            ),
+          ),
+          if (error != null && c.preview != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
               child: DecoratedBox(
@@ -184,11 +251,52 @@ class _RecorderScreenState extends State<RecorderScreen>
                     horizontal: 10,
                     vertical: 6,
                   ),
-                  child: Text(c.error!, textAlign: TextAlign.center),
+                  child: Text(error, textAlign: TextAlign.center),
                 ),
               ),
             ),
           const Spacer(),
+          if (c.lastGesture case final gesture?)
+            Text(
+              gesture.emoji,
+              key: const Key('gesture-feedback'),
+              style: const TextStyle(fontSize: 64),
+            ),
+          if (c.importing)
+            _Banner(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Brand.pink,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Text(l.preparingVideo),
+                ],
+              ),
+            ),
+          if (c.replaceTarget case final target?)
+            _Banner(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(l.recordToReplace(target + 1)),
+                  if (idle)
+                    TextButton(
+                      key: const Key('cancel-replace'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: Brand.orange,
+                      ),
+                      onPressed: c.cancelReplace,
+                      child: Text(l.cancel),
+                    ),
+                ],
+              ),
+            ),
           if (hasSegments) ...[
             Row(
               children: [
@@ -196,14 +304,16 @@ class _RecorderScreenState extends State<RecorderScreen>
                   child: SegmentStrip(
                     segments: c.segments,
                     selectedIndex: c.selectedIndex,
-                    onTap: idle ? _openSegment : (_) {},
+                    replacingIndex: c.replaceTarget,
+                    onTap: idle && !c.importing ? _openSegment : (_) {},
+                    onReorder: idle && !c.importing ? c.moveSegment : null,
                   ),
                 ),
                 const SizedBox(width: 8),
                 _ControlButton(
                   key: const Key('delete-all-segments'),
                   icon: Icons.delete_sweep_outlined,
-                  tooltip: 'Borrar todos los fragmentos',
+                  tooltip: l.deleteAllTooltip,
                   onPressed: idle ? _deleteAllSegments : null,
                 ),
               ],
@@ -217,8 +327,8 @@ class _RecorderScreenState extends State<RecorderScreen>
               _ControlButton(
                 icon: Icons.backspace_outlined,
                 tooltip: c.selectedIndex == null
-                    ? 'Borrar último fragmento'
-                    : 'Borrar fragmento ${c.selectedIndex! + 1}',
+                    ? l.deleteLastSegment
+                    : l.deleteSegment(c.selectedIndex! + 1),
                 onPressed: hasSegments && idle
                     ? c.removeSelectedOrLastSegment
                     : null,
@@ -232,15 +342,13 @@ class _RecorderScreenState extends State<RecorderScreen>
               ),
               _ControlButton(
                 icon: Icons.check_circle,
-                tooltip: 'Listo: unir fragmentos',
+                tooltip: l.finishTooltip,
                 color: Brand.pink,
                 onPressed: hasSegments && idle ? _finish : null,
               ),
               _ControlButton(
                 icon: Icons.cameraswitch_outlined,
-                tooltip: c.dualEnabled
-                    ? 'Intercambiar cámaras'
-                    : 'Cambiar cámara',
+                tooltip: c.dualEnabled ? l.swapCameras : l.switchCamera,
                 onPressed: c.preview != null ? c.switchCamera : null,
               ),
             ],
@@ -254,7 +362,7 @@ class _RecorderScreenState extends State<RecorderScreen>
               children: [
                 _PillButton(
                   icon: Icons.auto_awesome,
-                  label: 'Filtros',
+                  label: l.filters,
                   active: c.backgroundType != BackgroundType.none,
                   onPressed: idle && c.preview != null ? _openFilters : null,
                 ),
@@ -262,19 +370,30 @@ class _RecorderScreenState extends State<RecorderScreen>
                 _PillButton(
                   icon: Icons.settings_outlined,
                   label: '${c.resolution.label} · ${c.frameRate.fps}',
-                  tooltip: 'Configuración',
+                  tooltip: l.settings,
                   onPressed: idle && c.preview != null ? _openSettings : null,
                 ),
                 const SizedBox(width: 8),
                 _PillButton(
                   icon: Icons.picture_in_picture_alt_outlined,
-                  label: '2 cámaras',
-                  tooltip: 'Grabar con las dos cámaras',
+                  label: l.dualCameras,
+                  tooltip: l.dualCamerasTooltip,
                   active: c.dualEnabled,
                   busy: c.switchingDual,
                   onPressed: idle && c.preview != null && !c.switchingDual
                       ? c.toggleDual
                       : null,
+                ),
+                const SizedBox(width: 8),
+                _PillButton(
+                  key: const Key('gestures'),
+                  icon: Icons.back_hand_outlined,
+                  label: l.gestures,
+                  tooltip: c.gesturesEnabled
+                      ? l.gesturesTurnOff
+                      : l.gesturesTurnOn,
+                  active: c.gesturesEnabled,
+                  onPressed: c.preview != null ? _toggleGestures : null,
                 ),
               ],
             ),
@@ -341,6 +460,7 @@ class _ControlButton extends StatelessWidget {
 
 class _PillButton extends StatelessWidget {
   const _PillButton({
+    super.key,
     required this.icon,
     required this.label,
     required this.onPressed,
@@ -403,6 +523,86 @@ class _PillButton extends StatelessWidget {
   }
 }
 
+/// Short notice above the fragment strip.
+class _Banner extends StatelessWidget {
+  const _Banner({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Colors.black54,
+          borderRadius: BorderRadius.circular(8),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 32),
+            child: Center(widthFactor: 1, child: child),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// What each hand sign does, shown before gestures are first turned on.
+class _GesturesHelp extends StatelessWidget {
+  const _GesturesHelp();
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    Widget row(HandGesture gesture, String text) => ListTile(
+      leading: Text(gesture.emoji, style: const TextStyle(fontSize: 32)),
+      title: Text(text),
+    );
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(4, 0, 4, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Text(
+                l.gesturesHelpTitle,
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Text(
+                l.gesturesHelpBody,
+                style: const TextStyle(color: Colors.white70),
+              ),
+            ),
+            row(HandGesture.openPalm, l.gestureOpenPalm),
+            row(HandGesture.ok, l.gestureOk),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: FilledButton(
+                key: const Key('gestures-help-ok'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: Brand.pink,
+                  minimumSize: const Size.fromHeight(48),
+                ),
+                onPressed: () => Navigator.pop(context, true),
+                child: Text(l.gotIt),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 class _CameraPreview extends StatelessWidget {
   const _CameraPreview({required this.preview});
 
@@ -442,7 +642,10 @@ class _Placeholder extends StatelessWidget {
           children: [
             Text(error, textAlign: TextAlign.center),
             const SizedBox(height: 16),
-            FilledButton(onPressed: onRetry, child: const Text('Reintentar')),
+            FilledButton(
+              onPressed: onRetry,
+              child: Text(AppLocalizations.of(context).retry),
+            ),
           ],
         ),
       ),

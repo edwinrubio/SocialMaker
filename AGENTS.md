@@ -45,7 +45,9 @@ Commits). Docs de Hearness, planes y comunicación con el humano en **español**
 - No cambiar bundle id iOS (`com.edwinrubio.socialMaker`) / applicationId Android
   (`com.edwinrubio.social_maker`) ni configuración de
   firma (Team, keystores, provisioning) sin aprobación.
-- No subir builds a App Store / Play Store ni TestFlight.
+- Subir builds a App Store / Play Store / TestFlight solo cuando el usuario lo pida
+  explícitamente; enviar a revisión de Apple o publicar en producción requiere su
+  confirmación aparte.
 - No agregar dependencias con licencia **GPL** (por eso no se usa ffmpeg-kit GPL).
 - No mandar video/audio del usuario a ningún servicio remoto: todo el procesamiento es local.
 

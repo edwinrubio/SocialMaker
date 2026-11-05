@@ -1,0 +1,750 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:intl/intl.dart' as intl;
+
+import 'app_localizations_en.dart';
+import 'app_localizations_es.dart';
+import 'app_localizations_pt.dart';
+
+// ignore_for_file: type=lint
+
+/// Callers can lookup localized strings with an instance of AppLocalizations
+/// returned by `AppLocalizations.of(context)`.
+///
+/// Applications need to include `AppLocalizations.delegate()` in their app's
+/// `localizationDelegates` list, and the locales they support in the app's
+/// `supportedLocales` list. For example:
+///
+/// ```dart
+/// import 'l10n/app_localizations.dart';
+///
+/// return MaterialApp(
+///   localizationsDelegates: AppLocalizations.localizationsDelegates,
+///   supportedLocales: AppLocalizations.supportedLocales,
+///   home: MyApplicationHome(),
+/// );
+/// ```
+///
+/// ## Update pubspec.yaml
+///
+/// Please make sure to update your pubspec.yaml to include the following
+/// packages:
+///
+/// ```yaml
+/// dependencies:
+///   # Internationalization support.
+///   flutter_localizations:
+///     sdk: flutter
+///   intl: any # Use the pinned version from flutter_localizations
+///
+///   # Rest of dependencies
+/// ```
+///
+/// ## iOS Applications
+///
+/// iOS applications define key application metadata, including supported
+/// locales, in an Info.plist file that is built into the application bundle.
+/// To configure the locales supported by your app, you’ll need to edit this
+/// file.
+///
+/// First, open your project’s ios/Runner.xcworkspace Xcode workspace file.
+/// Then, in the Project Navigator, open the Info.plist file under the Runner
+/// project’s Runner folder.
+///
+/// Next, select the Information Property List item, select Add Item from the
+/// Editor menu, then select Localizations from the pop-up menu.
+///
+/// Select and expand the newly-created Localizations item then, for each
+/// locale your application supports, add a new item and select the locale
+/// you wish to add from the pop-up menu in the Value field. This list should
+/// be consistent with the languages listed in the AppLocalizations.supportedLocales
+/// property.
+abstract class AppLocalizations {
+  AppLocalizations(String locale)
+    : localeName = intl.Intl.canonicalizedLocale(locale.toString());
+
+  final String localeName;
+
+  static AppLocalizations of(BuildContext context) {
+    return Localizations.of<AppLocalizations>(context, AppLocalizations)!;
+  }
+
+  static const LocalizationsDelegate<AppLocalizations> delegate =
+      _AppLocalizationsDelegate();
+
+  /// A list of this localizations delegate along with the default localizations
+  /// delegates.
+  ///
+  /// Returns a list of localizations delegates containing this delegate along with
+  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
+  /// and GlobalWidgetsLocalizations.delegate.
+  ///
+  /// Additional delegates can be added by appending to this list in
+  /// MaterialApp. This list does not have to be used at all if a custom list
+  /// of delegates is preferred or required.
+  static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
+      <LocalizationsDelegate<dynamic>>[
+        delegate,
+        GlobalMaterialLocalizations.delegate,
+        GlobalCupertinoLocalizations.delegate,
+        GlobalWidgetsLocalizations.delegate,
+      ];
+
+  /// A list of this localizations delegate's supported locales.
+  static const List<Locale> supportedLocales = <Locale>[
+    Locale('en'),
+    Locale('es'),
+    Locale('pt'),
+  ];
+
+  /// No description provided for @cancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get cancel;
+
+  /// No description provided for @close.
+  ///
+  /// In en, this message translates to:
+  /// **'Close'**
+  String get close;
+
+  /// No description provided for @retry.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry'**
+  String get retry;
+
+  /// No description provided for @gotIt.
+  ///
+  /// In en, this message translates to:
+  /// **'Got it'**
+  String get gotIt;
+
+  /// No description provided for @done.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get done;
+
+  /// No description provided for @settings.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings'**
+  String get settings;
+
+  /// No description provided for @filters.
+  ///
+  /// In en, this message translates to:
+  /// **'Filters'**
+  String get filters;
+
+  /// No description provided for @segmentLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Clip {number}'**
+  String segmentLabel(int number);
+
+  /// No description provided for @segmentReplacing.
+  ///
+  /// In en, this message translates to:
+  /// **'{label}, being replaced'**
+  String segmentReplacing(String label);
+
+  /// No description provided for @deleteAllTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete all clips?'**
+  String get deleteAllTitle;
+
+  /// No description provided for @deleteAllBody.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{The recorded clip will be deleted. This can\'t be undone.} other{All {count} recorded clips will be deleted. This can\'t be undone.}}'**
+  String deleteAllBody(int count);
+
+  /// No description provided for @deleteAll.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete all'**
+  String get deleteAll;
+
+  /// No description provided for @deleteAllTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete all clips'**
+  String get deleteAllTooltip;
+
+  /// No description provided for @deleteLastSegment.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete last clip'**
+  String get deleteLastSegment;
+
+  /// No description provided for @deleteSegment.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete clip {number}'**
+  String deleteSegment(int number);
+
+  /// No description provided for @torchUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'Flash only with the back camera'**
+  String get torchUnavailable;
+
+  /// No description provided for @torchTurnOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn flash off'**
+  String get torchTurnOff;
+
+  /// No description provided for @torchTurnOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Flash while recording'**
+  String get torchTurnOn;
+
+  /// No description provided for @preparingVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing the video…'**
+  String get preparingVideo;
+
+  /// No description provided for @recordToReplace.
+  ///
+  /// In en, this message translates to:
+  /// **'Record to replace clip {number}'**
+  String recordToReplace(int number);
+
+  /// No description provided for @finishTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Done: join clips'**
+  String get finishTooltip;
+
+  /// No description provided for @swapCameras.
+  ///
+  /// In en, this message translates to:
+  /// **'Swap cameras'**
+  String get swapCameras;
+
+  /// No description provided for @switchCamera.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch camera'**
+  String get switchCamera;
+
+  /// No description provided for @dualCameras.
+  ///
+  /// In en, this message translates to:
+  /// **'2 cameras'**
+  String get dualCameras;
+
+  /// No description provided for @dualCamerasTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Record with both cameras'**
+  String get dualCamerasTooltip;
+
+  /// No description provided for @gestures.
+  ///
+  /// In en, this message translates to:
+  /// **'Gestures'**
+  String get gestures;
+
+  /// No description provided for @gesturesTurnOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn off gesture control'**
+  String get gesturesTurnOff;
+
+  /// No description provided for @gesturesTurnOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Record with hand gestures'**
+  String get gesturesTurnOn;
+
+  /// No description provided for @gesturesHelpTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Record with gestures'**
+  String get gesturesHelpTitle;
+
+  /// No description provided for @gesturesHelpBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Show your hand to the camera and hold the sign for a moment. With the back camera, the flash blinks to confirm.'**
+  String get gesturesHelpBody;
+
+  /// No description provided for @gestureOpenPalm.
+  ///
+  /// In en, this message translates to:
+  /// **'Open palm: starts or stops recording'**
+  String get gestureOpenPalm;
+
+  /// No description provided for @gestureOk.
+  ///
+  /// In en, this message translates to:
+  /// **'OK: ends the clip'**
+  String get gestureOk;
+
+  /// No description provided for @errorPermissions.
+  ///
+  /// In en, this message translates to:
+  /// **'Camera and microphone access is needed.'**
+  String get errorPermissions;
+
+  /// No description provided for @errorCameraOpen.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t open the camera or microphone.'**
+  String get errorCameraOpen;
+
+  /// No description provided for @errorStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t start recording. Try again.'**
+  String get errorStart;
+
+  /// No description provided for @errorStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing was recorded. Hold a little longer.'**
+  String get errorStop;
+
+  /// No description provided for @errorImportTooLong.
+  ///
+  /// In en, this message translates to:
+  /// **'The video is longer than the time left.'**
+  String get errorImportTooLong;
+
+  /// No description provided for @errorImport.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t use that video.'**
+  String get errorImport;
+
+  /// No description provided for @errorBackground.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t apply the background.'**
+  String get errorBackground;
+
+  /// No description provided for @errorDualUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This phone can\'t use both cameras at once.'**
+  String get errorDualUnsupported;
+
+  /// No description provided for @errorDualResolution.
+  ///
+  /// In en, this message translates to:
+  /// **'This phone can\'t record in {resolution} with both cameras. Lower the resolution in Settings.'**
+  String errorDualResolution(String resolution);
+
+  /// No description provided for @errorDualFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t use both cameras at once.'**
+  String get errorDualFailed;
+
+  /// No description provided for @replaceSegmentTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace clip {number}'**
+  String replaceSegmentTitle(int number);
+
+  /// No description provided for @rerecord.
+  ///
+  /// In en, this message translates to:
+  /// **'Record it again'**
+  String get rerecord;
+
+  /// No description provided for @rerecordHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Your next recording takes its place'**
+  String get rerecordHint;
+
+  /// No description provided for @fromGallery.
+  ///
+  /// In en, this message translates to:
+  /// **'Video from the gallery'**
+  String get fromGallery;
+
+  /// No description provided for @useOtherSegment.
+  ///
+  /// In en, this message translates to:
+  /// **'Use another clip'**
+  String get useOtherSegment;
+
+  /// No description provided for @trimHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Drag the ends to cut the start or the end.'**
+  String get trimHint;
+
+  /// No description provided for @trimStart.
+  ///
+  /// In en, this message translates to:
+  /// **'Start {time}'**
+  String trimStart(String time);
+
+  /// No description provided for @trimKeeps.
+  ///
+  /// In en, this message translates to:
+  /// **'Keeps {duration}'**
+  String trimKeeps(String duration);
+
+  /// No description provided for @trimEnd.
+  ///
+  /// In en, this message translates to:
+  /// **'End {time}'**
+  String trimEnd(String time);
+
+  /// No description provided for @useWholeSegment.
+  ///
+  /// In en, this message translates to:
+  /// **'Use the whole clip'**
+  String get useWholeSegment;
+
+  /// No description provided for @trimSegmentTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Trim clip {number}'**
+  String trimSegmentTitle(int number);
+
+  /// No description provided for @segmentTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Clip {number} · {duration}'**
+  String segmentTitle(int number, String duration);
+
+  /// No description provided for @replace.
+  ///
+  /// In en, this message translates to:
+  /// **'Replace'**
+  String get replace;
+
+  /// No description provided for @trim.
+  ///
+  /// In en, this message translates to:
+  /// **'Trim'**
+  String get trim;
+
+  /// No description provided for @delete.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete'**
+  String get delete;
+
+  /// No description provided for @apply.
+  ///
+  /// In en, this message translates to:
+  /// **'Apply'**
+  String get apply;
+
+  /// No description provided for @keep.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep'**
+  String get keep;
+
+  /// No description provided for @recordingValue.
+  ///
+  /// In en, this message translates to:
+  /// **'Recording'**
+  String get recordingValue;
+
+  /// No description provided for @recordButtonHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to record or press and hold; slide up to zoom'**
+  String get recordButtonHint;
+
+  /// No description provided for @pipLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Second camera: tap to swap, drag to move it'**
+  String get pipLabel;
+
+  /// No description provided for @yourVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Your video'**
+  String get yourVideo;
+
+  /// No description provided for @newVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'New video'**
+  String get newVideo;
+
+  /// No description provided for @save.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get save;
+
+  /// No description provided for @saved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved'**
+  String get saved;
+
+  /// No description provided for @joiningSegments.
+  ///
+  /// In en, this message translates to:
+  /// **'Joining clips…'**
+  String get joiningSegments;
+
+  /// No description provided for @errorExport.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t export the video.'**
+  String get errorExport;
+
+  /// No description provided for @noSpeech.
+  ///
+  /// In en, this message translates to:
+  /// **'No speech was found in the video.'**
+  String get noSpeech;
+
+  /// No description provided for @errorCaptions.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t generate the subtitles.'**
+  String get errorCaptions;
+
+  /// No description provided for @errorGeneric.
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong. Try again.'**
+  String get errorGeneric;
+
+  /// No description provided for @errorSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save the video.'**
+  String get errorSave;
+
+  /// No description provided for @savedToPhotos.
+  ///
+  /// In en, this message translates to:
+  /// **'Video saved to Photos: in {app}, pick the newest one from your gallery.'**
+  String savedToPhotos(String app);
+
+  /// No description provided for @appNotInstalled.
+  ///
+  /// In en, this message translates to:
+  /// **'{app} isn\'t installed; choose where to share.'**
+  String appNotInstalled(String app);
+
+  /// No description provided for @generatingCaptions.
+  ///
+  /// In en, this message translates to:
+  /// **'Generating subtitles…'**
+  String get generatingCaptions;
+
+  /// No description provided for @generateCaptions.
+  ///
+  /// In en, this message translates to:
+  /// **'Generate subtitles with AI'**
+  String get generateCaptions;
+
+  /// No description provided for @captionsInVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Subtitles in the video'**
+  String get captionsInVideo;
+
+  /// No description provided for @captionsOnHint.
+  ///
+  /// In en, this message translates to:
+  /// **'They\'ll show in the video you save or share.'**
+  String get captionsOnHint;
+
+  /// No description provided for @captionsOffHint.
+  ///
+  /// In en, this message translates to:
+  /// **'The video will be saved without subtitles.'**
+  String get captionsOffHint;
+
+  /// No description provided for @editText.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit text'**
+  String get editText;
+
+  /// No description provided for @shareOn.
+  ///
+  /// In en, this message translates to:
+  /// **'Share on'**
+  String get shareOn;
+
+  /// No description provided for @more.
+  ///
+  /// In en, this message translates to:
+  /// **'More'**
+  String get more;
+
+  /// No description provided for @changeSettingsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Change settings?'**
+  String get changeSettingsTitle;
+
+  /// No description provided for @changeSettingsBody.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{All clips in a video must have the same resolution and fps. 1 clip will be deleted.} other{All clips in a video must have the same resolution and fps. {count} clips will be deleted.}}'**
+  String changeSettingsBody(int count);
+
+  /// No description provided for @change.
+  ///
+  /// In en, this message translates to:
+  /// **'Change'**
+  String get change;
+
+  /// No description provided for @videoResolution.
+  ///
+  /// In en, this message translates to:
+  /// **'Video resolution'**
+  String get videoResolution;
+
+  /// No description provided for @no4kEffects.
+  ///
+  /// In en, this message translates to:
+  /// **'This phone can\'t record in 4K with effects.'**
+  String get no4kEffects;
+
+  /// No description provided for @no4kDual.
+  ///
+  /// In en, this message translates to:
+  /// **'This phone doesn\'t record in 4K with both cameras.'**
+  String get no4kDual;
+
+  /// No description provided for @resolutionHint.
+  ///
+  /// In en, this message translates to:
+  /// **'More resolution = more quality and bigger files.'**
+  String get resolutionHint;
+
+  /// No description provided for @frameRateTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Frames per second'**
+  String get frameRateTitle;
+
+  /// No description provided for @frameRateHint.
+  ///
+  /// In en, this message translates to:
+  /// **'24 fps: film look · 30 fps: standard · 60 fps: smoother motion.'**
+  String get frameRateHint;
+
+  /// No description provided for @no60fps.
+  ///
+  /// In en, this message translates to:
+  /// **'This phone doesn\'t record at 60 fps in {resolution}.'**
+  String no60fps(String resolution);
+
+  /// No description provided for @backgrounds.
+  ///
+  /// In en, this message translates to:
+  /// **'Backgrounds'**
+  String get backgrounds;
+
+  /// No description provided for @filtersHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove or blur the background behind you, or swap it for a photo or a video.'**
+  String get filtersHint;
+
+  /// No description provided for @backgroundNone.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get backgroundNone;
+
+  /// No description provided for @backgroundPhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo'**
+  String get backgroundPhoto;
+
+  /// No description provided for @backgroundVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Video'**
+  String get backgroundVideo;
+
+  /// No description provided for @backgroundBlur.
+  ///
+  /// In en, this message translates to:
+  /// **'Blur'**
+  String get backgroundBlur;
+
+  /// No description provided for @blurAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'Blur {percent} %'**
+  String blurAmount(int percent);
+
+  /// No description provided for @editCaptions.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit subtitles'**
+  String get editCaptions;
+
+  /// No description provided for @noCaptionsLeft.
+  ///
+  /// In en, this message translates to:
+  /// **'No subtitles left.'**
+  String get noCaptionsLeft;
+
+  /// No description provided for @removePhrase.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this phrase'**
+  String get removePhrase;
+}
+
+class _AppLocalizationsDelegate
+    extends LocalizationsDelegate<AppLocalizations> {
+  const _AppLocalizationsDelegate();
+
+  @override
+  Future<AppLocalizations> load(Locale locale) {
+    return SynchronousFuture<AppLocalizations>(lookupAppLocalizations(locale));
+  }
+
+  @override
+  bool isSupported(Locale locale) =>
+      <String>['en', 'es', 'pt'].contains(locale.languageCode);
+
+  @override
+  bool shouldReload(_AppLocalizationsDelegate old) => false;
+}
+
+AppLocalizations lookupAppLocalizations(Locale locale) {
+  // Lookup logic when only language code is specified.
+  switch (locale.languageCode) {
+    case 'en':
+      return AppLocalizationsEn();
+    case 'es':
+      return AppLocalizationsEs();
+    case 'pt':
+      return AppLocalizationsPt();
+  }
+
+  throw FlutterError(
+    'AppLocalizations.delegate failed to load unsupported locale "$locale". This is likely '
+    'an issue with the localizations generation tool. Please file an issue '
+    'on GitHub with a reproducible sample app and the gen-l10n configuration '
+    'that was used.',
+  );
+}

@@ -51,7 +51,7 @@ android {
 
     androidResources {
         // MediaPipe memory-maps the model, which requires it uncompressed.
-        noCompress += "tflite"
+        noCompress += listOf("tflite", "task")
     }
 
     testOptions {
@@ -84,8 +84,14 @@ dependencies {
     implementation("androidx.camera:camera-camera2:$cameraxVersion")
     implementation("androidx.camera:camera-lifecycle:$cameraxVersion")
     implementation("androidx.media3:media3-exoplayer:$media3Version")
+    // Converting gallery videos to the recording's format, and merging when formats differ.
+    implementation("androidx.media3:media3-transformer:$media3Version")
+    implementation("androidx.media3:media3-effect:$media3Version")
+    implementation("androidx.media3:media3-common:$media3Version")
     implementation("androidx.exifinterface:exifinterface:1.4.1")
     implementation("com.google.ai.edge.litert:litert:1.4.1")
+    // Hand landmarks for gesture control (Apache 2.0; CPU delegate).
+    implementation("com.google.mediapipe:tasks-vision:0.10.35")
     testImplementation("org.jetbrains.kotlin:kotlin-test")
     testImplementation("org.mockito:mockito-core:5.0.0")
 }

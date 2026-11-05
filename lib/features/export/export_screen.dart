@@ -13,6 +13,7 @@ import '../recorder/recorder_controller.dart';
 import '../subtitles/caption_grouper.dart';
 import '../subtitles/captions_editor.dart';
 import '../../brand.dart';
+import '../../l10n/app_localizations.dart';
 
 /// Merges the fragments, previews the result, optionally adds subtitles, and
 /// saves or shares it.
@@ -27,7 +28,7 @@ class ExportScreen extends StatefulWidget {
 
 class _ExportScreenState extends State<ExportScreen> {
   String? _path;
-  String? _error;
+  bool _failed = false;
   VideoPlayerController? _player;
 
   bool _subtitlesSupported = false;
@@ -43,6 +44,8 @@ class _ExportScreenState extends State<ExportScreen> {
   bool _saved = false;
 
   BgCamera get _camera => widget.controller.camera;
+
+  AppLocalizations get _l => AppLocalizations.of(context);
 
   @override
   void initState() {
@@ -75,7 +78,8 @@ class _ExportScreenState extends State<ExportScreen> {
         _player = player;
       });
     } on PlatformException catch (e) {
-      setState(() => _error = e.message ?? 'No se pudo exportar el video.');
+      debugPrint('export failed: ${e.message}');
+      if (mounted) setState(() => _failed = true);
     }
   }
 
@@ -91,9 +95,10 @@ class _ExportScreenState extends State<ExportScreen> {
         _captions = captions;
         _includeCaptions = true;
       });
-      if (captions.isEmpty) _snack('No se detectó voz en el video.');
+      if (captions.isEmpty) _snack(_l.noSpeech);
     } on PlatformException catch (e) {
-      _snack('No se pudieron generar los subtítulos: ${e.message}');
+      debugPrint('transcribe failed: ${e.message}');
+      _snack(_l.errorCaptions);
     } finally {
       if (mounted) setState(() => _transcribing = false);
     }
@@ -124,9 +129,11 @@ class _ExportScreenState extends State<ExportScreen> {
     try {
       await action(await _finalPath());
     } on PlatformException catch (e) {
-      _snack('Algo falló: ${e.message}');
+      debugPrint('share/save failed: ${e.message}');
+      _snack(_l.errorGeneric);
     } on GalException catch (e) {
-      _snack('No se pudo guardar: ${e.type.message}');
+      debugPrint('save failed: ${e.type.message}');
+      _snack(_l.errorSave);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -145,12 +152,10 @@ class _ExportScreenState extends State<ExportScreen> {
           return;
         case ShareOutcome.openedSaved:
           if (mounted) setState(() => _saved = true);
-          _snack(
-            'Video guardado en Fotos: en $label elige el más reciente de tu galería.',
-          );
+          _snack(_l.savedToPhotos(label));
           return;
         case ShareOutcome.notInstalled:
-          _snack('$label no está instalada; elige dónde compartir.');
+          _snack(_l.appNotInstalled(label));
       }
     }
     if (!mounted) return;
@@ -178,13 +183,11 @@ class _ExportScreenState extends State<ExportScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final l = _l;
     final ready = _path != null && !_busy;
     return Scaffold(
       backgroundColor: Colors.black,
-      appBar: AppBar(
-        backgroundColor: Colors.black,
-        title: const Text('Tu video'),
-      ),
+      appBar: AppBar(backgroundColor: Colors.black, title: Text(l.yourVideo)),
       body: Column(
         children: [
           Expanded(child: Center(child: _buildPreview())),
@@ -202,7 +205,7 @@ class _ExportScreenState extends State<ExportScreen> {
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 16),
                       ),
-                      child: const Text('Nuevo video'),
+                      child: Text(l.newVideo),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -219,7 +222,7 @@ class _ExportScreenState extends State<ExportScreen> {
                               child: CircularProgressIndicator(strokeWidth: 2),
                             )
                           : Icon(_saved ? Icons.check : Icons.download),
-                      label: Text(_saved ? 'Guardado' : 'Guardar'),
+                      label: Text(_saved ? l.saved : l.save),
                     ),
                   ),
                 ],
@@ -232,21 +235,20 @@ class _ExportScreenState extends State<ExportScreen> {
   }
 
   Widget _buildPreview() {
-    final error = _error;
-    if (error != null) {
+    if (_failed) {
       return Padding(
         padding: const EdgeInsets.all(32),
-        child: Text(error, textAlign: TextAlign.center),
+        child: Text(_l.errorExport, textAlign: TextAlign.center),
       );
     }
     final player = _player;
     if (player == null) {
-      return const Column(
+      return Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          CircularProgressIndicator(),
-          SizedBox(height: 16),
-          Text('Uniendo fragmentos…'),
+          const CircularProgressIndicator(),
+          const SizedBox(height: 16),
+          Text(_l.joiningSegments),
         ],
       );
     }
@@ -265,6 +267,7 @@ class _ExportScreenState extends State<ExportScreen> {
   }
 
   Widget _buildSubtitlesRow() {
+    final l = _l;
     final captions = _captions;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
@@ -296,9 +299,7 @@ class _ExportScreenState extends State<ExportScreen> {
                           )
                         : const Icon(Icons.closed_caption_outlined),
                     label: Text(
-                      _transcribing
-                          ? 'Generando subtítulos…'
-                          : 'Generar subtítulos con IA',
+                      _transcribing ? l.generatingCaptions : l.generateCaptions,
                     ),
                   ),
                 ),
@@ -310,11 +311,9 @@ class _ExportScreenState extends State<ExportScreen> {
                   child: SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     secondary: const Icon(Icons.closed_caption_outlined),
-                    title: const Text('Subtítulos en el video'),
+                    title: Text(l.captionsInVideo),
                     subtitle: Text(
-                      _includeCaptions
-                          ? 'Se verán en el video que guardes o compartas.'
-                          : 'El video se guardará sin subtítulos.',
+                      _includeCaptions ? l.captionsOnHint : l.captionsOffHint,
                       style: const TextStyle(color: Colors.white60),
                     ),
                     value: _includeCaptions,
@@ -326,7 +325,7 @@ class _ExportScreenState extends State<ExportScreen> {
                 TextButton.icon(
                   onPressed: _busy ? null : _editCaptions,
                   icon: const Icon(Icons.edit_outlined, size: 18),
-                  label: const Text('Editar texto'),
+                  label: Text(l.editText),
                 ),
               ],
             ),
@@ -339,16 +338,26 @@ class _ExportScreenState extends State<ExportScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text('Compartir en', style: TextStyle(color: Colors.white70)),
+          Text(_l.shareOn, style: const TextStyle(color: Colors.white70)),
           const SizedBox(height: 8),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
             children: [
-              for (final (app, label, icon, color) in const [
-                ('tiktok', 'TikTok', Icons.music_note, Color(0xFF25F4EE)),
-                ('instagram', 'Instagram', Icons.camera_alt, Color(0xFFE1306C)),
-                ('youtube', 'Shorts', Icons.play_arrow, Color(0xFFFF0000)),
-                (null, 'Más', Icons.ios_share, Colors.white70),
+              for (final (app, label, icon, color) in [
+                ('tiktok', 'TikTok', Icons.music_note, const Color(0xFF25F4EE)),
+                (
+                  'instagram',
+                  'Instagram',
+                  Icons.camera_alt,
+                  const Color(0xFFE1306C),
+                ),
+                (
+                  'youtube',
+                  'Shorts',
+                  Icons.play_arrow,
+                  const Color(0xFFFF0000),
+                ),
+                (null, _l.more, Icons.ios_share, Colors.white70),
               ])
                 _ShareButton(
                   label: label,

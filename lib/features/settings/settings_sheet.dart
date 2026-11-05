@@ -1,6 +1,8 @@
 import 'package:bg_camera/bg_camera.dart';
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_localizations.dart';
+
 /// What the recording settings sheet changes.
 typedef VideoSettings = ({
   VideoResolution resolution,
@@ -63,23 +65,20 @@ class _SettingsSheet extends StatelessWidget {
       return;
     }
     if (fragmentCount > 0) {
+      final l = AppLocalizations.of(context);
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: const Text('¿Cambiar la configuración?'),
-          content: Text(
-            'Todos los fragmentos de un video deben tener la misma resolución '
-            'y los mismos fps. Se borrará${fragmentCount == 1 ? '' : 'n'} '
-            '$fragmentCount fragmento${fragmentCount == 1 ? '' : 's'}.',
-          ),
+          title: Text(l.changeSettingsTitle),
+          content: Text(l.changeSettingsBody(fragmentCount)),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancelar'),
+              child: Text(l.cancel),
             ),
             FilledButton(
               onPressed: () => Navigator.pop(context, true),
-              child: const Text('Cambiar'),
+              child: Text(l.change),
             ),
           ],
         ),
@@ -91,6 +90,7 @@ class _SettingsSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final hint = theme.textTheme.bodySmall?.copyWith(color: Colors.white60);
     final rates = frameRatesFor(current.resolution);
@@ -101,9 +101,9 @@ class _SettingsSheet extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Configuración', style: theme.textTheme.titleLarge),
+            Text(l.settings, style: theme.textTheme.titleLarge),
             const SizedBox(height: 16),
-            Text('Resolución del video', style: theme.textTheme.titleSmall),
+            Text(l.videoResolution, style: theme.textTheme.titleSmall),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
@@ -124,14 +124,14 @@ class _SettingsSheet extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               !supportedResolutions.contains(VideoResolution.p2160)
-                  ? 'Este teléfono no puede grabar en 4K con efectos.'
+                  ? l.no4kEffects
                   : !_available(VideoResolution.p2160)
-                  ? 'Este teléfono no graba en 4K con las dos cámaras.'
-                  : 'Más resolución = más calidad y archivos más grandes.',
+                  ? l.no4kDual
+                  : l.resolutionHint,
               style: hint,
             ),
             const SizedBox(height: 20),
-            Text('Fotogramas por segundo', style: theme.textTheme.titleSmall),
+            Text(l.frameRateTitle, style: theme.textTheme.titleSmall),
             const SizedBox(height: 8),
             Wrap(
               spacing: 8,
@@ -152,10 +152,8 @@ class _SettingsSheet extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               rates.contains(VideoFrameRate.fps60)
-                  ? '24 fps: aspecto de cine · 30 fps: estándar · '
-                        '60 fps: movimiento más fluido.'
-                  : 'Este teléfono no graba a 60 fps en '
-                        '${current.resolution.label}.',
+                  ? l.frameRateHint
+                  : l.no60fps(current.resolution.label),
               style: hint,
             ),
           ],

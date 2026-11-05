@@ -16,10 +16,10 @@ SocialMaker es una app para grabar videos por fragmentos. Está hecha para funci
 
 **Niños:** la app no está dirigida a menores de 13 años y no recopila datos de nadie.
 
-**Contacto:** [CORREO DE SOPORTE]
+**Contacto:** contact@duelig.com
 
 ---
 
 # Privacy Policy — SocialMaker
 
-SocialMaker collects **no data**: no accounts, analytics, ads or servers. Camera and microphone are used only to record; recordings stay on your phone. Photos are accessed only when you pick a background or save an export. Captions on iPhone are transcribed on-device by Apple's models and your voice is never sent to a server. Sharing hands the video to the app you choose, whose policy then applies. Contact: [CORREO DE SOPORTE]
+SocialMaker collects **no data**: no accounts, analytics, ads or servers. Camera and microphone are used only to record; recordings stay on your phone. Photos are accessed only when you pick a background or save an export. Captions on iPhone are transcribed on-device by Apple's models and your voice is never sent to a server. Sharing hands the video to the app you choose, whose policy then applies. Contact: contact@duelig.com

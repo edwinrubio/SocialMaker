@@ -1,6 +1,8 @@
 import 'package:bg_camera/bg_camera.dart';
 import 'package:flutter/material.dart';
 
+import '../../l10n/app_localizations.dart';
+
 /// Lets the user fix each phrase's text (or delete it) before it is burned in.
 /// Resolves to the edited list, or null if dismissed.
 Future<List<Caption>?> showCaptionsEditor(
@@ -61,6 +63,7 @@ class _CaptionsEditorState extends State<_CaptionsEditor> {
 
   @override
   Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: ConstrainedBox(
@@ -76,19 +79,19 @@ class _CaptionsEditorState extends State<_CaptionsEditor> {
                 child: Row(
                   children: [
                     Text(
-                      'Editar subtítulos',
+                      l.editCaptions,
                       style: Theme.of(context).textTheme.titleLarge,
                     ),
                     const Spacer(),
-                    FilledButton(onPressed: _save, child: const Text('Listo')),
+                    FilledButton(onPressed: _save, child: Text(l.done)),
                   ],
                 ),
               ),
               Flexible(
                 child: _captions.isEmpty
-                    ? const Padding(
-                        padding: EdgeInsets.all(32),
-                        child: Text('No quedan subtítulos.'),
+                    ? Padding(
+                        padding: const EdgeInsets.all(32),
+                        child: Text(l.noCaptionsLeft),
                       )
                     : ListView.separated(
                         shrinkWrap: true,
@@ -129,7 +132,7 @@ class _CaptionsEditorState extends State<_CaptionsEditor> {
                                 ),
                               ),
                               IconButton(
-                                tooltip: 'Quitar esta frase',
+                                tooltip: l.removePhrase,
                                 onPressed: () => _remove(index),
                                 icon: const Icon(Icons.delete_outline),
                               ),

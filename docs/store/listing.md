@@ -8,7 +8,7 @@
 
 **Descripción:**
 
-Graba tus videos como en TikTok, por partes, y únelos en un solo clip listo para compartir.
+Graba tus videos por partes y únelos en un solo clip listo para compartir.
 
 • Toca para grabar o mantén presionado. Desliza hacia arriba mientras grabas para hacer zoom.
 • Revisa cada fragmento a pantalla completa, adelántalo y decide si lo conservas o lo borras.
@@ -19,7 +19,7 @@ Graba tus videos como en TikTok, por partes, y únelos en un solo clip listo par
 
 Privado por diseño: todo se procesa en tu teléfono. SocialMaker no tiene cuentas, no sube tus videos ni tu voz a ningún servidor y no recopila datos.
 
-**Palabras clave (App Store, máx. 100):** grabar,video,fragmentos,tiktok,reels,shorts,fondo,desenfoque,subtitulos,editor
+**Palabras clave (App Store, máx. 100):** grabar,video,fragmentos,fondo,desenfoque,subtitulos,editor
 
 **Categoría:** Foto y video (App Store) · Video Players & Editors (Play)
 **Clasificación:** 4+ (App Store) · Todos / PEGI 3 (cuestionario IARC: sin contenido sensible)
@@ -32,7 +32,7 @@ Privado por diseño: todo se procesa en tu teléfono. SocialMaker no tiene cuent
 
 **Description:**
 
-Record your videos TikTok-style, in parts, and merge them into one clip ready to share.
+Record your videos in parts and merge them into one clip ready to share.
 
 • Tap to record or hold. Slide up while recording to zoom.
 • Review each fragment full screen, scrub through it and keep it or delete it.
@@ -43,4 +43,4 @@ Record your videos TikTok-style, in parts, and merge them into one clip ready to
 
 Private by design: everything is processed on your phone. No accounts, no uploads of your videos or voice, no data collection.
 
-**Keywords:** record,video,fragments,tiktok,reels,shorts,background,blur,captions,editor
+**Keywords:** record,video,fragments,background,blur,captions,editor

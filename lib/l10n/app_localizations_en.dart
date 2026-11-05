@@ -1,0 +1,371 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for English (`en`).
+class AppLocalizationsEn extends AppLocalizations {
+  AppLocalizationsEn([String locale = 'en']) : super(locale);
+
+  @override
+  String get cancel => 'Cancel';
+
+  @override
+  String get close => 'Close';
+
+  @override
+  String get retry => 'Retry';
+
+  @override
+  String get gotIt => 'Got it';
+
+  @override
+  String get done => 'Done';
+
+  @override
+  String get settings => 'Settings';
+
+  @override
+  String get filters => 'Filters';
+
+  @override
+  String segmentLabel(int number) {
+    return 'Clip $number';
+  }
+
+  @override
+  String segmentReplacing(String label) {
+    return '$label, being replaced';
+  }
+
+  @override
+  String get deleteAllTitle => 'Delete all clips?';
+
+  @override
+  String deleteAllBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'All $count recorded clips will be deleted. This can\'t be undone.',
+      one: 'The recorded clip will be deleted. This can\'t be undone.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get deleteAll => 'Delete all';
+
+  @override
+  String get deleteAllTooltip => 'Delete all clips';
+
+  @override
+  String get deleteLastSegment => 'Delete last clip';
+
+  @override
+  String deleteSegment(int number) {
+    return 'Delete clip $number';
+  }
+
+  @override
+  String get torchUnavailable => 'Flash only with the back camera';
+
+  @override
+  String get torchTurnOff => 'Turn flash off';
+
+  @override
+  String get torchTurnOn => 'Flash while recording';
+
+  @override
+  String get preparingVideo => 'Preparing the video…';
+
+  @override
+  String recordToReplace(int number) {
+    return 'Record to replace clip $number';
+  }
+
+  @override
+  String get finishTooltip => 'Done: join clips';
+
+  @override
+  String get swapCameras => 'Swap cameras';
+
+  @override
+  String get switchCamera => 'Switch camera';
+
+  @override
+  String get dualCameras => '2 cameras';
+
+  @override
+  String get dualCamerasTooltip => 'Record with both cameras';
+
+  @override
+  String get gestures => 'Gestures';
+
+  @override
+  String get gesturesTurnOff => 'Turn off gesture control';
+
+  @override
+  String get gesturesTurnOn => 'Record with hand gestures';
+
+  @override
+  String get gesturesHelpTitle => 'Record with gestures';
+
+  @override
+  String get gesturesHelpBody =>
+      'Show your hand to the camera and hold the sign for a moment. With the back camera, the flash blinks to confirm.';
+
+  @override
+  String get gestureOpenPalm => 'Open palm: starts or stops recording';
+
+  @override
+  String get gestureOk => 'OK: ends the clip';
+
+  @override
+  String get errorPermissions => 'Camera and microphone access is needed.';
+
+  @override
+  String get errorCameraOpen => 'Couldn\'t open the camera or microphone.';
+
+  @override
+  String get errorStart => 'Couldn\'t start recording. Try again.';
+
+  @override
+  String get errorStop => 'Nothing was recorded. Hold a little longer.';
+
+  @override
+  String get errorImportTooLong => 'The video is longer than the time left.';
+
+  @override
+  String get errorImport => 'Couldn\'t use that video.';
+
+  @override
+  String get errorBackground => 'Couldn\'t apply the background.';
+
+  @override
+  String get errorDualUnsupported =>
+      'This phone can\'t use both cameras at once.';
+
+  @override
+  String errorDualResolution(String resolution) {
+    return 'This phone can\'t record in $resolution with both cameras. Lower the resolution in Settings.';
+  }
+
+  @override
+  String get errorDualFailed => 'Couldn\'t use both cameras at once.';
+
+  @override
+  String replaceSegmentTitle(int number) {
+    return 'Replace clip $number';
+  }
+
+  @override
+  String get rerecord => 'Record it again';
+
+  @override
+  String get rerecordHint => 'Your next recording takes its place';
+
+  @override
+  String get fromGallery => 'Video from the gallery';
+
+  @override
+  String get useOtherSegment => 'Use another clip';
+
+  @override
+  String get trimHint => 'Drag the ends to cut the start or the end.';
+
+  @override
+  String trimStart(String time) {
+    return 'Start $time';
+  }
+
+  @override
+  String trimKeeps(String duration) {
+    return 'Keeps $duration';
+  }
+
+  @override
+  String trimEnd(String time) {
+    return 'End $time';
+  }
+
+  @override
+  String get useWholeSegment => 'Use the whole clip';
+
+  @override
+  String trimSegmentTitle(int number) {
+    return 'Trim clip $number';
+  }
+
+  @override
+  String segmentTitle(int number, String duration) {
+    return 'Clip $number · $duration';
+  }
+
+  @override
+  String get replace => 'Replace';
+
+  @override
+  String get trim => 'Trim';
+
+  @override
+  String get delete => 'Delete';
+
+  @override
+  String get apply => 'Apply';
+
+  @override
+  String get keep => 'Keep';
+
+  @override
+  String get recordingValue => 'Recording';
+
+  @override
+  String get recordButtonHint =>
+      'Tap to record or press and hold; slide up to zoom';
+
+  @override
+  String get pipLabel => 'Second camera: tap to swap, drag to move it';
+
+  @override
+  String get yourVideo => 'Your video';
+
+  @override
+  String get newVideo => 'New video';
+
+  @override
+  String get save => 'Save';
+
+  @override
+  String get saved => 'Saved';
+
+  @override
+  String get joiningSegments => 'Joining clips…';
+
+  @override
+  String get errorExport => 'Couldn\'t export the video.';
+
+  @override
+  String get noSpeech => 'No speech was found in the video.';
+
+  @override
+  String get errorCaptions => 'Couldn\'t generate the subtitles.';
+
+  @override
+  String get errorGeneric => 'Something went wrong. Try again.';
+
+  @override
+  String get errorSave => 'Couldn\'t save the video.';
+
+  @override
+  String savedToPhotos(String app) {
+    return 'Video saved to Photos: in $app, pick the newest one from your gallery.';
+  }
+
+  @override
+  String appNotInstalled(String app) {
+    return '$app isn\'t installed; choose where to share.';
+  }
+
+  @override
+  String get generatingCaptions => 'Generating subtitles…';
+
+  @override
+  String get generateCaptions => 'Generate subtitles with AI';
+
+  @override
+  String get captionsInVideo => 'Subtitles in the video';
+
+  @override
+  String get captionsOnHint => 'They\'ll show in the video you save or share.';
+
+  @override
+  String get captionsOffHint => 'The video will be saved without subtitles.';
+
+  @override
+  String get editText => 'Edit text';
+
+  @override
+  String get shareOn => 'Share on';
+
+  @override
+  String get more => 'More';
+
+  @override
+  String get changeSettingsTitle => 'Change settings?';
+
+  @override
+  String changeSettingsBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'All clips in a video must have the same resolution and fps. $count clips will be deleted.',
+      one: 'All clips in a video must have the same resolution and fps. 1 clip will be deleted.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get change => 'Change';
+
+  @override
+  String get videoResolution => 'Video resolution';
+
+  @override
+  String get no4kEffects => 'This phone can\'t record in 4K with effects.';
+
+  @override
+  String get no4kDual => 'This phone doesn\'t record in 4K with both cameras.';
+
+  @override
+  String get resolutionHint =>
+      'More resolution = more quality and bigger files.';
+
+  @override
+  String get frameRateTitle => 'Frames per second';
+
+  @override
+  String get frameRateHint =>
+      '24 fps: film look · 30 fps: standard · 60 fps: smoother motion.';
+
+  @override
+  String no60fps(String resolution) {
+    return 'This phone doesn\'t record at 60 fps in $resolution.';
+  }
+
+  @override
+  String get backgrounds => 'Backgrounds';
+
+  @override
+  String get filtersHint =>
+      'Remove or blur the background behind you, or swap it for a photo or a video.';
+
+  @override
+  String get backgroundNone => 'None';
+
+  @override
+  String get backgroundPhoto => 'Photo';
+
+  @override
+  String get backgroundVideo => 'Video';
+
+  @override
+  String get backgroundBlur => 'Blur';
+
+  @override
+  String blurAmount(int percent) {
+    return 'Blur $percent %';
+  }
+
+  @override
+  String get editCaptions => 'Edit subtitles';
+
+  @override
+  String get noCaptionsLeft => 'No subtitles left.';
+
+  @override
+  String get removePhrase => 'Remove this phrase';
+}

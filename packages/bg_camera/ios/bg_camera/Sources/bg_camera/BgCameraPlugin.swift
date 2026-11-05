@@ -2,9 +2,11 @@ import AVFoundation
 import Flutter
 import UIKit
 
-public class BgCameraPlugin: NSObject, FlutterPlugin {
+public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
   private let textures: FlutterTextureRegistry
   private var pipeline: CameraPipeline?
+  /// Where hand readings go while Dart listens to `bg_camera/hands`.
+  private var handSink: FlutterEventSink?
 
   init(textures: FlutterTextureRegistry) {
     self.textures = textures
@@ -14,6 +16,20 @@ public class BgCameraPlugin: NSObject, FlutterPlugin {
     let channel = FlutterMethodChannel(name: "bg_camera", binaryMessenger: registrar.messenger())
     let instance = BgCameraPlugin(textures: registrar.textures())
     registrar.addMethodCallDelegate(instance, channel: channel)
+    FlutterEventChannel(name: "bg_camera/hands", binaryMessenger: registrar.messenger())
+      .setStreamHandler(instance)
+  }
+
+  public func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink)
+    -> FlutterError?
+  {
+    handSink = events
+    return nil
+  }
+
+  public func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    handSink = nil
+    return nil
   }
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -96,6 +112,35 @@ public class BgCameraPlugin: NSObject, FlutterPlugin {
         blurStrength: args["blurStrength"] as? Double ?? 0.5, result: result)
     case "switchCamera":
       withPipeline(result) { $0.switchCamera(); result(nil) }
+    case "torchAvailable":
+      withPipeline(result) { pipeline in
+        pipeline.torchAvailable { available in
+          DispatchQueue.main.async { result(available) }
+        }
+      }
+    case "setTorch":
+      withPipeline(result) {
+        $0.setTorch(args["on"] as? Bool ?? false)
+        result(nil)
+      }
+    case "setHandTracking":
+      withPipeline(result) {
+        $0.setHandTracking(args["enabled"] as? Bool ?? false)
+        result(nil)
+      }
+    case "importVideo":
+      guard let path = args["path"] as? String else {
+        result(FlutterError(code: "import_failed", message: "Missing path", details: nil))
+        return
+      }
+      withPipeline(result) { pipeline in
+        SegmentImporter.importVideo(
+          URL(fileURLWithPath: path), width: pipeline.outputWidth, height: pipeline.outputHeight,
+          frameRate: pipeline.frameRate, bitRate: pipeline.bitRate
+        ) { outcome in
+          DispatchQueue.main.async { self.reply(result, with: outcome, code: "import_failed") }
+        }
+      }
     case "startSegment":
       withPipeline(result) { pipeline in
         do {
@@ -108,18 +153,7 @@ public class BgCameraPlugin: NSObject, FlutterPlugin {
     case "stopSegment":
       withPipeline(result) { pipeline in
         pipeline.stopSegment { outcome in
-          DispatchQueue.main.async {
-            switch outcome {
-            case .success(let segment):
-              result([
-                "path": segment.url.path,
-                "durationMs": segment.durationMs,
-                "thumbnailPath": segment.thumbnailURL?.path as Any,
-              ])
-            case .failure(let error):
-              result(FlutterError(code: "record_failed", message: error.localizedDescription, details: nil))
-            }
-          }
+          DispatchQueue.main.async { self.reply(result, with: outcome, code: "record_failed") }
         }
       }
     case "mergeSegments":
@@ -160,6 +194,10 @@ public class BgCameraPlugin: NSObject, FlutterPlugin {
       pipeline.stop()
       result(FlutterError(code: "camera_unavailable", message: error.localizedDescription, details: nil))
       return
+    }
+    pipeline.onHand = { [weak self] reading in
+      // NSNull, not a nil Optional: the codec reads it as null.
+      self?.handSink?(reading ?? NSNull())
     }
     self.pipeline = pipeline
     result([
@@ -229,6 +267,21 @@ public class BgCameraPlugin: NSObject, FlutterPlugin {
           result(FlutterError(code: "subtitles_failed", message: error.localizedDescription, details: nil))
         }
       }
+    }
+  }
+
+  private func reply(
+    _ result: FlutterResult, with outcome: Result<RecordedSegment, Error>, code: String
+  ) {
+    switch outcome {
+    case .success(let segment):
+      result([
+        "path": segment.url.path,
+        "durationMs": segment.durationMs,
+        "thumbnailPath": segment.thumbnailURL?.path as Any,
+      ])
+    case .failure(let error):
+      result(FlutterError(code: code, message: error.localizedDescription, details: nil))
     }
   }
 

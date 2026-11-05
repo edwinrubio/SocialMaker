@@ -1,8 +1,10 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:bg_camera/bg_camera.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:social_maker/features/gestures/hand_gesture.dart';
 import 'package:social_maker/features/recorder/recorder_controller.dart';
 import 'package:social_maker/features/settings/settings_store.dart';
 
@@ -152,6 +154,38 @@ class FakeBgCamera implements BgCamera {
 
   @override
   Future<void> dispose() async => disposeCount++;
+
+  bool hasTorch = false;
+  final torchCalls = <bool>[];
+
+  @override
+  Future<bool> torchAvailable() async => hasTorch;
+
+  @override
+  Future<void> setTorch(bool on) async => torchCalls.add(on);
+
+  final handTrackingCalls = <bool>[];
+  final hands = StreamController<List<Offset>?>.broadcast();
+
+  @override
+  Future<void> setHandTracking(bool enabled) async =>
+      handTrackingCalls.add(enabled);
+
+  @override
+  Stream<List<Offset>?> handLandmarks() => hands.stream;
+
+  RecordedSegment? nextImport;
+  final imported = <String>[];
+
+  @override
+  Future<RecordedSegment> importVideo(String path) async {
+    imported.add(path);
+    final segment = nextImport;
+    if (segment == null) {
+      throw PlatformException(code: 'import_failed');
+    }
+    return segment;
+  }
 }
 
 void main() {
@@ -281,7 +315,7 @@ void main() {
     await controller.stopSegment();
 
     expect(controller.segments, isEmpty);
-    expect(controller.error, 'too short');
+    expect(controller.error, RecorderError.stopFailed);
   });
 
   test('denied permissions leave no preview and an error', () async {
@@ -290,7 +324,7 @@ void main() {
     await c.initialize();
 
     expect(c.preview, isNull);
-    expect(c.error, isNotNull);
+    expect(c.error, RecorderError.permissions);
     expect(c.canRecord, isFalse);
   });
 
@@ -361,7 +395,7 @@ void main() {
     await controller.toggleDual();
     expect(controller.dualEnabled, isFalse);
     expect(camera.dualCalls, isEmpty);
-    expect(controller.error, contains('4K con las dos cámaras'));
+    expect(controller.error, RecorderError.dualResolution);
 
     final capable = FakeBgCamera()
       ..supported = VideoResolution.values
@@ -390,7 +424,7 @@ void main() {
     await controller.toggleDual();
     expect(controller.dualEnabled, isFalse);
     expect(camera.dualCalls, isEmpty);
-    expect(controller.error, contains('dos cámaras'));
+    expect(controller.error, RecorderError.dualUnsupported);
   });
 
   test('the window moves live, stays in the frame, saved on release', () async {
@@ -448,4 +482,290 @@ void main() {
       ..setZoom(0);
     expect(camera.zooms, [0.5, 0.6, 1.0, 0]);
   });
+
+  List<String> paths() => [for (final s in controller.segments) s.path];
+
+  test(
+    'moving a fragment changes the merge order; selection follows',
+    () async {
+      await record(const Duration(seconds: 1));
+      await record(const Duration(seconds: 1));
+      await record(const Duration(seconds: 1));
+      controller.toggleSelection(0);
+
+      controller.moveSegment(2, 0);
+      expect(paths(), [
+        '/fake/segment_2.mp4',
+        '/fake/segment_0.mp4',
+        '/fake/segment_1.mp4',
+      ]);
+      expect(controller.selectedIndex, 1);
+
+      controller.moveSegment(0, 2);
+      await controller.export();
+      expect(camera.mergedPaths, [
+        '/fake/segment_0.mp4',
+        '/fake/segment_1.mp4',
+        '/fake/segment_2.mp4',
+      ]);
+      expect(controller.selectedIndex, 0);
+    },
+  );
+
+  test('fragments do not move while recording', () async {
+    await record(const Duration(seconds: 1));
+    await record(const Duration(seconds: 1));
+    await controller.startSegment();
+
+    controller.moveSegment(1, 0);
+    expect(paths(), ['/fake/segment_0.mp4', '/fake/segment_1.mp4']);
+  });
+
+  test('re-recording puts the new take in the same place', () async {
+    await record(const Duration(seconds: 3));
+    await record(const Duration(seconds: 3));
+    await record(const Duration(seconds: 3));
+
+    controller.beginReplace(1);
+    // The fragment being replaced gives its time back: 10 - 9 + 3.
+    await record(const Duration(seconds: 4));
+
+    expect(paths(), [
+      '/fake/segment_0.mp4',
+      '/fake/segment_3.mp4',
+      '/fake/segment_2.mp4',
+    ]);
+    expect(controller.replaceTarget, isNull);
+    expect(controller.recordedDuration, const Duration(seconds: 10));
+  });
+
+  test('replacing can be cancelled; the next take is added', () async {
+    await record(const Duration(seconds: 1));
+    controller.beginReplace(0);
+    controller.cancelReplace();
+    await record(const Duration(seconds: 1));
+
+    expect(paths(), ['/fake/segment_0.mp4', '/fake/segment_1.mp4']);
+  });
+
+  test('replace target follows a move and clears on delete', () async {
+    await record(const Duration(seconds: 1));
+    await record(const Duration(seconds: 1));
+    controller.beginReplace(0);
+
+    controller.moveSegment(0, 1);
+    expect(controller.replaceTarget, 1);
+
+    controller.removeSegmentAt(0);
+    expect(controller.replaceTarget, isNull);
+  });
+
+  test('a copy of another fragment has its own files and trim', () async {
+    final dir = Directory.systemTemp.createTempSync('copy_test');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    File('${dir.path}/a.mp4').writeAsStringSync('a');
+    File('${dir.path}/a.jpg').writeAsStringSync('a');
+    File('${dir.path}/b.mp4').writeAsStringSync('b');
+    final c = RecorderController(camera: _Files(dir), settings: settings);
+    await c.initialize();
+    await c.startSegment();
+    await c.stopSegment();
+    await c.startSegment();
+    await c.stopSegment();
+    c.trimSegmentAt(
+      0,
+      const Duration(milliseconds: 500),
+      const Duration(seconds: 2),
+    );
+
+    c.replaceWithCopy(1, 0);
+
+    final copy = c.segments[1];
+    expect(copy.path, isNot(c.segments[0].path));
+    expect(File(copy.path).readAsStringSync(), 'a');
+    expect(File(copy.thumbnailPath!).existsSync(), isTrue);
+    expect(copy.start, const Duration(milliseconds: 500));
+    expect(File('${dir.path}/b.mp4').existsSync(), isFalse);
+
+    c.removeSegmentAt(0);
+    expect(File(c.segments.single.path).existsSync(), isTrue);
+  });
+
+  test('a gallery video replaces the fragment when it fits', () async {
+    await record(const Duration(seconds: 4));
+    await record(const Duration(seconds: 4));
+
+    camera.nextImport = const RecordedSegment(
+      path: '/fake/imported.mp4',
+      duration: Duration(seconds: 6),
+    );
+    await controller.replaceWithImported(0, '/gallery/clip.mov');
+    expect(camera.imported, ['/gallery/clip.mov']);
+    expect(paths(), ['/fake/imported.mp4', '/fake/segment_1.mp4']);
+    expect(controller.importing, isFalse);
+
+    camera.nextImport = const RecordedSegment(
+      path: '/fake/too_long.mp4',
+      duration: Duration(seconds: 9),
+    );
+    await controller.replaceWithImported(1, '/gallery/long.mov');
+    expect(paths(), ['/fake/imported.mp4', '/fake/segment_1.mp4']);
+    expect(controller.error, RecorderError.importTooLong);
+
+    camera.nextImport = null;
+    await controller.replaceWithImported(1, '/gallery/broken.mov');
+    expect(controller.error, RecorderError.importFailed);
+  });
+
+  test('flash lights only while recording, with a back camera', () async {
+    expect(controller.torchSupported, isFalse);
+    await controller.toggleTorch();
+    expect(controller.torchOn, isFalse);
+    expect(camera.torchCalls, isEmpty);
+
+    camera.hasTorch = true;
+    await controller.switchCamera();
+    await controller.toggleTorch();
+    expect(controller.torchOn, isTrue);
+    expect(camera.torchCalls, isEmpty, reason: 'idle: not lit');
+
+    await controller.startSegment();
+    expect(camera.torchCalls, [true]);
+    await controller.stopSegment();
+    expect(camera.torchCalls, [true, false]);
+
+    // Recording without the flash chosen leaves it off.
+    await controller.toggleTorch();
+    await record(const Duration(seconds: 1));
+    expect(camera.torchCalls, [true, false]);
+  });
+
+  test(
+    'switching to the back camera while recording lights the flash',
+    () async {
+      await controller.toggleTorch(); // front camera: no flash
+      camera.hasTorch = true;
+      await controller.switchCamera();
+      await controller.toggleTorch();
+      await controller.startSegment();
+      expect(camera.torchCalls, [true]);
+
+      camera.hasTorch = false;
+      await controller.switchCamera();
+      expect(controller.torchSupported, isFalse);
+      await controller.stopSegment();
+      expect(camera.torchCalls, [true], reason: 'the switch turned it off');
+    },
+  );
+
+  test('blinking returns the torch to how it should be', () async {
+    camera.hasTorch = true;
+    await controller.switchCamera();
+    await controller.blinkTorch(pulse: Duration.zero);
+    expect(camera.torchCalls, [true, false], reason: 'one flash');
+
+    camera.torchCalls.clear();
+    await controller.toggleTorch();
+    await controller.startSegment();
+    await controller.blinkTorch(pulse: Duration.zero);
+    expect(camera.torchCalls, [true, false, true]);
+  });
+
+  test('open palm starts and stops a fragment', () async {
+    await controller.setGesturesEnabled(true);
+
+    await controller.handleGesture(HandGesture.openPalm);
+    expect(controller.isRecording, isTrue);
+
+    await controller.handleGesture(HandGesture.openPalm);
+    expect(controller.isRecording, isFalse);
+    expect(controller.segments, hasLength(1));
+    expect(controller.gesturesEnabled, isTrue);
+  });
+
+  test('every gesture blinks the flash with the back camera', () async {
+    camera.hasTorch = true;
+    await controller.switchCamera();
+    await controller.setGesturesEnabled(true);
+    expect(camera.handTrackingCalls, [true]);
+
+    await controller.handleGesture(HandGesture.ok);
+    expect(controller.isRecording, isFalse, reason: 'nothing to close');
+    expect(camera.torchCalls, isEmpty, reason: 'ignored: no blink');
+
+    await controller.handleGesture(HandGesture.openPalm);
+    expect(controller.isRecording, isTrue);
+    expect(controller.lastGesture, HandGesture.openPalm);
+    expect(camera.torchCalls, [true, false], reason: 'one flash');
+
+    await controller.handleGesture(HandGesture.ok);
+    expect(controller.isRecording, isFalse);
+    expect(controller.segments, hasLength(1));
+    expect(camera.torchCalls, hasLength(4));
+
+    await controller.handleGesture(HandGesture.openPalm);
+    await controller.handleGesture(HandGesture.openPalm);
+    expect(controller.segments, hasLength(2));
+    expect(controller.gesturesEnabled, isTrue, reason: 'only the button');
+    expect(camera.torchCalls, hasLength(8));
+    expect(camera.torchCalls.last, isFalse, reason: 'ends off when idle');
+  });
+
+  test('gestures do not blink with the front camera', () async {
+    await controller.setGesturesEnabled(true);
+    await controller.handleGesture(HandGesture.openPalm);
+    await controller.handleGesture(HandGesture.openPalm);
+    expect(controller.segments, hasLength(1));
+    expect(camera.torchCalls, isEmpty);
+  });
+
+  test('a held sign from the camera acts once', () async {
+    await controller.setGesturesEnabled(true);
+    for (var i = 0; i < 8; i++) {
+      camera.hands.add(openPalmJoints);
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(controller.isRecording, isTrue);
+    await controller.stopSegment();
+    for (var i = 0; i < 8; i++) {
+      camera.hands.add(openPalmJoints);
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(controller.isRecording, isFalse);
+  });
+}
+
+/// An open hand, palm to the camera, fingers up (y down).
+final openPalmJoints = [
+  const Offset(0.50, 0.80), // wrist
+  const Offset(0.42, 0.75), const Offset(0.37, 0.70),
+  const Offset(0.33, 0.65), const Offset(0.30, 0.60), // thumb
+  const Offset(0.45, 0.62), const Offset(0.44, 0.54),
+  const Offset(0.44, 0.49), const Offset(0.44, 0.45), // index
+  const Offset(0.50, 0.61), const Offset(0.50, 0.52),
+  const Offset(0.50, 0.46), const Offset(0.50, 0.42), // middle
+  const Offset(0.55, 0.62), const Offset(0.56, 0.54),
+  const Offset(0.56, 0.49), const Offset(0.56, 0.45), // ring
+  const Offset(0.60, 0.64), const Offset(0.62, 0.58),
+  const Offset(0.63, 0.54), const Offset(0.64, 0.51), // little
+];
+
+/// Records real files from [dir]: a.mp4 (with a.jpg), then b.mp4.
+class _Files extends FakeBgCamera {
+  _Files(this.dir);
+
+  final Directory dir;
+  int _n = 0;
+
+  @override
+  Future<RecordedSegment> stopSegment() async => _n++ == 0
+      ? RecordedSegment(
+          path: '${dir.path}/a.mp4',
+          duration: const Duration(seconds: 2),
+          thumbnailPath: '${dir.path}/a.jpg',
+        )
+      : RecordedSegment(
+          path: '${dir.path}/b.mp4',
+          duration: const Duration(seconds: 2),
+        );
 }

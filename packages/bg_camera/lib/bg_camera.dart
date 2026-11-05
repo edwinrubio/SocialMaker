@@ -160,10 +160,14 @@ class Caption {
 ///
 /// Call [requestPermissions] before [initialize].
 class BgCamera {
-  BgCamera({@visibleForTesting MethodChannel? channel})
-    : _channel = channel ?? const MethodChannel('bg_camera');
+  BgCamera({
+    @visibleForTesting MethodChannel? channel,
+    @visibleForTesting EventChannel? handsChannel,
+  }) : _channel = channel ?? const MethodChannel('bg_camera'),
+       _handsChannel = handsChannel ?? const EventChannel('bg_camera/hands');
 
   final MethodChannel _channel;
+  final EventChannel _handsChannel;
 
   /// Asks for camera and microphone access; true when both are granted.
   Future<bool> requestPermissions() async =>
@@ -267,16 +271,52 @@ class BgCamera {
     {'fraction': fraction.clamp(0.0, 1.0)},
   );
 
+  /// Whether the camera filling the frame has a torch (back cameras only).
+  Future<bool> torchAvailable() async =>
+      await _channel.invokeMethod<bool>('torchAvailable') ?? false;
+
+  /// Turns the torch of the camera filling the frame on or off. Switching
+  /// cameras turns it off.
+  Future<void> setTorch(bool on) =>
+      _channel.invokeMethod<void>('setTorch', {'on': on});
+
+  /// Starts or stops looking for a hand in the camera filling the frame;
+  /// results arrive on [handLandmarks].
+  Future<void> setHandTracking(bool enabled) =>
+      _channel.invokeMethod<void>('setHandTracking', {'enabled': enabled});
+
+  /// About ten times a second while hand tracking is on: the 21 joints of
+  /// one hand (MediaPipe order, wrist first) as fractions of the upright
+  /// frame with y down, or null when no hand is seen.
+  Stream<List<Offset>?> handLandmarks() =>
+      _handsChannel.receiveBroadcastStream().map((event) {
+        if (event is! List || event.length != 42) return null;
+        return [
+          for (var i = 0; i < 42; i += 2)
+            Offset(
+              (event[i] as num).toDouble(),
+              (event[i + 1] as num).toDouble(),
+            ),
+        ];
+      });
+
   Future<void> startSegment() => _channel.invokeMethod<void>('startSegment');
 
-  Future<RecordedSegment> stopSegment() async {
-    final info = await _invokeMap('stopSegment');
-    return RecordedSegment(
-      path: info['path'] as String,
-      duration: Duration(milliseconds: info['durationMs'] as int),
-      thumbnailPath: info['thumbnailPath'] as String?,
-    );
-  }
+  Future<RecordedSegment> stopSegment() async =>
+      _segmentFrom(await _invokeMap('stopSegment'));
+
+  /// Converts the video at [path] (e.g. from the gallery) to the size and
+  /// frame rate being recorded, filling the frame, so it can be merged with
+  /// the recorded fragments.
+  Future<RecordedSegment> importVideo(String path) async =>
+      _segmentFrom(await _invokeMap('importVideo', {'path': path}));
+
+  static RecordedSegment _segmentFrom(Map<Object?, Object?> info) =>
+      RecordedSegment(
+        path: info['path'] as String,
+        duration: Duration(milliseconds: info['durationMs'] as int),
+        thumbnailPath: info['thumbnailPath'] as String?,
+      );
 
   /// Concatenates the trimmed part of each of [segments], in order, into a
   /// single video and returns its path.

@@ -13,6 +13,7 @@ import androidx.core.content.FileProvider
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.embedding.engine.plugins.activity.ActivityAware
 import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.MethodChannel.MethodCallHandler
@@ -36,12 +37,31 @@ class BgCameraPlugin :
     private var pipeline: CameraPipeline? = null
     private var activityBinding: ActivityPluginBinding? = null
     private var pendingPermissionResult: Result? = null
+    private lateinit var handsChannel: EventChannel
+
+    /** Where hand readings go while Dart listens to `bg_camera/hands`. Main thread. */
+    private var handSink: EventChannel.EventSink? = null
 
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         context = flutterPluginBinding.applicationContext
         textures = flutterPluginBinding.textureRegistry
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, "bg_camera")
         channel.setMethodCallHandler(this)
+        handsChannel = EventChannel(flutterPluginBinding.binaryMessenger, "bg_camera/hands")
+        handsChannel.setStreamHandler(
+            object : EventChannel.StreamHandler {
+                override fun onListen(
+                    arguments: Any?,
+                    events: EventChannel.EventSink,
+                ) {
+                    handSink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    handSink = null
+                }
+            },
+        )
     }
 
     override fun onMethodCall(
@@ -108,6 +128,25 @@ class BgCameraPlugin :
                 it.switchCamera()
                 result.success(null)
             }
+            "torchAvailable" -> withPipeline(result) { result.success(it.torchAvailable()) }
+            "setTorch" -> withPipeline(result) {
+                it.setTorch(call.argument<Boolean>("on") ?: false)
+                result.success(null)
+            }
+            "setHandTracking" -> withPipeline(result) {
+                it.setHandTracking(call.argument<Boolean>("enabled") ?: false)
+                result.success(null)
+            }
+            "importVideo" -> withPipeline(result) { pipeline ->
+                val path = call.argument<String>("path")
+                if (path == null) {
+                    result.error("import_failed", "Missing path", null)
+                    return@withPipeline
+                }
+                SegmentImporter.import(context, path, pipeline.resolution, pipeline.frameRate, pipeline.bitRate) { outcome ->
+                    replySegment(result, outcome, "import_failed")
+                }
+            }
             "startSegment" -> withPipeline(result) {
                 it.startSegment { outcome ->
                     mainHandler.post {
@@ -120,20 +159,7 @@ class BgCameraPlugin :
             }
             "stopSegment" -> withPipeline(result) {
                 it.stopSegment { outcome ->
-                    mainHandler.post {
-                        outcome.fold(
-                            { segment ->
-                                result.success(
-                                    mapOf(
-                                        "path" to segment.path,
-                                        "durationMs" to segment.durationMs,
-                                        "thumbnailPath" to segment.thumbnailPath,
-                                    ),
-                                )
-                            },
-                            { error -> result.error("record_failed", error.message, null) },
-                        )
-                    }
+                    mainHandler.post { replySegment(result, outcome, "record_failed") }
                 }
             }
             "mergeSegments" -> {
@@ -145,7 +171,8 @@ class BgCameraPlugin :
                             endUs = (segment["endMs"] as? Number)?.toLong()?.times(1000),
                         )
                     }
-                SegmentMerger.merge(context, pieces) { outcome ->
+                val bitRate = pipeline?.bitRate ?: OutputResolution.p1080.bitRate
+                SegmentMerger.merge(context, pieces, bitRate) { outcome ->
                     outcome.fold(
                         { path -> result.success(path) },
                         { error -> result.error("merge_failed", error.message, null) },
@@ -164,6 +191,7 @@ class BgCameraPlugin :
         dispose()
         worker.shutdown()
         channel.setMethodCallHandler(null)
+        handsChannel.setStreamHandler(null)
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
@@ -214,6 +242,7 @@ class BgCameraPlugin :
         dispose()
         Recordings.clear(context)
         val pipeline = CameraPipeline(context, textures, resolution, frameRate)
+        pipeline.onHand = { reading -> mainHandler.post { handSink?.success(reading) } }
         this.pipeline = pipeline
         pipeline.start(front) { error ->
             if (error != null) {
@@ -301,6 +330,23 @@ class BgCameraPlugin :
             result.error("share_failed", e.message, null)
         }
     }
+
+    private fun replySegment(
+        result: Result,
+        outcome: kotlin.Result<RecordedSegment>,
+        code: String,
+    ) = outcome.fold(
+        { segment ->
+            result.success(
+                mapOf(
+                    "path" to segment.path,
+                    "durationMs" to segment.durationMs,
+                    "thumbnailPath" to segment.thumbnailPath,
+                ),
+            )
+        },
+        { error -> result.error(code, error.message, null) },
+    )
 
     private fun withPipeline(result: Result, body: (CameraPipeline) -> Unit) {
         val pipeline = pipeline

@@ -22,12 +22,16 @@ data class SegmentPiece(
  * every fragment comes from the same encoder settings, so their samples can be
  * copied back to back with shifted timestamps. A trimmed start snaps back to
  * the previous video key frame, since frames before it can't be decoded.
+ *
+ * Imported videos are encoded elsewhere and may not match byte for byte;
+ * then everything is re-encoded with [SegmentImporter.merge] instead.
  */
 object SegmentMerger {
     /** [callback] runs on the main thread. */
     fun merge(
         context: Context,
         pieces: List<SegmentPiece>,
+        bitRate: Int,
         callback: (kotlin.Result<String>) -> Unit,
     ) {
         val mainHandler = Handler(Looper.getMainLooper())
@@ -36,11 +40,54 @@ object SegmentMerger {
             val result =
                 runCatching {
                     require(pieces.isNotEmpty()) { "There are no segments to merge" }
+                    if (!sameEncoding(pieces)) return@runCatching null
                     concatenate(pieces, output)
                     output.path
                 }.onFailure { output.delete() }
-            mainHandler.post { callback(result) }
+            mainHandler.post {
+                if (result.getOrNull() != null || result.isFailure) {
+                    callback(result.map { it!! })
+                } else {
+                    SegmentImporter.merge(context, pieces, bitRate, output) { outcome ->
+                        callback(outcome.map { it.path })
+                    }
+                }
+            }
         }, "bg_camera.merge").start()
+    }
+
+    /** Whether every piece has the first one's tracks, size and codec setup. */
+    private fun sameEncoding(pieces: List<SegmentPiece>): Boolean {
+        val first = encodingOf(pieces.first().path)
+        return pieces.drop(1).all { encodingOf(it.path) == first }
+    }
+
+    private fun encodingOf(path: String): List<List<Any?>> {
+        val tracks = mutableListOf<List<Any?>>()
+        withExtractor(File(path)) { extractor ->
+            for (i in 0 until extractor.trackCount) {
+                val format = extractor.getTrackFormat(i)
+                if (kindOf(format) == null) continue
+                fun int(key: String) = if (format.containsKey(key)) format.getInteger(key) else null
+
+                fun bytes(key: String) =
+                    format.getByteBuffer(key)?.let { buffer ->
+                        ByteArray(buffer.remaining()).also { buffer.duplicate().get(it) }.toList()
+                    }
+                tracks.add(
+                    listOf(
+                        format.getString(MediaFormat.KEY_MIME),
+                        int(MediaFormat.KEY_WIDTH),
+                        int(MediaFormat.KEY_HEIGHT),
+                        int(MediaFormat.KEY_SAMPLE_RATE),
+                        int(MediaFormat.KEY_CHANNEL_COUNT),
+                        bytes("csd-0"),
+                        bytes("csd-1"),
+                    ),
+                )
+            }
+        }
+        return tracks
     }
 
     private fun concatenate(

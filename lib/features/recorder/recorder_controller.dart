@@ -5,7 +5,25 @@ import 'package:bg_camera/bg_camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../gestures/gesture_debouncer.dart';
+import '../gestures/hand_gesture.dart';
 import '../settings/settings_store.dart';
+
+/// What went wrong last; the screen shows it in the user's language.
+enum RecorderError {
+  permissions,
+  cameraOpen,
+  startFailed,
+  stopFailed,
+  importTooLong,
+  importFailed,
+  background,
+  dualUnsupported,
+
+  /// The current resolution is not available with both cameras.
+  dualResolution,
+  dualFailed,
+}
 
 /// State of a recording session: camera preview, the recorded fragments and
 /// the selected background.
@@ -27,7 +45,7 @@ class RecorderController extends ChangeNotifier {
   final Duration maxDuration;
 
   CameraPreviewInfo? preview;
-  String? error;
+  RecorderError? error;
   BackgroundType backgroundType = BackgroundType.none;
   String? _backgroundPath;
 
@@ -64,6 +82,32 @@ class RecorderController extends ChangeNotifier {
   /// Fragment picked in the strip; the delete button removes it.
   int? selectedIndex;
 
+  /// Fragment the next recording takes the place of (see [beginReplace]).
+  int? replaceTarget;
+
+  /// While a gallery video is converted for [replaceWithImported].
+  bool importing = false;
+
+  /// The camera filling the frame has a torch (back camera only).
+  bool torchSupported = false;
+
+  /// The flash is chosen: the torch lights while recording (not idle).
+  bool torchOn = false;
+
+  /// Whether the torch is lit right now.
+  bool _torchLit = false;
+
+  /// Hands-free control: ✋ starts or stops a fragment, 👌 closes it. Only
+  /// the button turns it off.
+  bool gesturesEnabled = false;
+
+  /// The last sign acted on, shown briefly as feedback.
+  HandGesture? lastGesture;
+  Timer? _lastGestureTimer;
+  StreamSubscription<List<Offset>?>? _hands;
+  final _debouncer = GestureDebouncer();
+  final Stopwatch _gestureClock = Stopwatch();
+
   bool _recording = false;
   bool get isRecording => _recording;
 
@@ -83,12 +127,22 @@ class RecorderController extends ChangeNotifier {
       _recording ? _stopwatch.elapsed : Duration.zero;
 
   bool get canRecord =>
-      preview != null && !_recording && recordedDuration < maxDuration;
+      preview != null &&
+      !_recording &&
+      !importing &&
+      _available > Duration.zero;
+
+  /// Time left to record; a fragment being replaced gives its time back.
+  Duration get _available {
+    final target = replaceTarget;
+    final freed = target == null ? Duration.zero : _segments[target].length;
+    return maxDuration - recordedDuration + freed;
+  }
 
   Future<void> initialize() async {
     error = null;
     if (!await camera.requestPermissions()) {
-      error = 'Se necesita acceso a la cámara y al micrófono.';
+      error = RecorderError.permissions;
       notifyListeners();
       return;
     }
@@ -128,9 +182,13 @@ class RecorderController extends ChangeNotifier {
       }
     } on PlatformException catch (e) {
       debugPrint('initialize failed: ${e.message}');
-      error = 'No se pudo abrir la cámara o el micrófono.';
+      error = RecorderError.cameraOpen;
     }
     notifyListeners();
+    // The answer waits for the camera to start; show the preview meanwhile.
+    if (preview != null) {
+      unawaited(_refreshTorch().then((_) => notifyListeners()));
+    }
   }
 
   Future<void> startSegment() async {
@@ -140,19 +198,21 @@ class RecorderController extends ChangeNotifier {
     _stopwatch
       ..reset()
       ..start();
-    _limitTimer = Timer(maxDuration - recordedDuration, stopSegment);
+    _limitTimer = Timer(_available, stopSegment);
     _ticker = Timer.periodic(
       const Duration(milliseconds: 50),
       (_) => notifyListeners(),
     );
     notifyListeners();
+    _syncTorch();
     _starting = camera.startSegment();
     try {
       await _starting;
     } on PlatformException catch (e) {
       _finishRecordingState();
+      _syncTorch();
       debugPrint('startSegment failed: ${e.message}');
-      error = 'No se pudo iniciar la grabación. Intenta de nuevo.';
+      error = RecorderError.startFailed;
       notifyListeners();
     }
   }
@@ -161,14 +221,23 @@ class RecorderController extends ChangeNotifier {
     if (!_recording) return;
     _finishRecordingState();
     notifyListeners();
+    _syncTorch();
     try {
       await _starting;
-      _segments.add(await camera.stopSegment());
+      final segment = await camera.stopSegment();
+      final target = replaceTarget;
+      if (target != null) {
+        _deleteSegmentFiles(_segments[target]);
+        _segments[target] = segment;
+        replaceTarget = null;
+      } else {
+        _segments.add(segment);
+      }
       error = null;
     } on PlatformException catch (e) {
       // Usually a release before the first frame arrived: nothing recorded.
       debugPrint('stopSegment failed: ${e.message}');
-      error = e.message;
+      error = RecorderError.stopFailed;
     }
     notifyListeners();
   }
@@ -180,12 +249,92 @@ class RecorderController extends ChangeNotifier {
   }
 
   void removeSegmentAt(int index) {
+    replaceTarget = null;
     _deleteSegmentFiles(_segments.removeAt(index));
     final selected = selectedIndex;
     if (selected == index) {
       selectedIndex = null;
     } else if (selected != null && selected > index) {
       selectedIndex = selected - 1;
+    }
+    notifyListeners();
+  }
+
+  /// Moves fragment [from] to index [dest] in the final video.
+  void moveSegment(int from, int dest) {
+    if (_recording || dest == from) return;
+    final selected = selectedIndex;
+    final target = replaceTarget;
+    _segments.insert(dest, _segments.removeAt(from));
+    int? follow(int? i) {
+      if (i == null) return null;
+      if (i == from) return dest;
+      if (from < i && i <= dest) return i - 1;
+      if (dest <= i && i < from) return i + 1;
+      return i;
+    }
+
+    selectedIndex = follow(selected);
+    replaceTarget = follow(target);
+    notifyListeners();
+  }
+
+  /// The next recording takes the place of fragment [index].
+  void beginReplace(int index) {
+    if (_recording) return;
+    replaceTarget = index;
+    selectedIndex = null;
+    error = null;
+    notifyListeners();
+  }
+
+  void cancelReplace() {
+    if (_recording) return;
+    replaceTarget = null;
+    notifyListeners();
+  }
+
+  /// Puts a copy of fragment [source] (trim included) in place of [target].
+  /// The copy has its own files, so deleting either keeps the other.
+  void replaceWithCopy(int target, int source) {
+    if (_recording || target == source) return;
+    final original = _segments[source];
+    final copy = RecordedSegment(
+      path: _copyFile(original.path),
+      duration: original.duration,
+      thumbnailPath: original.thumbnailPath == null
+          ? null
+          : _copyFile(original.thumbnailPath!),
+      start: original.start,
+      end: original.end,
+    );
+    _deleteSegmentFiles(_segments[target]);
+    _segments[target] = copy;
+    notifyListeners();
+  }
+
+  /// Converts the video at [path] to this recording's format and puts it in
+  /// place of fragment [index]. It must fit in the time left.
+  Future<void> replaceWithImported(int index, String path) async {
+    if (_recording || importing) return;
+    importing = true;
+    error = null;
+    notifyListeners();
+    try {
+      final segment = await camera.importVideo(path);
+      final free = maxDuration - recordedDuration + _segments[index].length;
+      if (segment.length > free) {
+        _deleteSegmentFiles(segment);
+        error = RecorderError.importTooLong;
+      } else {
+        _deleteSegmentFiles(_segments[index]);
+        _segments[index] = segment;
+      }
+    } on PlatformException catch (e) {
+      debugPrint('importVideo failed: ${e.message}');
+      error = RecorderError.importFailed;
+    } finally {
+      importing = false;
     }
     notifyListeners();
   }
@@ -208,6 +357,7 @@ class RecorderController extends ChangeNotifier {
     _segments.forEach(_deleteSegmentFiles);
     _segments.clear();
     selectedIndex = null;
+    replaceTarget = null;
     notifyListeners();
   }
 
@@ -237,6 +387,7 @@ class RecorderController extends ChangeNotifier {
   }
 
   Future<void> _reopen() async {
+    await setGesturesEnabled(false);
     clearSegments();
     preview = null;
     notifyListeners();
@@ -260,7 +411,8 @@ class RecorderController extends ChangeNotifier {
       _backgroundPath = path;
       error = null;
     } on PlatformException catch (e) {
-      error = e.message ?? 'No se pudo aplicar el fondo.';
+      debugPrint('setBackground failed: ${e.message}');
+      error = RecorderError.background;
     }
     notifyListeners();
   }
@@ -282,21 +434,135 @@ class RecorderController extends ChangeNotifier {
   }
 
   /// Allowed while recording; in dual mode it swaps the two cameras.
-  Future<void> switchCamera() => camera.switchCamera();
+  Future<void> switchCamera() async {
+    await camera.switchCamera();
+    await _refreshTorch();
+    notifyListeners();
+  }
+
+  /// Whether the camera now filling the frame has a torch; switching
+  /// cameras turns it off.
+  Future<void> _refreshTorch() async {
+    _torchLit = false;
+    try {
+      torchSupported = await camera.torchAvailable();
+    } on PlatformException {
+      torchSupported = false;
+    }
+    await _syncTorch();
+  }
+
+  /// Chooses or drops the flash; it lights once recording starts.
+  Future<void> toggleTorch() async {
+    if (!torchSupported) return;
+    torchOn = !torchOn;
+    notifyListeners();
+    await _syncTorch();
+  }
+
+  /// Lights the torch while recording with the flash chosen, else turns it
+  /// off.
+  Future<void> _syncTorch() async {
+    final lit = torchSupported && torchOn && _recording;
+    if (lit == _torchLit) return;
+    _torchLit = lit;
+    try {
+      await camera.setTorch(lit);
+    } on PlatformException catch (e) {
+      debugPrint('setTorch failed: ${e.message}');
+    }
+  }
+
+  /// One quick flash (or blink off, when the torch is lit) to confirm a
+  /// gesture was received. Nothing without a torch.
+  Future<void> blinkTorch({
+    Duration pulse = const Duration(milliseconds: 150),
+  }) async {
+    if (!torchSupported) return;
+    try {
+      await camera.setTorch(!_torchLit);
+      await Future<void>.delayed(pulse);
+      // Back to however it should be now (recording may have changed).
+      await camera.setTorch(_torchLit);
+    } on PlatformException catch (e) {
+      debugPrint('blinkTorch failed: ${e.message}');
+    }
+  }
+
+  Future<void> toggleGestures() => setGesturesEnabled(!gesturesEnabled);
+
+  /// Starts or stops watching the camera for hand signs.
+  Future<void> setGesturesEnabled(bool enabled) async {
+    if (enabled == gesturesEnabled) return;
+    if (enabled && preview == null) return;
+    gesturesEnabled = enabled;
+    _debouncer.reset();
+    await _hands?.cancel();
+    _hands = null;
+    if (enabled) {
+      _gestureClock
+        ..reset()
+        ..start();
+      _hands = camera.handLandmarks().listen(_onHand);
+    } else {
+      _gestureClock.stop();
+    }
+    notifyListeners();
+    try {
+      await camera.setHandTracking(enabled);
+    } on PlatformException catch (e) {
+      debugPrint('setHandTracking failed: ${e.message}');
+    }
+  }
+
+  void _onHand(List<Offset>? joints) {
+    final seen = joints == null ? null : classifyHand(joints);
+    final gesture = _debouncer.add(seen, _gestureClock.elapsed);
+    if (gesture != null) handleGesture(gesture);
+  }
+
+  /// Acts on a hand sign already confirmed by the debouncer; with the back
+  /// camera the flash blinks to confirm it.
+  @visibleForTesting
+  Future<void> handleGesture(HandGesture gesture) async {
+    switch (gesture) {
+      case HandGesture.openPalm:
+        if (_recording) {
+          await stopSegment();
+        } else if (canRecord) {
+          await startSegment();
+        } else {
+          return;
+        }
+      case HandGesture.ok:
+        if (!_recording) return;
+        await stopSegment();
+    }
+    _showGesture(gesture);
+    await blinkTorch();
+  }
+
+  void _showGesture(HandGesture gesture) {
+    lastGesture = gesture;
+    _lastGestureTimer?.cancel();
+    _lastGestureTimer = Timer(const Duration(seconds: 1), () {
+      lastGesture = null;
+      notifyListeners();
+    });
+    notifyListeners();
+  }
 
   /// Turns recording with both cameras on or off (not while recording).
   Future<void> toggleDual() async {
     if (_recording || preview == null || switchingDual) return;
     if (!dualSupported) {
-      error = 'Este teléfono no permite usar las dos cámaras a la vez.';
+      error = RecorderError.dualUnsupported;
       notifyListeners();
       return;
     }
     final enable = !dualEnabled;
     if (enable && !dualResolutions.contains(resolution)) {
-      error =
-          'Este teléfono no permite grabar en ${resolution.label} con las dos '
-          'cámaras. Baja la resolución en Configuración.';
+      error = RecorderError.dualResolution;
       notifyListeners();
       return;
     }
@@ -307,9 +573,10 @@ class RecorderController extends ChangeNotifier {
       await camera.setDualCamera(enable);
       dualEnabled = enable;
       error = null;
+      await _refreshTorch();
     } on PlatformException catch (e) {
       debugPrint('setDualCamera failed: ${e.message}');
-      error = 'No se pudieron usar las dos cámaras a la vez.';
+      error = RecorderError.dualFailed;
     } finally {
       switchingDual = false;
     }
@@ -334,6 +601,8 @@ class RecorderController extends ChangeNotifier {
   @override
   void dispose() {
     _finishRecordingState();
+    _hands?.cancel();
+    _lastGestureTimer?.cancel();
     camera.dispose();
     super.dispose();
   }
@@ -372,6 +641,17 @@ class RecorderController extends ChangeNotifier {
       (r) => r.fps <= wanted.fps,
       orElse: () => available.first,
     );
+  }
+
+  /// Copies [path] next to itself under a new name; returns the copy's path.
+  static String _copyFile(String path) {
+    final dot = path.lastIndexOf('.');
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    final copy = dot > path.lastIndexOf('/')
+        ? '${path.substring(0, dot)}_copy$stamp${path.substring(dot)}'
+        : '${path}_copy$stamp';
+    File(path).copySync(copy);
+    return copy;
   }
 
   static void _deleteSegmentFiles(RecordedSegment segment) {

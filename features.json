@@ -1,7 +1,7 @@
 {
   "proyecto": "SocialMaker",
   "esquema": 1,
-  "actualizado": "2026-10-23",
+  "actualizado": "2026-11-04",
   "features": [
     {
       "id": "entorno-hearness",
@@ -112,6 +112,56 @@
       "criterio": "Funciona en iPhone físico y Android.",
       "bloqueo": "Pendiente probar en dispositivo.",
       "actualizado": "2026-10-23"
+    },
+    {
+      "id": "reordenar-fragmentos",
+      "nombre": "Reordenar fragmentos",
+      "descripcion": "Pulsación larga en la tira y arrastrar para cambiar el orden del video final.",
+      "responsable": "Ejecutor-Flutter",
+      "criterio": "3 fragmentos, arrastrar el 3º al inicio, exportar: el video sale en el nuevo orden.",
+      "bloqueo": "Tests de widget y controlador pasan. Falta probar en dispositivo.",
+      "estado": "en-revision",
+      "actualizado": "2026-11-04"
+    },
+    {
+      "id": "reemplazar-fragmento",
+      "nombre": "Reemplazar fragmento",
+      "descripcion": "Desde el visor: grabarlo de nuevo (ocupa su lugar), video de la galería (convertido al formato de la sesión) o copia de otro fragmento.",
+      "responsable": "Ejecutor-Flutter / Ejecutor-iOS / Ejecutor-Android",
+      "criterio": "En iPhone y Android: las 3 opciones dejan el fragmento en su posición y el video exportado se reproduce bien con audio (galería vertical y horizontal).",
+      "bloqueo": "Compila en iOS y Android; tests de controlador pasan. Android: si los formatos no coinciden se une recodificando con Media3 (más lento). Falta probar en dispositivo.",
+      "estado": "en-revision",
+      "actualizado": "2026-11-04"
+    },
+    {
+      "id": "flash",
+      "nombre": "Flash (linterna)",
+      "descripcion": "Botón de flash con la cámara trasera (deshabilitado con la frontal): activado, la linterna se enciende solo mientras graba.",
+      "responsable": "Ejecutor-Flutter / Ejecutor-iOS / Ejecutor-Android",
+      "criterio": "En iPhone y Android: con flash activado y trasera, la linterna se enciende al empezar a grabar y se apaga al parar; con la frontal el botón está deshabilitado.",
+      "bloqueo": "iPhone: usuario confirma. Falta probar en Android.",
+      "estado": "en-revision",
+      "actualizado": "2026-11-04"
+    },
+    {
+      "id": "gestos-mano",
+      "nombre": "Grabar con gestos de la mano",
+      "descripcion": "Modo Gestos (se apaga solo con el botón): palma abierta empieza o para la grabación, OK cierra el fragmento. Con la trasera, cada gesto aceptado hace parpadear el flash una vez como confirmación. iOS Vision hand pose; Android MediaPipe Hand Landmarker (CPU). Clasificación y antirrebote en Dart.",
+      "responsable": "Ejecutor-Flutter / Ejecutor-iOS / Ejecutor-Android",
+      "criterio": "En iPhone y Android a ~1 m con luz normal: cada gesto hace su acción una sola vez; OK con trasera hace parpadear el flash.",
+      "bloqueo": "Clasificador probado con puntos sintéticos; los umbrales pueden necesitar ajuste con manos reales. Android en modo 2 cámaras detecta en la frontal. iPhone: usuario confirma (arranque rápido, ✋/👌, parpadeo único). Falta probar en Android.",
+      "estado": "en-revision",
+      "actualizado": "2026-11-04"
+    },
+    {
+      "id": "idiomas",
+      "nombre": "App en español, inglés y portugués",
+      "descripcion": "Textos de la app con gen-l10n (lib/l10n/app_{en,es,pt}.arb) según el idioma del teléfono; inglés si no coincide. Errores del controlador como enum RecorderError traducido en pantalla. Permisos iOS en {en,es,pt-BR}.lproj/InfoPlist.strings.",
+      "responsable": "Ejecutor-Flutter / Ejecutor-iOS",
+      "criterio": "Con el teléfono en English y Português: pantallas, ayuda de gestos, errores y diálogos de permisos salen en ese idioma; en otro idioma (p. ej. francés) sale en inglés.",
+      "bloqueo": "Tests (claves y placeholders iguales en las 3 ARB, idioma de respaldo, plurales) pasan; compila iOS y Android. Falta probar en dispositivo. Traducciones pt/en hechas por el agente, sin revisión nativa.",
+      "estado": "en-revision",
+      "actualizado": "2026-11-04"
     }
   ]
 }

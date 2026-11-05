@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 
 import '../../brand.dart';
+import '../../l10n/app_localizations.dart';
 
 /// Tap to start recording and tap again to stop, or hold to record and
 /// release to stop; while holding, sliding the finger up zooms in
@@ -124,12 +125,11 @@ class _RecordButtonState extends State<RecordButton>
     const red = Brand.pink;
     final recording = widget.recording;
     final enabled = widget.enabled;
+    final l = AppLocalizations.of(context);
     return Semantics(
       button: true,
-      value: recording ? 'Grabando' : null,
-      label:
-          'Toca para grabar o mantén presionado; '
-          'desliza hacia arriba para hacer zoom',
+      value: recording ? l.recordingValue : null,
+      label: l.recordButtonHint,
       child: Listener(
         onPointerDown: _down,
         onPointerMove: _move,

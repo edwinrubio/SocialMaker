@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../brand.dart';
+import '../../l10n/app_localizations.dart';
 
 /// Chosen background: a type plus the file for image/video backgrounds.
 typedef BackgroundChoice = ({BackgroundType type, String? path});
@@ -79,6 +80,7 @@ class _FiltersSheetState extends State<_FiltersSheet> {
 
   @override
   Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -88,7 +90,7 @@ class _FiltersSheetState extends State<_FiltersSheet> {
           children: [
             Row(
               children: [
-                Text('Filtros', style: Theme.of(context).textTheme.titleLarge),
+                Text(l.filters, style: Theme.of(context).textTheme.titleLarge),
                 const Spacer(),
                 if (_applying)
                   const SizedBox.square(
@@ -103,7 +105,7 @@ class _FiltersSheetState extends State<_FiltersSheet> {
               child: Row(
                 children: [
                   ChoiceChip(
-                    label: const Text('Fondos'),
+                    label: Text(l.backgrounds),
                     selected: _category == _Category.backgrounds,
                     onSelected: (_) {},
                   ),
@@ -112,7 +114,7 @@ class _FiltersSheetState extends State<_FiltersSheet> {
             ),
             const SizedBox(height: 16),
             Text(
-              'Quita o desenfoca el fondo detrás de ti, o cámbialo por una foto o un video.',
+              l.filtersHint,
               style: Theme.of(context).textTheme.bodySmall
                   ?.copyWith(color: Colors.white60),
             ),
@@ -120,11 +122,19 @@ class _FiltersSheetState extends State<_FiltersSheet> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                for (final (type, icon, label) in const [
-                  (BackgroundType.none, Icons.block, 'Ninguno'),
-                  (BackgroundType.image, Icons.image_outlined, 'Foto'),
-                  (BackgroundType.video, Icons.movie_outlined, 'Video'),
-                  (BackgroundType.blur, Icons.blur_on, 'Desenfocar'),
+                for (final (type, icon, label) in [
+                  (BackgroundType.none, Icons.block, l.backgroundNone),
+                  (
+                    BackgroundType.image,
+                    Icons.image_outlined,
+                    l.backgroundPhoto,
+                  ),
+                  (
+                    BackgroundType.video,
+                    Icons.movie_outlined,
+                    l.backgroundVideo,
+                  ),
+                  (BackgroundType.blur, Icons.blur_on, l.backgroundBlur),
                 ])
                   _FilterOption(
                     icon: icon,
@@ -145,7 +155,7 @@ class _FiltersSheetState extends State<_FiltersSheet> {
                       value: _blurStrength,
                       activeColor: Brand.pink,
                       semanticFormatterCallback: (v) =>
-                          'Desenfoque ${(v * 100).round()} %',
+                          l.blurAmount((v * 100).round()),
                       onChanged: (value) {
                         setState(() => _blurStrength = value);
                         widget.onBlurStrength(value);

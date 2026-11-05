@@ -1,0 +1,376 @@
+// ignore: unused_import
+import 'package:intl/intl.dart' as intl;
+
+import 'app_localizations.dart';
+
+// ignore_for_file: type=lint
+
+/// The translations for Portuguese (`pt`).
+class AppLocalizationsPt extends AppLocalizations {
+  AppLocalizationsPt([String locale = 'pt']) : super(locale);
+
+  @override
+  String get cancel => 'Cancelar';
+
+  @override
+  String get close => 'Fechar';
+
+  @override
+  String get retry => 'Tentar de novo';
+
+  @override
+  String get gotIt => 'Entendi';
+
+  @override
+  String get done => 'Pronto';
+
+  @override
+  String get settings => 'Configurações';
+
+  @override
+  String get filters => 'Filtros';
+
+  @override
+  String segmentLabel(int number) {
+    return 'Trecho $number';
+  }
+
+  @override
+  String segmentReplacing(String label) {
+    return '$label, será substituído';
+  }
+
+  @override
+  String get deleteAllTitle => 'Apagar todos os trechos?';
+
+  @override
+  String deleteAllBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Os $count trechos gravados serão apagados. Não é possível desfazer.',
+      one: 'O trecho gravado será apagado. Não é possível desfazer.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get deleteAll => 'Apagar tudo';
+
+  @override
+  String get deleteAllTooltip => 'Apagar todos os trechos';
+
+  @override
+  String get deleteLastSegment => 'Apagar último trecho';
+
+  @override
+  String deleteSegment(int number) {
+    return 'Apagar trecho $number';
+  }
+
+  @override
+  String get torchUnavailable => 'Flash só com a câmera traseira';
+
+  @override
+  String get torchTurnOff => 'Desligar flash';
+
+  @override
+  String get torchTurnOn => 'Flash ao gravar';
+
+  @override
+  String get preparingVideo => 'Preparando o vídeo…';
+
+  @override
+  String recordToReplace(int number) {
+    return 'Grave para substituir o trecho $number';
+  }
+
+  @override
+  String get finishTooltip => 'Pronto: juntar trechos';
+
+  @override
+  String get swapCameras => 'Trocar câmeras';
+
+  @override
+  String get switchCamera => 'Mudar câmera';
+
+  @override
+  String get dualCameras => '2 câmeras';
+
+  @override
+  String get dualCamerasTooltip => 'Gravar com as duas câmeras';
+
+  @override
+  String get gestures => 'Gestos';
+
+  @override
+  String get gesturesTurnOff => 'Desligar controle por gestos';
+
+  @override
+  String get gesturesTurnOn => 'Gravar com gestos da mão';
+
+  @override
+  String get gesturesHelpTitle => 'Grave com gestos';
+
+  @override
+  String get gesturesHelpBody =>
+      'Mostre a mão para a câmera e segure o gesto por um momento. Com a câmera traseira, o flash pisca para confirmar.';
+
+  @override
+  String get gestureOpenPalm => 'Palma aberta: começa ou para a gravação';
+
+  @override
+  String get gestureOk => 'OK: termina o trecho';
+
+  @override
+  String get errorPermissions => 'É preciso acesso à câmera e ao microfone.';
+
+  @override
+  String get errorCameraOpen =>
+      'Não foi possível abrir a câmera ou o microfone.';
+
+  @override
+  String get errorStart =>
+      'Não foi possível iniciar a gravação. Tente de novo.';
+
+  @override
+  String get errorStop => 'Nada foi gravado. Grave um pouco mais.';
+
+  @override
+  String get errorImportTooLong => 'O vídeo é mais longo que o tempo restante.';
+
+  @override
+  String get errorImport => 'Não foi possível usar esse vídeo.';
+
+  @override
+  String get errorBackground => 'Não foi possível aplicar o fundo.';
+
+  @override
+  String get errorDualUnsupported =>
+      'Este celular não permite usar as duas câmeras ao mesmo tempo.';
+
+  @override
+  String errorDualResolution(String resolution) {
+    return 'Este celular não grava em $resolution com as duas câmeras. Diminua a resolução em Configurações.';
+  }
+
+  @override
+  String get errorDualFailed =>
+      'Não foi possível usar as duas câmeras ao mesmo tempo.';
+
+  @override
+  String replaceSegmentTitle(int number) {
+    return 'Substituir trecho $number';
+  }
+
+  @override
+  String get rerecord => 'Gravar de novo';
+
+  @override
+  String get rerecordHint => 'Sua próxima gravação ocupa o lugar dele';
+
+  @override
+  String get fromGallery => 'Vídeo da galeria';
+
+  @override
+  String get useOtherSegment => 'Usar outro trecho';
+
+  @override
+  String get trimHint => 'Arraste as pontas para cortar o início ou o final.';
+
+  @override
+  String trimStart(String time) {
+    return 'Início $time';
+  }
+
+  @override
+  String trimKeeps(String duration) {
+    return 'Fica $duration';
+  }
+
+  @override
+  String trimEnd(String time) {
+    return 'Fim $time';
+  }
+
+  @override
+  String get useWholeSegment => 'Usar o trecho inteiro';
+
+  @override
+  String trimSegmentTitle(int number) {
+    return 'Cortar trecho $number';
+  }
+
+  @override
+  String segmentTitle(int number, String duration) {
+    return 'Trecho $number · $duration';
+  }
+
+  @override
+  String get replace => 'Substituir';
+
+  @override
+  String get trim => 'Cortar';
+
+  @override
+  String get delete => 'Apagar';
+
+  @override
+  String get apply => 'Aplicar';
+
+  @override
+  String get keep => 'Manter';
+
+  @override
+  String get recordingValue => 'Gravando';
+
+  @override
+  String get recordButtonHint =>
+      'Toque para gravar ou mantenha pressionado; deslize para cima para dar zoom';
+
+  @override
+  String get pipLabel =>
+      'Segunda câmera: toque para trocar, arraste para movê-la';
+
+  @override
+  String get yourVideo => 'Seu vídeo';
+
+  @override
+  String get newVideo => 'Novo vídeo';
+
+  @override
+  String get save => 'Salvar';
+
+  @override
+  String get saved => 'Salvo';
+
+  @override
+  String get joiningSegments => 'Juntando trechos…';
+
+  @override
+  String get errorExport => 'Não foi possível exportar o vídeo.';
+
+  @override
+  String get noSpeech => 'Nenhuma fala foi detectada no vídeo.';
+
+  @override
+  String get errorCaptions => 'Não foi possível gerar as legendas.';
+
+  @override
+  String get errorGeneric => 'Algo deu errado. Tente de novo.';
+
+  @override
+  String get errorSave => 'Não foi possível salvar o vídeo.';
+
+  @override
+  String savedToPhotos(String app) {
+    return 'Vídeo salvo em Fotos: no $app, escolha o mais recente da sua galeria.';
+  }
+
+  @override
+  String appNotInstalled(String app) {
+    return '$app não está instalado; escolha onde compartilhar.';
+  }
+
+  @override
+  String get generatingCaptions => 'Gerando legendas…';
+
+  @override
+  String get generateCaptions => 'Gerar legendas com IA';
+
+  @override
+  String get captionsInVideo => 'Legendas no vídeo';
+
+  @override
+  String get captionsOnHint =>
+      'Vão aparecer no vídeo que você salvar ou compartilhar.';
+
+  @override
+  String get captionsOffHint => 'O vídeo será salvo sem legendas.';
+
+  @override
+  String get editText => 'Editar texto';
+
+  @override
+  String get shareOn => 'Compartilhar no';
+
+  @override
+  String get more => 'Mais';
+
+  @override
+  String get changeSettingsTitle => 'Mudar as configurações?';
+
+  @override
+  String changeSettingsBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'Todos os trechos de um vídeo precisam ter a mesma resolução e os mesmos fps. $count trechos serão apagados.',
+      one: 'Todos os trechos de um vídeo precisam ter a mesma resolução e os mesmos fps. 1 trecho será apagado.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get change => 'Mudar';
+
+  @override
+  String get videoResolution => 'Resolução do vídeo';
+
+  @override
+  String get no4kEffects => 'Este celular não grava em 4K com efeitos.';
+
+  @override
+  String get no4kDual => 'Este celular não grava em 4K com as duas câmeras.';
+
+  @override
+  String get resolutionHint =>
+      'Mais resolução = mais qualidade e arquivos maiores.';
+
+  @override
+  String get frameRateTitle => 'Quadros por segundo';
+
+  @override
+  String get frameRateHint =>
+      '24 fps: visual de cinema · 30 fps: padrão · 60 fps: movimento mais suave.';
+
+  @override
+  String no60fps(String resolution) {
+    return 'Este celular não grava a 60 fps em $resolution.';
+  }
+
+  @override
+  String get backgrounds => 'Fundos';
+
+  @override
+  String get filtersHint =>
+      'Remova ou desfoque o fundo atrás de você, ou troque por uma foto ou um vídeo.';
+
+  @override
+  String get backgroundNone => 'Nenhum';
+
+  @override
+  String get backgroundPhoto => 'Foto';
+
+  @override
+  String get backgroundVideo => 'Vídeo';
+
+  @override
+  String get backgroundBlur => 'Desfocar';
+
+  @override
+  String blurAmount(int percent) {
+    return 'Desfoque $percent %';
+  }
+
+  @override
+  String get editCaptions => 'Editar legendas';
+
+  @override
+  String get noCaptionsLeft => 'Não restam legendas.';
+
+  @override
+  String get removePhrase => 'Remover esta frase';
+}

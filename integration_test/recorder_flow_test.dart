@@ -63,7 +63,7 @@ void main() {
   }
 
   testWidgets('record, select and delete, background, merge', (tester) async {
-    await tester.pumpWidget(const SocialMakerApp());
+    await tester.pumpWidget(const SocialMakerApp(locale: Locale('es')));
     await wait(tester, const Duration(seconds: 5));
     await step(tester, 'preview');
 

@@ -8,6 +8,7 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
 import android.media.MediaCodecList
 import android.media.MediaFormat
+import android.os.SystemClock
 import android.util.Log
 import android.util.Range
 import android.util.Size
@@ -151,10 +152,13 @@ class CameraPipeline(
     private val context: Context,
     textures: TextureRegistry,
     val resolution: OutputResolution,
-    private val frameRate: Int,
+    val frameRate: Int,
 ) : LifecycleOwner {
     private val lifecycleRegistry = LifecycleRegistry(this)
     override val lifecycle: Lifecycle get() = lifecycleRegistry
+
+    /** More frames need more bits for the same quality. */
+    val bitRate: Int get() = if (frameRate > 30) resolution.bitRate * 3 / 2 else resolution.bitRate
 
     private val producer = textures.createSurfaceProducer()
     val textureId: Long get() = producer.id()
@@ -171,6 +175,15 @@ class CameraPipeline(
     private var segmenter: PersonSegmenter? = null
     private var segmenterUnavailable = false
     private var analysisBitmap: Bitmap? = null
+
+    /** Looks for a hand in the analysed camera while on (see [setHandTracking]). */
+    @Volatile private var handTracking = false
+    private var handTracker: HandTracker? = null
+    private var handTrackerUnavailable = false
+    private var lastHandMs = 0L
+
+    /** Gets each hand reading (42 numbers, x and y per joint) or null. Analysis thread. */
+    @Volatile var onHand: ((List<Double>?) -> Unit)? = null
 
     fun start(
         front: Boolean,
@@ -202,6 +215,7 @@ class CameraPipeline(
 
     /** Works while recording; in dual mode it swaps the two cameras. */
     fun switchCamera() {
+        setTorch(false)
         front = !front
         if (dual) {
             camera = dualCameras[front]
@@ -242,6 +256,21 @@ class CameraPipeline(
         camera?.cameraControl?.setLinearZoom(fraction.coerceIn(0f, 1f))
     }
 
+    /** Whether the camera filling the frame has a torch (back cameras). */
+    fun torchAvailable() = camera?.cameraInfo?.hasFlashUnit() == true
+
+    fun setTorch(on: Boolean) {
+        if (torchAvailable()) camera?.cameraControl?.enableTorch(on)
+    }
+
+    /**
+     * Starts or stops hand detection. It runs on the camera that is analysed:
+     * the main one, or the front one in dual mode.
+     */
+    fun setHandTracking(enabled: Boolean) {
+        handTracking = enabled
+    }
+
     fun setBackground(background: Background?) {
         segmentationEnabled = background != null
         renderer.setBackground(background)
@@ -254,9 +283,12 @@ class CameraPipeline(
     fun release() {
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         cameraProvider?.unbindAll()
+        handTracking = false
         analysisExecutor.execute {
             segmenter?.close()
             segmenter = null
+            handTracker?.close()
+            handTracker = null
         }
         analysisExecutor.shutdown()
         renderer.release()
@@ -395,15 +427,39 @@ class CameraPipeline(
         image: ImageProxy,
         mirror: Boolean,
     ) = image.use {
-            if (!segmentationEnabled) return@use
+            val now = SystemClock.uptimeMillis()
+            val hands = handTracking && now - lastHandMs >= HAND_INTERVAL_MS
+            if (!segmentationEnabled && !hands) return@use
             try {
                 val bitmap = copyToBitmap(it)
+                if (hands) {
+                    lastHandMs = now
+                    trackHand(bitmap, it.imageInfo.rotationDegrees)
+                }
+                if (!segmentationEnabled) return@use
                 val mask = segment(bitmap, it.imageInfo.rotationDegrees, mirror) ?: return@use
                 renderer.submitMask(mask)
             } catch (e: Exception) {
                 Log.w(TAG, "Analysis failed", e)
             }
         }
+
+    private fun trackHand(
+        frame: Bitmap,
+        rotationDegrees: Int,
+    ) {
+        if (handTrackerUnavailable) return
+        val tracker =
+            handTracker ?: try {
+                HandTracker(context).also { handTracker = it }
+            } catch (e: Exception) {
+                Log.e(TAG, "Hand tracking unavailable", e)
+                handTrackerUnavailable = true
+                return
+            }
+        val reading = tracker.detect(frame, rotationDegrees)
+        if (handTracking) onHand?.invoke(reading)
+    }
 
     /** Copies the RGBA frame into a reused bitmap, in sensor orientation. */
     private fun copyToBitmap(image: ImageProxy): Bitmap {
@@ -444,6 +500,9 @@ class CameraPipeline(
 
         // The model works at 256 px; a small stream keeps segmentation cheap.
         private val ANALYSIS_SIZE = Size(640, 480)
+
+        // About ten hand readings a second are enough for gestures.
+        private const val HAND_INTERVAL_MS = 100L
 
         // Concurrent cameras are limited to about 1080p per stream.
         private val DUAL_PREVIEW_SIZE = Size(1920, 1080)

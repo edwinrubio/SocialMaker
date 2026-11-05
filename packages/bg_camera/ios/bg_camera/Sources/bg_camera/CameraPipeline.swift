@@ -163,6 +163,15 @@ final class CameraPipeline: NSObject, FlutterTexture,
   private let audioQueue = DispatchQueue(label: "bg_camera.audio")
   private var pendingStart = false
 
+  /// Looks for a hand in the main camera while on (see `setHandTracking`).
+  private let hands = HandTracker()
+  private var handTracking = false
+  /// Gets each hand reading: 42 numbers (x, y per joint) or nil. Main thread.
+  var onHand: (([Double]?) -> Void)? {
+    get { hands.onHand }
+    set { hands.onHand = newValue }
+  }
+
   private var _background: BackgroundSource?
   var background: BackgroundSource? {
     get { queue.sync { _background } }
@@ -245,6 +254,9 @@ final class CameraPipeline: NSObject, FlutterTexture,
       #if targetEnvironment(simulator)
         simulatorFeed?.stop()
       #endif
+      applyTorch(false)
+      handTracking = false
+      hands.reset()
       session.stopRunning()
       writer?.cancel()
       writer = nil
@@ -260,6 +272,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
   /// picture-in-picture cameras.
   func switchCamera() {
     queue.async {
+      self.applyTorch(false)
       let next: AVCaptureDevice.Position = self.position == .front ? .back : .front
       if self.dual {
         self.position = next
@@ -278,6 +291,37 @@ final class CameraPipeline: NSObject, FlutterTexture,
       }
       self.configureVideoConnection()
       self.session.commitConfiguration()
+    }
+  }
+
+  /// Whether the camera filling the frame has a torch (back cameras). Asks
+  /// on `queue`, after any start or switch in progress, without blocking
+  /// the caller.
+  func torchAvailable(_ completion: @escaping (Bool) -> Void) {
+    queue.async {
+      completion(self.cameraInputs[self.position]?.device.isTorchModeSupported(.on) ?? false)
+    }
+  }
+
+  /// Turns the main camera's torch on or off; nothing without one.
+  func setTorch(_ on: Bool) {
+    queue.async { self.applyTorch(on) }
+  }
+
+  /// On `queue`.
+  private func applyTorch(_ on: Bool) {
+    guard let device = cameraInputs[position]?.device,
+      device.isTorchModeSupported(on ? .on : .off),
+      (try? device.lockForConfiguration()) != nil
+    else { return }
+    device.torchMode = on ? .on : .off
+    device.unlockForConfiguration()
+  }
+
+  func setHandTracking(_ enabled: Bool) {
+    queue.async {
+      self.handTracking = enabled
+      if !enabled { self.hands.reset() }
     }
   }
 
@@ -399,6 +443,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
 
   /// Composites one camera frame, shows it and records it. Runs on `queue`.
   private func process(_ cameraBuffer: CVPixelBuffer, at time: CMTime) {
+    if handTracking { hands.track(cameraBuffer, on: queue) }
     guard let frame = composite(cameraBuffer) else { return }
 
     latestLock.lock()
@@ -474,7 +519,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
   }
 
   /// More frames need more bits for the same quality.
-  private var bitRate: Int { frameRate > 30 ? resolution.bitRate * 3 / 2 : resolution.bitRate }
+  var bitRate: Int { frameRate > 30 ? resolution.bitRate * 3 / 2 : resolution.bitRate }
 
   /// A fresh single-camera session with the current main camera. On `queue`.
   private func configureSingle() throws {
@@ -772,3 +817,67 @@ private final class LatestMask {
   }
 }
 
+/// Finds one hand with Vision on its own queue, about ten times a second,
+/// and hands its joints to `onHand` in MediaPipe order (wrist, then thumb,
+/// index, middle, ring and little finger from base to tip) as fractions of
+/// the upright frame with y down. Its state lives on the caller's queue.
+private final class HandTracker {
+  private let request: VNDetectHumanHandPoseRequest = {
+    let request = VNDetectHumanHandPoseRequest()
+    request.maximumHandCount = 1
+    return request
+  }()
+  private let visionQueue = DispatchQueue(label: "bg_camera.hands")
+  private var busy = false
+  private var lastRun: CFTimeInterval = 0
+  /// Bumped by `reset`, so a reading still in flight is dropped.
+  private var generation = 0
+  var onHand: (([Double]?) -> Void)?
+
+  private static let interval: CFTimeInterval = 0.1
+  private static let joints: [VNHumanHandPoseObservation.JointName] = [
+    .wrist,
+    .thumbCMC, .thumbMP, .thumbIP, .thumbTip,
+    .indexMCP, .indexPIP, .indexDIP, .indexTip,
+    .middleMCP, .middlePIP, .middleDIP, .middleTip,
+    .ringMCP, .ringPIP, .ringDIP, .ringTip,
+    .littleMCP, .littlePIP, .littleDIP, .littleTip,
+  ]
+
+  /// Looks at [buffer] unless the last look is recent or still running.
+  /// Always called on [queue].
+  func track(_ buffer: CVPixelBuffer, on queue: DispatchQueue) {
+    let now = CACurrentMediaTime()
+    guard !busy, now - lastRun >= Self.interval else { return }
+    busy = true
+    lastRun = now
+    let started = generation
+    visionQueue.async { [request] in
+      try? VNImageRequestHandler(cvPixelBuffer: buffer).perform([request])
+      let reading = request.results?.first.flatMap(Self.reading)
+      queue.async {
+        self.busy = false
+        guard started == self.generation, let onHand = self.onHand else { return }
+        DispatchQueue.main.async { onHand(reading) }
+      }
+    }
+  }
+
+  func reset() {
+    generation += 1
+  }
+
+  /// The joints as x, y pairs, or nil when Vision is unsure of the hand.
+  private static func reading(_ hand: VNHumanHandPoseObservation) -> [Double]? {
+    guard let points = try? hand.recognizedPoints(.all) else { return nil }
+    var values: [Double] = []
+    var confidence: Float = 0
+    for joint in joints {
+      guard let point = points[joint] else { return nil }
+      confidence += point.confidence
+      // Vision's origin is the bottom left.
+      values += [Double(point.location.x), 1 - Double(point.location.y)]
+    }
+    return confidence / Float(joints.count) >= 0.3 ? values : nil
+  }
+}

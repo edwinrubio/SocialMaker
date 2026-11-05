@@ -28,24 +28,11 @@ final class SegmentWriter {
     writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
 
     videoInput = AVAssetWriterInput(
-      mediaType: .video,
-      outputSettings: [
-        AVVideoCodecKey: AVVideoCodecType.h264,
-        AVVideoWidthKey: width,
-        AVVideoHeightKey: height,
-        AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: bitRate],
-      ])
+      mediaType: .video, outputSettings: Self.videoSettings(width: width, height: height, bitRate: bitRate))
     videoInput.expectsMediaDataInRealTime = true
     adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: videoInput, sourcePixelBufferAttributes: nil)
 
-    audioInput = AVAssetWriterInput(
-      mediaType: .audio,
-      outputSettings: [
-        AVFormatIDKey: kAudioFormatMPEG4AAC,
-        AVSampleRateKey: 44_100,
-        AVNumberOfChannelsKey: 1,
-        AVEncoderBitRateKey: 96_000,
-      ])
+    audioInput = AVAssetWriterInput(mediaType: .audio, outputSettings: Self.audioSettings)
     audioInput.expectsMediaDataInRealTime = true
 
     writer.add(videoInput)
@@ -57,6 +44,23 @@ final class SegmentWriter {
     self.startTime = startTime
     lastVideoTime = startTime
   }
+
+  /// Every fragment's format; imported videos use it too so all merge.
+  static func videoSettings(width: Int, height: Int, bitRate: Int) -> [String: Any] {
+    [
+      AVVideoCodecKey: AVVideoCodecType.h264,
+      AVVideoWidthKey: width,
+      AVVideoHeightKey: height,
+      AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: bitRate],
+    ]
+  }
+
+  static let audioSettings: [String: Any] = [
+    AVFormatIDKey: kAudioFormatMPEG4AAC,
+    AVSampleRateKey: 44_100,
+    AVNumberOfChannelsKey: 1,
+    AVEncoderBitRateKey: 96_000,
+  ]
 
   func appendVideo(_ buffer: CVPixelBuffer, at time: CMTime) {
     lock.lock()
@@ -148,7 +152,7 @@ final class SegmentWriter {
   }
 
   /// Saves the first frame next to the video as a small JPEG.
-  private static func writeThumbnail(for video: URL) -> URL? {
+  static func writeThumbnail(for video: URL) -> URL? {
     let generator = AVAssetImageGenerator(asset: AVURLAsset(url: video))
     generator.appliesPreferredTrackTransform = true
     generator.maximumSize = CGSize(width: 240, height: 240)
