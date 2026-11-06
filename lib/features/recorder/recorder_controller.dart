@@ -600,11 +600,20 @@ class RecorderController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _finishRecordingState();
     _hands?.cancel();
     _lastGestureTimer?.cancel();
     camera.dispose();
     super.dispose();
+  }
+
+  bool _disposed = false;
+
+  /// Async work can finish after the screen is gone.
+  @override
+  void notifyListeners() {
+    if (!_disposed) super.notifyListeners();
   }
 
   void _finishRecordingState() {

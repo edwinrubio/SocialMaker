@@ -16,7 +16,11 @@ import 'segment_bar.dart';
 import '../../brand.dart';
 
 class RecorderScreen extends StatefulWidget {
-  const RecorderScreen({super.key});
+  const RecorderScreen({super.key, this.controller});
+
+  /// Injected by tests; the screen makes its own otherwise.
+  @visibleForTesting
+  final RecorderController? controller;
 
   @override
   State<RecorderScreen> createState() => _RecorderScreenState();
@@ -24,7 +28,7 @@ class RecorderScreen extends StatefulWidget {
 
 class _RecorderScreenState extends State<RecorderScreen>
     with WidgetsBindingObserver {
-  final _controller = RecorderController();
+  late final _controller = widget.controller ?? RecorderController();
 
   @override
   void initState() {

@@ -83,7 +83,9 @@ class _RecordButtonState extends State<RecordButton>
   }
 
   void _down(PointerDownEvent event) {
-    if (_latched) {
+    // A touch stops a recording that runs without a hold on this button:
+    // one it latched, or one started from outside (a hand gesture).
+    if (_latched || (widget.recording && _startY == null)) {
       _latched = false;
       _stopping = true;
       widget.onStop();

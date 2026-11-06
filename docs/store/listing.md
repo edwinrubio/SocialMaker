@@ -4,6 +4,7 @@
 
 **Nombre:** SocialMaker
 **Subtítulo (App Store, máx. 30):** Graba por fragmentos
+**Texto promocional (App Store, máx. 170):** Creada para creadores de contenido: grabar videos hablándole a la cámara ahora es mucho más fácil.
 **Descripción corta (Play, máx. 80):** Graba videos por partes, cambia o desenfoca el fondo y agrega subtítulos.
 
 **Descripción:**
@@ -24,10 +25,12 @@ Privado por diseño: todo se procesa en tu teléfono. SocialMaker no tiene cuent
 **Categoría:** Foto y video (App Store) · Video Players & Editors (Play)
 **Clasificación:** 4+ (App Store) · Todos / PEGI 3 (cuestionario IARC: sin contenido sensible)
 **Novedades 1.0.0:** Primera versión.
+**Novedades 1.1.0:** Reordena tus fragmentos arrastrándolos. Reemplaza un fragmento: grábalo de nuevo, usa un video de la galería o copia otro. Flash con la cámara trasera. Graba con gestos de la mano: palma abierta para empezar o parar, OK para cerrar el fragmento. App en español, inglés y portugués.
 
 ## English (en-US)
 
 **Subtitle:** Record in fragments
+**Promotional text:** Made for content creators: recording videos while talking to the camera is now much easier.
 **Short description:** Record videos in parts, replace or blur your background and add captions.
 
 **Description:**
