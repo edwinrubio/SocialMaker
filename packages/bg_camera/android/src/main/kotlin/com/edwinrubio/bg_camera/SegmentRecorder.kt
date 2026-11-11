@@ -15,6 +15,7 @@ import android.os.Build
 import android.util.Log
 import android.view.Surface
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.util.UUID
 
@@ -42,11 +43,9 @@ object Recordings {
             try {
                 retriever.setDataSource(video.path)
                 val frame = retriever.getFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: return null
-                val scale = THUMBNAIL_SIZE.toFloat() / maxOf(frame.width, frame.height)
-                val small =
-                    Bitmap.createScaledBitmap(frame, (frame.width * scale).toInt(), (frame.height * scale).toInt(), true)
+                val small = thumbnailOf(frame)
                 val file = File(video.path.removeSuffix(".mp4") + ".jpg")
-                file.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, 80, it) }
+                file.outputStream().use { small.compress(Bitmap.CompressFormat.JPEG, THUMBNAIL_QUALITY, it) }
                 file.path
             } finally {
                 retriever.release()
@@ -56,8 +55,82 @@ object Recordings {
             null
         }
 
+    /** [frame] scaled so its longest side is [THUMBNAIL_SIZE]. */
+    fun thumbnailOf(frame: Bitmap): Bitmap {
+        val scale = THUMBNAIL_SIZE.toFloat() / maxOf(frame.width, frame.height)
+        return Bitmap.createScaledBitmap(
+            frame,
+            (frame.width * scale).toInt().coerceAtLeast(1),
+            (frame.height * scale).toInt().coerceAtLeast(1),
+            true,
+        )
+    }
+
+    const val THUMBNAIL_QUALITY = 80
     private const val THUMBNAIL_SIZE = 240
 }
+
+/**
+ * Photos taken with the camera. Unlike fragments they persist across launches
+ * until the user saves or deletes them, so they live outside [Recordings] and
+ * [Recordings.clear] never touches them. The app reads the same folder
+ * (`getApplicationSupportDirectory()/photos`) to restore pending photos.
+ */
+object Photos {
+    fun dir(context: Context) = File(context.filesDir, "photos").apply { mkdirs() }
+
+    /**
+     * A new `photo_<epochMs>_<rand>` base name: epoch milliseconds first so
+     * sorting by name keeps capture order.
+     */
+    fun newBaseName() = "photo_${System.currentTimeMillis()}_${(0 until 1_000_000).random()}"
+
+    /** Saves a small JPEG of [photo] at [file]; null on failure (the photo itself still stands). */
+    fun writeThumbnail(
+        photo: Bitmap,
+        file: File,
+    ): String? =
+        runCatching {
+            val small = Recordings.thumbnailOf(photo)
+            try {
+                writeJpeg(small, file, Recordings.THUMBNAIL_QUALITY)
+            } finally {
+                if (small !== photo) small.recycle()
+            }
+            file.absolutePath
+        }.getOrElse {
+            Log.w("bg_camera", "Photo thumbnail failed", it)
+            null
+        }
+
+    /**
+     * Encodes [bitmap] as a JPEG into `<file>.tmp` and renames it to [file]
+     * only once that succeeded, so an app killed mid-write never leaves a
+     * truncated `photo_*.jpg` for the restore scan (which ignores `.tmp`).
+     */
+    fun writeJpeg(
+        bitmap: Bitmap,
+        file: File,
+        quality: Int,
+    ) {
+        val partial = File(file.path + ".tmp")
+        try {
+            FileOutputStream(partial).use { out ->
+                check(bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)) { "Cannot encode ${file.name}" }
+            }
+            check(partial.renameTo(file)) { "Cannot rename ${partial.name}" }
+        } catch (e: Exception) {
+            partial.delete()
+            throw e
+        }
+    }
+}
+
+/** A photo saved by [GlRenderer.takePhoto], with its thumbnail when that could be written. */
+data class PhotoResult(
+    val path: String,
+    val thumbnailPath: String?,
+)
 
 class RecordedSegment(
     val path: String,

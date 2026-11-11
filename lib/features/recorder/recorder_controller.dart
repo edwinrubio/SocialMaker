@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:bg_camera/bg_camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../gestures/gesture_action.dart';
 import '../gestures/gesture_debouncer.dart';
@@ -40,8 +41,17 @@ class RecorderController extends ChangeNotifier {
     BgCamera? camera,
     SettingsStore? settings,
     this.maxDuration = const Duration(minutes: 10),
+    Future<Directory> Function()? photosDirProvider,
   }) : camera = camera ?? BgCamera(),
-       settings = settings ?? PrefsSettingsStore();
+       settings = settings ?? PrefsSettingsStore(),
+       _photosDirProvider = photosDirProvider ?? _defaultPhotosDir;
+
+  /// Where the camera writes photos (native uses the same folder); scanned
+  /// on launch to bring back the photos not saved or deleted yet.
+  final Future<Directory> Function() _photosDirProvider;
+
+  static Future<Directory> _defaultPhotosDir() async =>
+      Directory('${(await getApplicationSupportDirectory()).path}/photos');
 
   static const resolutionKey = 'resolution';
   static const blurStrengthKey = 'blur-strength';
@@ -121,8 +131,13 @@ class RecorderController extends ChangeNotifier {
   /// While the camera writes a photo.
   bool takingPhoto = false;
 
-  /// The photo just taken; the screen opens it and clears this.
-  String? lastPhotoPath;
+  /// Photos taken and not deleted yet, oldest first; they survive restarts.
+  final List<CapturedPhoto> _photos = [];
+  List<CapturedPhoto> get photos => List.unmodifiable(_photos);
+
+  /// Photo picked in the photo strip.
+  int? selectedPhotoIndex;
+  bool _photosRestored = false;
 
   /// Seconds left before a photo is taken, or null with no countdown.
   int? countdownSeconds;
@@ -201,6 +216,7 @@ class RecorderController extends ChangeNotifier {
     }
     try {
       if (supportedResolutions.isEmpty) {
+        await _restorePhotos();
         final mode = await settings.read(captureModeKey);
         captureMode = CaptureMode.values.firstWhere(
           (m) => m.name == mode,
@@ -699,7 +715,7 @@ class RecorderController extends ChangeNotifier {
     await settings.write(captureModeKey, mode.name);
   }
 
-  /// Saves the composited frame as a JPEG; [lastPhotoPath] gets its path.
+  /// Saves the composited frame as a JPEG and adds it to [photos].
   Future<void> takePhoto() async {
     if (!canTakePhoto) return;
     cancelPhotoCountdown();
@@ -707,7 +723,7 @@ class RecorderController extends ChangeNotifier {
     error = null;
     notifyListeners();
     try {
-      lastPhotoPath = await camera.takePhoto();
+      _photos.add(await camera.takePhoto());
     } catch (e) {
       // Any failure (platform error, missing plugin, bad reply shape) must
       // release the shutter; this can run unawaited from the countdown timer.
@@ -739,6 +755,76 @@ class RecorderController extends ChangeNotifier {
       if (canTakePhoto) takePhoto();
     });
     notifyListeners();
+  }
+
+  /// Selects the photo at [index], or clears the selection if it was selected.
+  void togglePhotoSelection(int index) {
+    selectedPhotoIndex = selectedPhotoIndex == index ? null : index;
+    notifyListeners();
+  }
+
+  /// Deletes the photo at [index] and its files.
+  void removePhotoAt(int index) {
+    if (index < 0 || index >= _photos.length) return;
+    _deletePhotoFiles(_photos.removeAt(index));
+    final selected = selectedPhotoIndex;
+    if (selected == index) {
+      selectedPhotoIndex = null;
+    } else if (selected != null && selected > index) {
+      selectedPhotoIndex = selected - 1;
+    }
+    notifyListeners();
+  }
+
+  /// Deletes every photo and its files.
+  void clearPhotos() {
+    _photos.forEach(_deletePhotoFiles);
+    _photos.clear();
+    selectedPhotoIndex = null;
+    notifyListeners();
+  }
+
+  /// Brings back the photos left in the photos folder by an earlier run,
+  /// ordered by name (the name starts with the time it was taken). Orphan
+  /// thumbnails are deleted. A failure only loses the strip, not the camera.
+  Future<void> _restorePhotos() async {
+    if (_photosRestored) return;
+    _photosRestored = true;
+    try {
+      final dir = await _photosDirProvider();
+      if (!dir.existsSync()) return;
+      final names = <String>{
+        for (final entity in dir.listSync())
+          if (entity is File) entity.uri.pathSegments.last,
+      };
+      bool isPhoto(String name) =>
+          name.startsWith('photo_') &&
+          name.endsWith('.jpg') &&
+          !name.endsWith('_thumb.jpg');
+      String thumbOf(String name) =>
+          '${name.substring(0, name.length - 4)}_thumb.jpg';
+      final photoNames = names.where(isPhoto).toList()..sort();
+      final thumbs = {for (final n in photoNames) thumbOf(n)};
+      for (final name in names) {
+        if (name.endsWith('_thumb.jpg') && !thumbs.contains(name)) {
+          final orphan = File('${dir.path}/$name');
+          if (orphan.existsSync()) orphan.deleteSync();
+        }
+      }
+      for (final name in photoNames) {
+        final path = '${dir.path}/$name';
+        if (!File(path).existsSync()) continue;
+        final thumb = '${dir.path}/${thumbOf(name)}';
+        _photos.add(
+          CapturedPhoto(
+            path: path,
+            thumbnailPath: File(thumb).existsSync() ? thumb : null,
+          ),
+        );
+      }
+    } catch (e) {
+      debugPrint('restoring photos failed: $e');
+    }
   }
 
   void cancelPhotoCountdown() {
@@ -870,6 +956,13 @@ class RecorderController extends ChangeNotifier {
         : '${path}_copy$stamp';
     File(path).copySync(copy);
     return copy;
+  }
+
+  static void _deletePhotoFiles(CapturedPhoto photo) {
+    for (final path in [photo.path, ?photo.thumbnailPath]) {
+      final file = File(path);
+      if (file.existsSync()) file.deleteSync();
+    }
   }
 
   static void _deleteSegmentFiles(RecordedSegment segment) {

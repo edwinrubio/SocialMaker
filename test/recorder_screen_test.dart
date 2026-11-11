@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:social_maker/features/gestures/gesture_action.dart';
 import 'package:social_maker/features/gestures/hand_gesture.dart';
 import 'package:social_maker/features/photo/photo_preview_screen.dart';
+import 'package:social_maker/features/photo/photo_strip.dart';
 import 'package:social_maker/features/recorder/record_button.dart';
 import 'package:social_maker/features/recorder/recorder_controller.dart';
 import 'package:social_maker/features/recorder/recorder_screen.dart';
@@ -16,12 +19,27 @@ import 'recorder_controller_test.dart';
 void main() {
   late FakeBgCamera camera;
   late RecorderController controller;
+  late Directory photosDir;
 
   setUp(() {
     camera = FakeBgCamera()..hasTorch = true;
     final settings = MemorySettingsStore()..values['gestures-help-seen'] = '1';
-    controller = RecorderController(camera: camera, settings: settings);
+    photosDir = Directory.systemTemp.createTempSync('recorder_screen_photos');
+    controller = RecorderController(
+      camera: camera,
+      settings: settings,
+      photosDirProvider: () async => photosDir,
+    );
   });
+
+  tearDown(() {
+    if (photosDir.existsSync()) photosDir.deleteSync(recursive: true);
+  });
+
+  Finder photoTile(int number) => find.descendant(
+    of: find.byType(PhotoStrip),
+    matching: find.text('$number'),
+  );
 
   Future<void> pumpScreen(WidgetTester tester) async {
     // iPhone 16 Pro Max.
@@ -152,15 +170,103 @@ void main() {
     await tester.tap(find.byType(ShutterButton));
     await tester.pumpAndSettle();
     expect(camera.photosTaken, 1);
-    expect(find.byType(PhotoPreviewScreen), findsOneWidget);
-    expect(controller.lastPhotoPath, isNull, reason: 'opened once');
+    expect(find.byType(PhotoStrip), findsOneWidget);
 
-    await tester.tap(find.byKey(const Key('photo-close')));
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('mode-video')));
     await tester.pumpAndSettle();
     expect(find.byType(RecordButton), findsOneWidget);
     expect(find.byType(SegmentStrip), findsOneWidget);
+    expect(find.byType(PhotoStrip), findsNothing, reason: 'photo mode only');
+    expect(controller.photos, hasLength(1), reason: 'kept for later');
+  });
+
+  testWidgets('a photo goes to the strip without opening the preview', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+    await tester.tap(find.byKey(const Key('mode-photo')));
+    await tester.pumpAndSettle();
+    expect(find.byType(PhotoStrip), findsNothing);
+
+    await tester.tap(find.byType(ShutterButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ShutterButton));
+    await tester.pumpAndSettle();
+    expect(find.byType(PhotoPreviewScreen), findsNothing);
+    expect(photoTile(1), findsOneWidget);
+    expect(photoTile(2), findsOneWidget);
+  });
+
+  testWidgets('tapping a photo opens it; closing keeps it, delete removes it', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+    await tester.tap(find.byKey(const Key('mode-photo')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ShutterButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ShutterButton));
+    await tester.pumpAndSettle();
+
+    await tester.tap(photoTile(2));
+    await tester.pumpAndSettle();
+    final preview = tester.widget<PhotoPreviewScreen>(
+      find.byType(PhotoPreviewScreen),
+    );
+    expect(preview.path, '/fake/photo_1.jpg');
+    expect(controller.selectedPhotoIndex, 1);
+    expect(controller.gesturesSuspended, isTrue);
+
+    await tester.tap(find.byKey(const Key('photo-close')));
+    await tester.pumpAndSettle();
+    expect(find.byType(PhotoPreviewScreen), findsNothing);
+    expect(controller.photos, hasLength(2));
+    expect(controller.selectedPhotoIndex, isNull);
+    expect(controller.gesturesSuspended, isFalse);
+
+    await tester.tap(photoTile(1));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('photo-delete')));
+    await tester.pumpAndSettle();
+    expect(find.byType(PhotoPreviewScreen), findsNothing);
+    expect([for (final p in controller.photos) p.path], ['/fake/photo_1.jpg']);
+    expect(photoTile(2), findsNothing);
+    expect(photoTile(1), findsOneWidget);
+  });
+
+  testWidgets('delete all photos asks first', (tester) async {
+    await pumpScreen(tester);
+    await tester.tap(find.byKey(const Key('mode-photo')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ShutterButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ShutterButton));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('delete-all-photos')));
+    await tester.pumpAndSettle();
+    expect(find.text('¿Borrar todas las fotos?'), findsOneWidget);
+    await tester.tap(find.text('Cancelar'));
+    await tester.pumpAndSettle();
+    expect(controller.photos, hasLength(2));
+
+    await tester.tap(find.byKey(const Key('delete-all-photos')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Borrar todo'));
+    await tester.pumpAndSettle();
+    expect(controller.photos, isEmpty);
+    expect(find.byType(PhotoStrip), findsNothing);
+  });
+
+  testWidgets('photos from an earlier run show in the strip', (tester) async {
+    for (final name in ['photo_1_a.jpg', 'photo_2_b.jpg']) {
+      File('${photosDir.path}/$name').writeAsBytesSync([0xFF, 0xD8]);
+    }
+    await pumpScreen(tester);
+    await tester.tap(find.byKey(const Key('mode-photo')));
+    await tester.pumpAndSettle();
+    expect(photoTile(1), findsOneWidget);
+    expect(photoTile(2), findsOneWidget);
   });
 
   testWidgets('the countdown shows big digits and a tap cancels it', (

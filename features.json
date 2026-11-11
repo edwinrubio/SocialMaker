@@ -166,10 +166,10 @@
     {
       "id": "modo-foto",
       "nombre": "Modo foto",
-      "descripcion": "Selector Video/Foto en la grabadora. En modo foto, un botón de obturador captura el frame compuesto (fondo, blur, ventana dual incluidos) como JPEG a resolución del pipeline; vista previa con Guardar en galería y Compartir.",
+      "descripcion": "Selector Video/Foto. El obturador captura el frame compuesto como JPEG a resolución completa; las fotos se acumulan en una tira de miniaturas (como los fragmentos), persisten entre reinicios en carpeta propia (Application Support/photos · filesDir/photos) con miniatura nativa de 240px, y al tocar una se abre la vista previa con Guardar/Compartir/Borrar.",
       "responsable": "Ejecutor-Flutter / Ejecutor-iOS / Ejecutor-Android",
-      "criterio": "En iPhone y Android: foto con fondo none/imagen/video/blur y en modo dual sale igual al preview, a resolución completa; se guarda en galería y se comparte.",
-      "bloqueo": "Implementada; analyze + 91 tests + build iOS/Android verdes. Falta probar en iPhone y Android físicos (cámara).",
+      "criterio": "En iPhone y Android: la foto aparece como miniatura sin abrir vista previa; sobrevive reinicio de la app y cambio de resolución; guardar/compartir/borrar y borrar-todo funcionan; la foto sale igual al preview con fondo y dual.",
+      "bloqueo": "Rediseñada tras feedback del usuario (antes abría la vista previa de inmediato y las fotos no persistían). Falta probar en dispositivo físico.",
       "estado": "en-revision",
       "actualizado": "2026-11-11"
     },
@@ -196,10 +196,10 @@
     {
       "id": "filtros-belleza",
       "nombre": "Filtros de belleza",
-      "descripcion": "Fase A: suavizado de piel y brillo/tono con sliders, aplicados al preview y al video/foto grabado (iOS Core Image en filled(); Android pre-pass GLSL en GlRenderer). Fase B (posterior): ojos grandes y afinar cara con landmarks de cara.",
+      "descripcion": "Fase A: suavizado de piel (separación de frecuencias: blur proporcional + máscara de bordes en iOS; bilateral adaptativo en Android) y brillo/tono con sliders, aplicados a ambas cámaras (frame y ventana dual), al preview, al video y a la foto. Fase B (posterior): ojos grandes y afinar cara con landmarks.",
       "responsable": "Ejecutor-Flutter / Ejecutor-iOS / Ejecutor-Android",
       "criterio": "En iPhone y Android: mover los sliders cambia el preview en vivo y el efecto queda en el video exportado y la foto, con fondo none/imagen/video/blur y en dual, sin caída notable de fps.",
-      "bloqueo": "Fase A implementada (suavizado+brillo); shader Android sin compilar en GPU real. Falta dispositivo físico. Fase B (ojos/afinar cara) pendiente.",
+      "bloqueo": "v1 (CINoiseReduction) era invisible en iPhone — reescrita tras prueba del usuario. Falta verificar la nueva receta en dispositivo físico. Fase B pendiente.",
       "estado": "en-revision",
       "actualizado": "2026-11-11"
     }

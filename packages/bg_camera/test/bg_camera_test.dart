@@ -23,7 +23,10 @@ void main() {
                 'thumbnailPath': '/tmp/a.jpg',
               };
             case 'takePhoto':
-              return {'path': '/tmp/photo_1.jpg'};
+              return {
+                'path': '/photos/photo_1_2.jpg',
+                'thumbnailPath': '/photos/photo_1_2_thumb.jpg',
+              };
             case 'mergeSegments':
               return '/tmp/out.mp4';
             case 'supportedResolutions':
@@ -62,11 +65,29 @@ void main() {
     expect(segment.thumbnailPath, '/tmp/a.jpg');
   });
 
-  test('takePhoto returns the JPEG path', () async {
-    final path = await BgCamera().takePhoto();
+  test('takePhoto returns the photo and its thumbnail', () async {
+    final photo = await BgCamera().takePhoto();
 
     expect(calls.single.method, 'takePhoto');
-    expect(path, '/tmp/photo_1.jpg');
+    expect(
+      photo,
+      const CapturedPhoto(
+        path: '/photos/photo_1_2.jpg',
+        thumbnailPath: '/photos/photo_1_2_thumb.jpg',
+      ),
+    );
+  });
+
+  test('takePhoto tolerates a missing thumbnail', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          return {'path': '/photos/photo_3_4.jpg', 'thumbnailPath': null};
+        });
+
+    final photo = await BgCamera().takePhoto();
+
+    expect(photo.path, '/photos/photo_3_4.jpg');
+    expect(photo.thumbnailPath, isNull);
   });
 
   test('takePhoto surfaces native failures', () async {

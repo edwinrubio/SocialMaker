@@ -358,8 +358,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get beauty => 'Beauty';
 
   @override
-  String get beautyHint =>
-      'Soften your skin and brighten your face. Applies to the front camera.';
+  String get beautyHint => 'Soften your skin and brighten your face.';
 
   @override
   String get beautySmoothing => 'Smooth';
@@ -409,7 +408,30 @@ class AppLocalizationsEn extends AppLocalizations {
   String get photoSave => 'Save';
 
   @override
-  String get photoDiscard => 'Discard';
+  String get photoDelete => 'Delete';
+
+  @override
+  String photoLabel(int number) {
+    return 'Photo $number';
+  }
+
+  @override
+  String get deleteAllPhotosTitle => 'Delete all photos?';
+
+  @override
+  String deleteAllPhotosBody(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'All $count photos will be deleted. Photos already saved to your gallery stay there.',
+      one: 'The photo will be deleted. Photos already saved to your gallery stay there.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get deleteAllPhotosTooltip => 'Delete all photos';
 
   @override
   String get errorPhoto => 'Couldn\'t take the photo. Try again.';

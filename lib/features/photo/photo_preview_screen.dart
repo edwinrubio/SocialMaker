@@ -7,12 +7,14 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../brand.dart';
 import '../../l10n/app_localizations.dart';
+import 'photo_decision.dart';
 
-/// Shows the photo just taken, to save it to the gallery or share it.
+/// Shows a photo from the photo strip, to save it to the gallery, share it
+/// or delete it.
 ///
-/// The photo lives in app storage that is emptied on the next launch
-/// (Android) or by the system (iOS tmp), so this screen is the only place to
-/// keep it. Leaving without saving or sharing deletes the file.
+/// The photo stays in the app's photos folder (and in the strip) until the
+/// user deletes it, so closing this screen keeps it. Delete pops
+/// [DeletePhoto]; the caller removes the files. Closing pops null.
 class PhotoPreviewScreen extends StatefulWidget {
   const PhotoPreviewScreen({
     super.key,
@@ -37,21 +39,11 @@ class PhotoPreviewScreen extends StatefulWidget {
 
 class _PhotoPreviewScreenState extends State<PhotoPreviewScreen> {
   bool _busy = false;
+
+  /// Only for this visit: the button shows the photo is already saved.
   bool _saved = false;
 
-  /// Saved or shared: the file is left in place.
-  bool _kept = false;
-
   AppLocalizations get _l => AppLocalizations.of(context);
-
-  @override
-  void dispose() {
-    if (!_kept) {
-      final file = File(widget.path);
-      if (file.existsSync()) file.deleteSync();
-    }
-    super.dispose();
-  }
 
   Future<void> _run(Future<void> Function() action) async {
     setState(() => _busy = true);
@@ -70,7 +62,6 @@ class _PhotoPreviewScreenState extends State<PhotoPreviewScreen> {
 
   Future<void> _save() => _run(() async {
     await (widget.saveImage ?? Gal.putImage)(widget.path);
-    _kept = true;
     if (mounted) setState(() => _saved = true);
     _snack(_l.photoSaved);
   });
@@ -81,7 +72,6 @@ class _PhotoPreviewScreenState extends State<PhotoPreviewScreen> {
         ? null
         : box.localToGlobal(Offset.zero) & box.size;
     await (widget.shareImage ?? _systemShare)(widget.path, origin);
-    _kept = true;
   });
 
   static Future<void> _systemShare(String path, Rect? origin) =>
@@ -106,91 +96,95 @@ class _PhotoPreviewScreenState extends State<PhotoPreviewScreen> {
   Widget build(BuildContext context) {
     final l = _l;
     final ready = !_busy;
-    // Leaving mid save/share would delete the file while it is still being
+    // Deleting mid save/share would remove the file while it is still being
     // read, so the screen cannot pop while busy.
     return PopScope(
       canPop: ready,
       child: Scaffold(
-      backgroundColor: Colors.black,
-      appBar: AppBar(
         backgroundColor: Colors.black,
-        leading: IconButton(
-          key: const Key('photo-close'),
-          icon: const Icon(Icons.close),
-          tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
-          onPressed: ready ? () => Navigator.pop(context) : null,
+        appBar: AppBar(
+          backgroundColor: Colors.black,
+          leading: IconButton(
+            key: const Key('photo-close'),
+            icon: const Icon(Icons.close),
+            tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
+            onPressed: ready ? () => Navigator.pop(context) : null,
+          ),
+          title: Text(l.modePhoto),
         ),
-        title: Text(l.modePhoto),
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: Center(
-              child: Image.file(
-                File(widget.path),
-                key: const Key('photo-preview'),
-                fit: BoxFit.contain,
-                errorBuilder: (_, _, _) => const Icon(
-                  Icons.broken_image_outlined,
-                  size: 64,
-                  color: Colors.white38,
+        body: Column(
+          children: [
+            Expanded(
+              child: Center(
+                child: Image.file(
+                  File(widget.path),
+                  key: const Key('photo-preview'),
+                  fit: BoxFit.contain,
+                  errorBuilder: (_, _, _) => const Icon(
+                    Icons.broken_image_outlined,
+                    size: 64,
+                    color: Colors.white38,
+                  ),
                 ),
               ),
             ),
-          ),
-          SafeArea(
-            top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      key: const Key('photo-discard'),
-                      onPressed: ready ? () => Navigator.pop(context) : null,
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
+            SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        key: const Key('photo-delete'),
+                        onPressed: ready
+                            ? () => Navigator.pop(context, const DeletePhoto())
+                            : null,
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                        ),
+                        icon: const Icon(Icons.delete_outline),
+                        label: _fit(Text(l.photoDelete)),
                       ),
-                      icon: const Icon(Icons.delete_outline),
-                      label: _fit(Text(l.photoDiscard)),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      key: const Key('photo-share'),
-                      onPressed: ready ? _share : null,
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 16),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        key: const Key('photo-share'),
+                        onPressed: ready ? _share : null,
+                        style: OutlinedButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                        ),
+                        icon: const Icon(Icons.ios_share),
+                        label: _fit(Text(l.photoShare)),
                       ),
-                      icon: const Icon(Icons.ios_share),
-                      label: _fit(Text(l.photoShare)),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton.icon(
-                      key: const Key('photo-save'),
-                      onPressed: ready && !_saved ? _save : null,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: Brand.pink,
-                        padding: const EdgeInsets.symmetric(vertical: 16),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: FilledButton.icon(
+                        key: const Key('photo-save'),
+                        onPressed: ready && !_saved ? _save : null,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Brand.pink,
+                          padding: const EdgeInsets.symmetric(vertical: 16),
+                        ),
+                        icon: _busy
+                            ? const SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : Icon(_saved ? Icons.check : Icons.download),
+                        label: _fit(Text(_saved ? l.saved : l.photoSave)),
                       ),
-                      icon: _busy
-                          ? const SizedBox.square(
-                              dimension: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Icon(_saved ? Icons.check : Icons.download),
-                      label: _fit(Text(_saved ? l.saved : l.photoSave)),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
-      ),
+          ],
+        ),
       ),
     );
   }

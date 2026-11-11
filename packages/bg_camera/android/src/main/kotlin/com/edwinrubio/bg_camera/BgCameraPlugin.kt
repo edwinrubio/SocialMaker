@@ -175,7 +175,9 @@ class BgCameraPlugin :
                 it.takePhoto { outcome ->
                     mainHandler.post {
                         outcome.fold(
-                            { path -> result.success(mapOf("path" to path)) },
+                            { photo ->
+                                result.success(mapOf("path" to photo.path, "thumbnailPath" to photo.thumbnailPath))
+                            },
                             { error -> result.error("photo_failed", error.message, null) },
                         )
                     }

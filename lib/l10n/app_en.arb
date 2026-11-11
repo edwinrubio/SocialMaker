@@ -220,7 +220,7 @@
     }
   },
   "beauty": "Beauty",
-  "beautyHint": "Soften your skin and brighten your face. Applies to the front camera.",
+  "beautyHint": "Soften your skin and brighten your face.",
   "beautySmoothing": "Smooth",
   "beautyBrightness": "Brighten",
   "beautyReset": "Reset",
@@ -246,7 +246,25 @@
   "photoSaveFailed": "Couldn't save the photo.",
   "photoShare": "Share",
   "photoSave": "Save",
-  "photoDiscard": "Discard",
+  "photoDelete": "Delete",
+  "photoLabel": "Photo {number}",
+  "@photoLabel": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
+  "deleteAllPhotosTitle": "Delete all photos?",
+  "deleteAllPhotosBody": "{count, plural, =1{The photo will be deleted. Photos already saved to your gallery stay there.} other{All {count} photos will be deleted. Photos already saved to your gallery stay there.}}",
+  "@deleteAllPhotosBody": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "deleteAllPhotosTooltip": "Delete all photos",
   "errorPhoto": "Couldn't take the photo. Try again.",
   "gestureActions": "Gestures",
   "gestureActionsHint": "What each hand sign does. Capture records a clip in video mode and starts a 3-second countdown in photo mode.",

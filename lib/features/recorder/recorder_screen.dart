@@ -7,7 +7,9 @@ import '../filters/filters_sheet.dart';
 import '../gestures/gesture_action.dart';
 import '../gestures/hand_gesture.dart';
 import '../../l10n/app_localizations.dart';
+import '../photo/photo_decision.dart';
 import '../photo/photo_preview_screen.dart';
+import '../photo/photo_strip.dart';
 import '../settings/settings_sheet.dart';
 import '../segments/segment_strip.dart';
 import '../segments/segment_viewer.dart';
@@ -37,7 +39,6 @@ class _RecorderScreenState extends State<RecorderScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _controller.addListener(_openPhoto);
     _controller.initialize();
   }
 
@@ -53,7 +54,6 @@ class _RecorderScreenState extends State<RecorderScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _controller.removeListener(_openPhoto);
     _controller.dispose();
     super.dispose();
   }
@@ -161,17 +161,54 @@ class _RecorderScreenState extends State<RecorderScreen>
     }
   }
 
-  /// Opens a photo as soon as it is taken (once: the path is cleared).
-  /// Hand signs are ignored while the preview covers the recorder.
-  Future<void> _openPhoto() async {
-    final path = _controller.lastPhotoPath;
-    if (path == null || !mounted) return;
-    _controller.lastPhotoPath = null;
-    _controller.gesturesSuspended = true;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => PhotoPreviewScreen(path: path)),
+  /// Shows the photo full screen (highlighted in the strip meanwhile) to
+  /// save, share or delete it. Hand signs are ignored while it is open.
+  Future<void> _openPhotoAt(int index) async {
+    final c = _controller;
+    final photo = c.photos[index];
+    if (c.selectedPhotoIndex != index) c.togglePhotoSelection(index);
+    c.gesturesSuspended = true;
+    final decision = await Navigator.of(context).push<PhotoDecision>(
+      MaterialPageRoute(builder: (_) => PhotoPreviewScreen(path: photo.path)),
     );
+    if (!mounted) return;
+    c.gesturesSuspended = false;
+    if (c.selectedPhotoIndex == index) c.togglePhotoSelection(index);
+    switch (decision) {
+      case DeletePhoto():
+        // The list may have changed while the preview was open.
+        final current = c.photos.indexOf(photo);
+        if (current != -1) c.removePhotoAt(current);
+      case null:
+    }
+  }
+
+  Future<void> _deleteAllPhotos() async {
+    final count = _controller.photos.length;
+    final l = AppLocalizations.of(context);
+    // A hand sign must not add or capture photos under the dialog.
+    _controller.gesturesSuspended = true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l.deleteAllPhotosTitle),
+        content: Text(l.deleteAllPhotosBody(count)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(l.cancel),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Brand.pink),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(l.deleteAll),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
     _controller.gesturesSuspended = false;
+    if (confirmed ?? false) _controller.clearPhotos();
   }
 
   Future<void> _finish() async {
@@ -259,6 +296,7 @@ class _RecorderScreenState extends State<RecorderScreen>
     final hasSegments = c.segments.isNotEmpty;
     final video = c.captureMode == CaptureMode.video;
     final countdown = c.countdownSeconds;
+    final photoIdle = idle && !c.takingPhoto && countdown == null;
     // Video-only controls keep their space in photo mode, so the shutter
     // stays where the record button was.
     Widget videoOnly(Widget child) => Visibility(
@@ -372,6 +410,27 @@ class _RecorderScreenState extends State<RecorderScreen>
                   icon: Icons.delete_sweep_outlined,
                   tooltip: l.deleteAllTooltip,
                   onPressed: idle ? _deleteAllSegments : null,
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
+          if (c.photos.isNotEmpty && !video) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: PhotoStrip(
+                    photos: c.photos,
+                    selectedIndex: c.selectedPhotoIndex,
+                    onTap: photoIdle ? _openPhotoAt : (_) {},
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _ControlButton(
+                  key: const Key('delete-all-photos'),
+                  icon: Icons.delete_sweep_outlined,
+                  tooltip: l.deleteAllPhotosTooltip,
+                  onPressed: photoIdle ? _deleteAllPhotos : null,
                 ),
               ],
             ),

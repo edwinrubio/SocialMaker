@@ -99,16 +99,21 @@ class FakeBgCamera implements BgCamera {
 
   int photosTaken = 0;
   bool failNextPhoto = false;
-  String nextPhotoPath = '/fake/photo.jpg';
+
+  /// Where photos are "written"; the paths are unique and increasing.
+  String photosDir = '/fake';
 
   @override
-  Future<String> takePhoto() async {
-    photosTaken++;
+  Future<CapturedPhoto> takePhoto() async {
     if (failNextPhoto) {
       failNextPhoto = false;
       throw PlatformException(code: 'photo_failed', message: 'no frame');
     }
-    return nextPhotoPath;
+    final n = photosTaken++;
+    return CapturedPhoto(
+      path: '$photosDir/photo_$n.jpg',
+      thumbnailPath: '$photosDir/photo_${n}_thumb.jpg',
+    );
   }
 
   @override
@@ -215,16 +220,23 @@ void main() {
   late FakeBgCamera camera;
   late MemorySettingsStore settings;
   late RecorderController controller;
+  late Directory photosDir;
 
   setUp(() async {
     camera = FakeBgCamera();
     settings = MemorySettingsStore();
+    photosDir = Directory.systemTemp.createTempSync('recorder_photos_test');
     controller = RecorderController(
       camera: camera,
       settings: settings,
       maxDuration: const Duration(seconds: 10),
+      photosDirProvider: () async => photosDir,
     );
     await controller.initialize();
+  });
+
+  tearDown(() {
+    if (photosDir.existsSync()) photosDir.deleteSync(recursive: true);
   });
 
   Future<void> record(Duration duration) async {
@@ -343,7 +355,11 @@ void main() {
 
   test('denied permissions leave no preview and an error', () async {
     final denied = FakeBgCamera()..grantPermissions = false;
-    final c = RecorderController(camera: denied, settings: settings);
+    final c = RecorderController(
+      camera: denied,
+      settings: settings,
+      photosDirProvider: () async => photosDir,
+    );
     await c.initialize();
 
     expect(c.preview, isNull);
@@ -357,13 +373,21 @@ void main() {
     final saved = MemorySettingsStore()
       ..values[RecorderController.resolutionKey] = 'p720';
     final other = FakeBgCamera();
-    await RecorderController(camera: other, settings: saved).initialize();
+    await RecorderController(
+      camera: other,
+      settings: saved,
+      photosDirProvider: () async => photosDir,
+    ).initialize();
     expect(other.initializedWith, VideoResolution.p720);
 
     final unsupported = MemorySettingsStore()
       ..values[RecorderController.resolutionKey] = 'p2160';
     final third = FakeBgCamera();
-    await RecorderController(camera: third, settings: unsupported).initialize();
+    await RecorderController(
+      camera: third,
+      settings: unsupported,
+      photosDirProvider: () async => photosDir,
+    ).initialize();
     expect(third.initializedWith, VideoResolution.p1080);
   });
 
@@ -400,7 +424,11 @@ void main() {
       ..values[RecorderController.beautySmoothingKey] = '0.4'
       ..values[RecorderController.beautyBrightnessKey] = '0.2';
     final other = FakeBgCamera();
-    final c = RecorderController(camera: other, settings: saved);
+    final c = RecorderController(
+      camera: other,
+      settings: saved,
+      photosDirProvider: () async => photosDir,
+    );
     await c.initialize();
 
     expect(c.beautySmoothing, 0.4);
@@ -430,7 +458,11 @@ void main() {
 
   test('dual camera turns on at the saved spot, not while recording', () async {
     settings.values[RecorderController.pipOriginKey] = '0.1,0.2';
-    controller = RecorderController(camera: camera, settings: settings);
+    controller = RecorderController(
+      camera: camera,
+      settings: settings,
+      photosDirProvider: () async => photosDir,
+    );
     await controller.initialize();
 
     await controller.toggleDual();
@@ -460,7 +492,11 @@ void main() {
   test('dual camera at 4K only where both cameras offer it', () async {
     camera.supported = VideoResolution.values;
     settings.values[RecorderController.resolutionKey] = 'p2160';
-    controller = RecorderController(camera: camera, settings: settings);
+    controller = RecorderController(
+      camera: camera,
+      settings: settings,
+      photosDirProvider: () async => photosDir,
+    );
     await controller.initialize();
     expect(controller.resolution, VideoResolution.p2160);
 
@@ -472,7 +508,11 @@ void main() {
     final capable = FakeBgCamera()
       ..supported = VideoResolution.values
       ..dualResolutions = VideoResolution.values;
-    final other = RecorderController(camera: capable, settings: settings);
+    final other = RecorderController(
+      camera: capable,
+      settings: settings,
+      photosDirProvider: () async => photosDir,
+    );
     await other.initialize();
     await other.toggleDual();
     expect(other.dualEnabled, isTrue);
@@ -480,7 +520,11 @@ void main() {
 
   test('4K cannot be picked while dual mode lacks it', () async {
     camera.supported = VideoResolution.values;
-    controller = RecorderController(camera: camera, settings: settings);
+    controller = RecorderController(
+      camera: camera,
+      settings: settings,
+      photosDirProvider: () async => photosDir,
+    );
     await controller.initialize();
     await controller.toggleDual();
 
@@ -490,7 +534,11 @@ void main() {
 
   test('dual camera explains itself on phones without it', () async {
     camera.dualSupported = false;
-    controller = RecorderController(camera: camera, settings: settings);
+    controller = RecorderController(
+      camera: camera,
+      settings: settings,
+      photosDirProvider: () async => photosDir,
+    );
     await controller.initialize();
 
     await controller.toggleDual();
@@ -638,7 +686,11 @@ void main() {
     File('${dir.path}/a.mp4').writeAsStringSync('a');
     File('${dir.path}/a.jpg').writeAsStringSync('a');
     File('${dir.path}/b.mp4').writeAsStringSync('b');
-    final c = RecorderController(camera: _Files(dir), settings: settings);
+    final c = RecorderController(
+      camera: _Files(dir),
+      settings: settings,
+      photosDirProvider: () async => photosDir,
+    );
     await c.initialize();
     await c.startSegment();
     await c.stopSegment();
@@ -798,7 +850,11 @@ void main() {
       expect(settings.values['capture-mode'], 'photo');
       expect(controller.canRecord, isFalse, reason: 'no fragments in photo');
 
-      final next = RecorderController(camera: camera, settings: settings);
+      final next = RecorderController(
+        camera: camera,
+        settings: settings,
+        photosDirProvider: () async => photosDir,
+      );
       await next.initialize();
       expect(next.captureMode, CaptureMode.photo);
       expect(next.canTakePhoto, isTrue);
@@ -806,7 +862,11 @@ void main() {
 
     test('an unknown saved mode falls back to video', () async {
       settings.values['capture-mode'] = 'hologram';
-      final next = RecorderController(camera: camera, settings: settings);
+      final next = RecorderController(
+        camera: camera,
+        settings: settings,
+        photosDirProvider: () async => photosDir,
+      );
       await next.initialize();
       expect(next.captureMode, CaptureMode.video);
     });
@@ -836,16 +896,34 @@ void main() {
       await controller.setCaptureMode(CaptureMode.photo);
       await controller.takePhoto();
       expect(camera.photosTaken, 1);
-      expect(controller.lastPhotoPath, '/fake/photo.jpg');
+      expect(controller.photos, [
+        const CapturedPhoto(
+          path: '/fake/photo_0.jpg',
+          thumbnailPath: '/fake/photo_0_thumb.jpg',
+        ),
+      ]);
       expect(controller.takingPhoto, isFalse);
       expect(controller.segments, isEmpty, reason: 'not a fragment');
+    });
+
+    test('each photo is added to the end of the strip', () async {
+      await controller.setCaptureMode(CaptureMode.photo);
+      await controller.takePhoto();
+      await controller.takePhoto();
+      await controller.takePhoto();
+      expect(
+        [for (final p in controller.photos) p.path],
+        ['/fake/photo_0.jpg', '/fake/photo_1.jpg', '/fake/photo_2.jpg'],
+      );
+      expect(controller.selectedPhotoIndex, isNull);
+      expect(controller.photos.clear, throwsUnsupportedError);
     });
 
     test('a failed photo reports the error', () async {
       await controller.setCaptureMode(CaptureMode.photo);
       camera.failNextPhoto = true;
       await controller.takePhoto();
-      expect(controller.lastPhotoPath, isNull);
+      expect(controller.photos, isEmpty);
       expect(controller.error, RecorderError.photoFailed);
       expect(controller.takingPhoto, isFalse);
     });
@@ -867,7 +945,7 @@ void main() {
         async.elapse(const Duration(seconds: 1));
         expect(controller.countdownSeconds, isNull);
         expect(camera.photosTaken, 1);
-        expect(controller.lastPhotoPath, '/fake/photo.jpg');
+        expect(controller.photos.single.path, '/fake/photo_0.jpg');
 
         async.elapse(const Duration(seconds: 5));
         expect(camera.photosTaken, 1, reason: 'the timer stopped');
@@ -931,6 +1009,144 @@ void main() {
         async.elapse(const Duration(seconds: 3));
         expect(controller.countdownSeconds, isNull);
         expect(camera.photosTaken, 0);
+      });
+    });
+
+    group('the photo strip', () {
+      /// Writes [name] into the photos folder.
+      File put(String name) =>
+          File('${photosDir.path}/$name')..writeAsBytesSync([0xFF, 0xD8]);
+
+      Future<RecorderController> relaunch() async {
+        final next = RecorderController(
+          camera: FakeBgCamera(),
+          settings: settings,
+          photosDirProvider: () async => photosDir,
+        );
+        await next.initialize();
+        addTearDown(next.dispose);
+        return next;
+      }
+
+      test('photos left by an earlier run come back in name order', () async {
+        put('photo_200_b.jpg');
+        put('photo_100_a.jpg');
+        put('photo_100_a_thumb.jpg');
+        put('photo_300_c.jpg');
+        put('photo_300_c_thumb.jpg');
+        put('notes.txt');
+
+        final next = await relaunch();
+        expect(next.photos, [
+          CapturedPhoto(
+            path: '${photosDir.path}/photo_100_a.jpg',
+            thumbnailPath: '${photosDir.path}/photo_100_a_thumb.jpg',
+          ),
+          CapturedPhoto(path: '${photosDir.path}/photo_200_b.jpg'),
+          CapturedPhoto(
+            path: '${photosDir.path}/photo_300_c.jpg',
+            thumbnailPath: '${photosDir.path}/photo_300_c_thumb.jpg',
+          ),
+        ]);
+      });
+
+      test('a thumbnail without its photo is deleted, not restored', () async {
+        put('photo_1_x.jpg');
+        final orphan = put('photo_2_y_thumb.jpg');
+
+        final next = await relaunch();
+        expect(
+          [for (final p in next.photos) p.path],
+          ['${photosDir.path}/photo_1_x.jpg'],
+        );
+        expect(orphan.existsSync(), isFalse);
+      });
+
+      test('a missing folder restores nothing and the camera opens', () async {
+        photosDir.deleteSync(recursive: true);
+        final next = await relaunch();
+        expect(next.photos, isEmpty);
+        expect(next.preview, isNotNull);
+      });
+
+      test('a failing folder lookup does not block the camera', () async {
+        final next = RecorderController(
+          camera: FakeBgCamera(),
+          settings: settings,
+          photosDirProvider: () async => throw const FileSystemException('x'),
+        );
+        await next.initialize();
+        addTearDown(next.dispose);
+        expect(next.photos, isEmpty);
+        expect(next.preview, isNotNull);
+        expect(next.error, isNull);
+      });
+
+      test('restoring happens once, not on every camera restart', () async {
+        put('photo_1_x.jpg');
+        final next = await relaunch();
+        await next.changeResolution(VideoResolution.p720);
+        expect(next.photos, hasLength(1));
+      });
+
+      test(
+        'removing a photo deletes its files and fixes the selection',
+        () async {
+          final a = put('photo_1_a.jpg');
+          final aThumb = put('photo_1_a_thumb.jpg');
+          final b = put('photo_2_b.jpg');
+          final c = put('photo_3_c.jpg');
+          final next = await relaunch();
+
+          next.togglePhotoSelection(2);
+          next.removePhotoAt(0);
+          expect(a.existsSync(), isFalse);
+          expect(aThumb.existsSync(), isFalse);
+          expect(b.existsSync(), isTrue);
+          expect(next.photos, hasLength(2));
+          expect(next.selectedPhotoIndex, 1, reason: 'follows photo 3');
+
+          next.removePhotoAt(1);
+          expect(c.existsSync(), isFalse);
+          expect(next.selectedPhotoIndex, isNull);
+        },
+      );
+
+      test('selecting a photo again clears the selection', () async {
+        put('photo_1_a.jpg');
+        final next = await relaunch();
+        next.togglePhotoSelection(0);
+        expect(next.selectedPhotoIndex, 0);
+        next.togglePhotoSelection(0);
+        expect(next.selectedPhotoIndex, isNull);
+      });
+
+      test('clearing deletes every photo file', () async {
+        final files = [
+          put('photo_1_a.jpg'),
+          put('photo_1_a_thumb.jpg'),
+          put('photo_2_b.jpg'),
+        ];
+        final next = await relaunch();
+        next.togglePhotoSelection(1);
+        next.clearPhotos();
+        expect(next.photos, isEmpty);
+        expect(next.selectedPhotoIndex, isNull);
+        for (final f in files) {
+          expect(f.existsSync(), isFalse);
+        }
+      });
+
+      test('photos taken are restored after a restart', () async {
+        camera.photosDir = photosDir.path;
+        await controller.setCaptureMode(CaptureMode.photo);
+        await controller.takePhoto();
+        // The fake camera doesn't write; do it like the native side would.
+        put('photo_0.jpg');
+        put('photo_0_thumb.jpg');
+
+        final next = await relaunch();
+        expect(next.photos, controller.photos);
       });
     });
   });
@@ -1021,7 +1237,11 @@ void main() {
       );
       expect(settings.values['gesture-actions'], 'openPalm:none,ok:stop');
 
-      final next = RecorderController(camera: camera, settings: settings);
+      final next = RecorderController(
+        camera: camera,
+        settings: settings,
+        photosDirProvider: () async => photosDir,
+      );
       await next.initialize();
       expect(next.gestureActions, {
         HandGesture.openPalm: GestureAction.none,
@@ -1031,7 +1251,11 @@ void main() {
 
     test('a corrupt saved value falls back to the defaults', () async {
       settings.values['gesture-actions'] = 'garbage,ok:bogus,:,wave:stop';
-      final next = RecorderController(camera: camera, settings: settings);
+      final next = RecorderController(
+        camera: camera,
+        settings: settings,
+        photosDirProvider: () async => photosDir,
+      );
       await next.initialize();
       expect(next.gestureActions, defaultGestureActions);
 

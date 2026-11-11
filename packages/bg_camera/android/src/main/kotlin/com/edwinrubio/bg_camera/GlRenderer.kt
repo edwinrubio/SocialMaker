@@ -15,11 +15,9 @@ import android.util.Size
 import android.view.Surface
 import androidx.camera.core.SurfaceRequest
 import java.io.File
-import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
-import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -77,9 +75,10 @@ class GlRenderer(
     private val scratchMatrix = FloatArray(16)
     private val cameraMatrix = FloatArray(16)
     private val pipMatrix = FloatArray(16)
-    // Sampling the beautified frame: only the front camera is beautified, so
-    // one map serves whichever of the two it is.
+    // Sampling the beautified main frame and window: both cameras are
+    // beautified, each through its own map.
     private val beautyMatrix = FloatArray(16)
+    private val beautyPipMatrix = FloatArray(16)
     private val uncropMatrix = FloatArray(16)
 
     private var maskTexture = 0
@@ -99,7 +98,12 @@ class GlRenderer(
 
     /** Null when off; then the camera is sampled directly, at no extra cost. */
     private var beauty: Beauty? = null
-    private var beautyTarget: RenderTarget? = null
+    /**
+     * The beautified main frame and window. Separate targets: their sizes
+     * differ, and one shared target would be recreated twice per frame.
+     */
+    private var beautyTargetMain: RenderTarget? = null
+    private var beautyTargetPip: RenderTarget? = null
 
     private var previewSurface: EGLSurface? = null
     private var recorder: SegmentRecorder? = null
@@ -220,13 +224,13 @@ class GlRenderer(
         }
 
     /**
-     * Smooths and brightens the front camera (the mirrored stream), wherever
-     * it is drawn; null or the identity turns it off.
+     * Smooths and brightens every camera, in the main frame and the window;
+     * null or the identity turns it off.
      */
     fun setBeauty(beauty: Beauty?) =
         handler.post {
             this.beauty = beauty?.takeUnless { it.isIdentity }
-            if (this.beauty == null) releaseBeautyTarget()
+            if (this.beauty == null) releaseBeautyTargets()
         }
 
     /** [callback] runs on the GL thread once the encoder is ready, or with the failure. */
@@ -265,10 +269,11 @@ class GlRenderer(
 
     /**
      * Saves the current composited frame (background and picture in picture
-     * included) as a JPEG at the recording resolution. [callback] gets the
-     * file's path, or the failure, on a background thread.
+     * included) as a JPEG at the recording resolution, plus a small
+     * thumbnail, in [Photos.dir]. [callback] gets both paths, or the failure,
+     * on a background thread.
      */
-    fun takePhoto(callback: (kotlin.Result<String>) -> Unit) =
+    fun takePhoto(callback: (kotlin.Result<PhotoResult>) -> Unit) =
         handler.post {
             if (released.get() || !streams[mainSlot].hasFrame) {
                 callback(kotlin.Result.failure(IllegalStateException("No camera frame yet")))
@@ -298,7 +303,7 @@ class GlRenderer(
             previewSurface?.let { egl.releaseSurface(it) }
             streams.forEach { it.surfaceTexture?.release() }
             releaseBackground()
-            releaseBeautyTarget()
+            releaseBeautyTargets()
             egl.release()
         }
         thread.quitSafely()
@@ -375,9 +380,9 @@ class GlRenderer(
                 null
             } ?: programs.pip
 
-        // Beauty follows the front camera too (after the blur background,
-        // which samples the raw camera). The beautified frame replaces the
-        // camera texture for this frame's draws.
+        // Beauty applies to every camera, main frame and window (after the
+        // blur background, which samples the raw camera). The beautified
+        // frame replaces the camera texture for this frame's draws.
         val beauty = beauty
         var camera = CameraSource(cameraTexture, GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraMatrix)
         var pipCamera = pip?.takeIf { pipScale != null }?.let {
@@ -385,13 +390,17 @@ class GlRenderer(
         }
         var mainProgram = program
         var windowProgram = pipProgram
-        if (beauty != null && main.mirror) {
-            camera = renderBeautified(main, cameraScale, cameraMatrix, beauty, previewWidth, previewHeight)
+        if (beauty != null) {
+            camera =
+                renderBeautified(
+                    main, cameraScale, cameraMatrix, beauty, previewWidth, previewHeight, isWindow = false,
+                )
             mainProgram = programs.cameraFromTexture(program)
-        } else if (beauty != null && pip != null && pipScale != null && pip.mirror) {
+        }
+        if (beauty != null && pip != null && pipScale != null) {
             val w = (pipRect[2] * previewWidth).roundToInt().coerceAtLeast(1)
             val h = (pipRect[3] * previewHeight).roundToInt().coerceAtLeast(1)
-            pipCamera = renderBeautified(pip, pipScale, pipMatrix, beauty, w, h)
+            pipCamera = renderBeautified(pip, pipScale, pipMatrix, beauty, w, h, isWindow = true)
             windowProgram = programs.cameraFromTexture(pipProgram)
         }
         return Scene(mainProgram, cameraScale, camera, pipCamera, pipScale, windowProgram)
@@ -402,6 +411,8 @@ class GlRenderer(
      * beauty shader into a [targetWidth]×[targetHeight] framebuffer, once per
      * frame, and returns how to sample it in place of the camera texture.
      * Capped at the preview size: recording 4K samples it scaled up.
+     * [isWindow] picks the window's own target (and matrix) so the main
+     * frame's isn't overwritten or resized.
      */
     private fun renderBeautified(
         stream: CameraStream,
@@ -410,14 +421,18 @@ class GlRenderer(
         beauty: Beauty,
         targetWidth: Int,
         targetHeight: Int,
+        isWindow: Boolean,
     ): CameraSource {
+        val cached = if (isWindow) beautyTargetPip else beautyTargetMain
         val target =
-            beautyTarget?.takeIf { it.width == targetWidth && it.height == targetHeight } ?: run {
-                releaseBeautyTarget()
+            cached?.takeIf { it.width == targetWidth && it.height == targetHeight } ?: run {
+                cached?.release()
                 // Creating the target binds its texture on the active unit: use
                 // the blur's scratch unit, which is rebound before every use.
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
-                RenderTarget(targetWidth, targetHeight).also { beautyTarget = it }
+                RenderTarget(targetWidth, targetHeight).also {
+                    if (isWindow) beautyTargetPip = it else beautyTargetMain = it
+                }
             }
 
         target.bind()
@@ -447,13 +462,16 @@ class GlRenderer(
         uncropMatrix[5] = 1 / scale[1]
         uncropMatrix[12] = 0.5f - 0.5f / scale[0]
         uncropMatrix[13] = 0.5f - 0.5f / scale[1]
-        Matrix.multiplyMM(beautyMatrix, 0, FLIP_Y, 0, uncropMatrix, 0)
-        return CameraSource(target.texture, GLES20.GL_TEXTURE_2D, beautyMatrix)
+        val sourceMatrix = if (isWindow) beautyPipMatrix else beautyMatrix
+        Matrix.multiplyMM(sourceMatrix, 0, FLIP_Y, 0, uncropMatrix, 0)
+        return CameraSource(target.texture, GLES20.GL_TEXTURE_2D, sourceMatrix)
     }
 
-    private fun releaseBeautyTarget() {
-        beautyTarget?.release()
-        beautyTarget = null
+    private fun releaseBeautyTargets() {
+        beautyTargetMain?.release()
+        beautyTargetMain = null
+        beautyTargetPip?.release()
+        beautyTargetPip = null
     }
 
     /** Draws [scene] into the bound surface or framebuffer, sized [viewportWidth]×[viewportHeight]. */
@@ -494,8 +512,11 @@ class GlRenderer(
         }
     }
 
-    /** Flips GL's bottom-up [pixels] upright and saves them as a JPEG; returns its path. */
-    private fun writePhoto(pixels: ByteBuffer): String {
+    /**
+     * Flips GL's bottom-up [pixels] upright and saves them as a JPEG plus a
+     * small thumbnail in [Photos.dir]; a failed thumbnail is left out.
+     */
+    private fun writePhoto(pixels: ByteBuffer): PhotoResult {
         val rowBytes = width * 4
         val top = ByteArray(rowBytes)
         val bottom = ByteArray(rowBytes)
@@ -513,19 +534,21 @@ class GlRenderer(
         }
         pixels.rewind()
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val file = File(Recordings.dir(context), "photo_${UUID.randomUUID()}.jpg")
+        val dir = Photos.dir(context)
+        val base = Photos.newBaseName()
+        val file = File(dir, "$base.jpg")
+        val thumbnail: String?
         try {
             bitmap.copyPixelsFromBuffer(pixels)
-            FileOutputStream(file).use { out ->
-                check(bitmap.compress(Bitmap.CompressFormat.JPEG, PHOTO_QUALITY, out)) { "Cannot encode the photo" }
-            }
+            Photos.writeJpeg(bitmap, file, PHOTO_QUALITY)
+            thumbnail = Photos.writeThumbnail(bitmap, File(dir, "${base}_thumb.jpg"))
         } catch (e: Exception) {
             file.delete()
             throw e
         } finally {
             bitmap.recycle()
         }
-        return file.absolutePath
+        return PhotoResult(file.absolutePath, thumbnail)
     }
 
     /**

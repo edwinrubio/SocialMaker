@@ -168,7 +168,8 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
         pipeline.takePhoto { outcome in
           DispatchQueue.main.async {
             switch outcome {
-            case .success(let url): result(["path": url.path])
+            case .success(let photo):
+              result(["path": photo.url.path, "thumbnailPath": photo.thumbnailURL?.path as Any])
             case .failure(let error):
               result(FlutterError(code: "photo_failed", message: error.localizedDescription, details: nil))
             }

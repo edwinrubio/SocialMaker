@@ -691,7 +691,7 @@ abstract class AppLocalizations {
   /// No description provided for @beautyHint.
   ///
   /// In en, this message translates to:
-  /// **'Soften your skin and brighten your face. Applies to the front camera.'**
+  /// **'Soften your skin and brighten your face.'**
   String get beautyHint;
 
   /// No description provided for @beautySmoothing.
@@ -784,11 +784,35 @@ abstract class AppLocalizations {
   /// **'Save'**
   String get photoSave;
 
-  /// No description provided for @photoDiscard.
+  /// No description provided for @photoDelete.
   ///
   /// In en, this message translates to:
-  /// **'Discard'**
-  String get photoDiscard;
+  /// **'Delete'**
+  String get photoDelete;
+
+  /// No description provided for @photoLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo {number}'**
+  String photoLabel(int number);
+
+  /// No description provided for @deleteAllPhotosTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete all photos?'**
+  String get deleteAllPhotosTitle;
+
+  /// No description provided for @deleteAllPhotosBody.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{The photo will be deleted. Photos already saved to your gallery stay there.} other{All {count} photos will be deleted. Photos already saved to your gallery stay there.}}'**
+  String deleteAllPhotosBody(int count);
+
+  /// No description provided for @deleteAllPhotosTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete all photos'**
+  String get deleteAllPhotosTooltip;
 
   /// No description provided for @errorPhoto.
   ///

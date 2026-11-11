@@ -26,6 +26,13 @@ enum CameraError: LocalizedError {
 
 /// Recorded video size (portrait), capture preset and bit rate. Raw values
 /// match the Dart enum.
+/// A photo written by `CameraPipeline.takePhoto`, with its small JPEG
+/// thumbnail when that could be written.
+struct CapturedPhoto {
+  let url: URL
+  let thumbnailURL: URL?
+}
+
 enum OutputResolution: String, CaseIterable {
   case p720, p1080, p2160
 
@@ -424,7 +431,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
   /// Writes the latest composited frame (background and picture in picture
   /// included, already upright and mirrored) as a JPEG at the pipeline's
   /// full resolution. Runs on `queue`, so it never races `process`.
-  func takePhoto(completion: @escaping (Result<URL, Error>) -> Void) {
+  func takePhoto(completion: @escaping (Result<CapturedPhoto, Error>) -> Void) {
     queue.async {
       self.latestLock.lock()
       let buffer = self.latestBuffer
@@ -438,19 +445,88 @@ final class CameraPipeline: NSObject, FlutterTexture,
       let context = self.ciContext
       DispatchQueue.global(qos: .utility).async {
         let image = CIImage(cvPixelBuffer: buffer)
-        let url = URL(fileURLWithPath: NSTemporaryDirectory())
-          .appendingPathComponent("photo_\(UUID().uuidString).jpg")
         let colorSpace = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
-        let quality = CIImageRepresentationOption(
-          rawValue: kCGImageDestinationLossyCompressionQuality as String)
         do {
-          try context.writeJPEGRepresentation(
-            of: image, to: url, colorSpace: colorSpace, options: [quality: 0.9])
-          completion(.success(url))
+          // Photos persist across launches until the user saves or deletes
+          // them, so they live outside `tmp`, which the system purges.
+          let directory = try Self.photosDirectory()
+          // Epoch milliseconds first so sorting by name keeps capture order.
+          let millis = Int64(Date().timeIntervalSince1970 * 1000)
+          let base = "photo_\(millis)_\(Int.random(in: 0..<1_000_000))"
+          let url = directory.appendingPathComponent("\(base).jpg")
+          try Self.writeAtomically(to: url) { partial in
+            try context.writeJPEGRepresentation(
+              of: image, to: partial, colorSpace: colorSpace,
+              options: [Self.jpegQualityKey: Self.photoQuality])
+          }
+          let thumbnail = Self.writePhotoThumbnail(
+            of: image, to: directory.appendingPathComponent("\(base)_thumb.jpg"),
+            colorSpace: colorSpace, context: context)
+          completion(.success(CapturedPhoto(url: url, thumbnailURL: thumbnail)))
         } catch {
           completion(.failure(error))
         }
       }
+    }
+  }
+
+  private static let photoQuality = 0.9
+  private static let photoThumbnailQuality = 0.8
+  /// Longest side of a photo's thumbnail, like the segments' thumbnails.
+  private static let photoThumbnailSize: CGFloat = 240
+  private static let jpegQualityKey = CIImageRepresentationOption(
+    rawValue: kCGImageDestinationLossyCompressionQuality as String)
+
+  /// `Library/Application Support/photos`, created on demand and excluded
+  /// from backups (captures are transient until the user saves them). The
+  /// app reads the same folder to restore pending photos.
+  static func photosDirectory() throws -> URL {
+    let support = try FileManager.default.url(
+      for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+    var directory = support.appendingPathComponent("photos", isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try? directory.setResourceValues(values)
+    return directory
+  }
+
+  /// Saves a small JPEG of [image] at [url]. A thumbnail is optional: on
+  /// failure the photo itself still stands, so this returns nil.
+  private static func writePhotoThumbnail(
+    of image: CIImage, to url: URL, colorSpace: CGColorSpace, context: CIContext
+  ) -> URL? {
+    let longest = max(image.extent.width, image.extent.height)
+    guard longest > 0 else { return nil }
+    let scale = min(1, photoThumbnailSize / longest)
+    let small = image.applyingFilter(
+      "CILanczosScaleTransform",
+      parameters: [kCIInputScaleKey: scale, kCIInputAspectRatioKey: 1.0])
+    do {
+      try writeAtomically(to: url) { partial in
+        try context.writeJPEGRepresentation(
+          of: small, to: partial, colorSpace: colorSpace,
+          options: [jpegQualityKey: photoThumbnailQuality])
+      }
+      return url
+    } catch {
+      return nil
+    }
+  }
+
+  /// Runs [write] against `<url>.tmp` and renames it to [url] only once it
+  /// succeeded, so an app killed mid-write never leaves a truncated
+  /// `photo_*.jpg` for the restore scan (which ignores the `.tmp` name).
+  private static func writeAtomically(to url: URL, _ write: (URL) throws -> Void) throws {
+    let partial = url.appendingPathExtension("tmp")
+    let files = FileManager.default
+    do {
+      try write(partial)
+      try? files.removeItem(at: url)
+      try files.moveItem(at: partial, to: url)
+    } catch {
+      try? files.removeItem(at: partial)
+      throw error
     }
   }
 
@@ -672,16 +748,14 @@ final class CameraPipeline: NSObject, FlutterTexture,
     // In dual mode the background effect follows the front camera, the one
     // filming the person, whether it fills the frame or the small window.
     let mainHasBackground = !dual || position == .front
-    // Beauty follows the front camera too, but only when it is in use.
-    let mainIsFront = position == .front
-    var image = filled(
-      cameraBuffer, to: extent, withBackground: mainHasBackground, withBeauty: mainIsFront)
+    // Beauty applies to every camera, main frame and window alike.
+    var image = filled(cameraBuffer, to: extent, withBackground: mainHasBackground)
 
     if dual, let pip = latestPip {
       let frame = Self.pipFrame(pipRect, in: extent)
       let window = filled(
         pip, to: CGRect(origin: .zero, size: frame.size), withBackground: !mainHasBackground,
-        withBeauty: !mainIsFront, isWindow: true).transformed(by: CGAffineTransform(translationX: frame.minX, y: frame.minY))
+        isWindow: true).transformed(by: CGAffineTransform(translationX: frame.minX, y: frame.minY))
       image = Self.addingPictureInPicture(window, to: image, at: frame)
     }
 
@@ -690,16 +764,16 @@ final class CameraPipeline: NSObject, FlutterTexture,
     return output
   }
 
-  /// [cameraBuffer] cropped to fill [extent], beautified when [withBeauty],
-  /// with the background behind the person replaced when [withBackground]
-  /// and one is set.
+  /// [cameraBuffer] cropped to fill [extent] and beautified, with the
+  /// background behind the person replaced when [withBackground] and one is
+  /// set.
   private func filled(
-    _ cameraBuffer: CVPixelBuffer, to extent: CGRect, withBackground: Bool, withBeauty: Bool,
-    isWindow: Bool = false
+    _ cameraBuffer: CVPixelBuffer, to extent: CGRect, withBackground: Bool, isWindow: Bool = false
   ) -> CIImage {
     let frame = CIImage(cvPixelBuffer: cameraBuffer)
     let raw = frame.aspectFilled(to: extent)
-    let camera = withBeauty ? _beauty.applied(to: raw) : raw
+    // `applied` returns `raw` untouched while beauty is off.
+    let camera = _beauty.applied(to: raw)
     // The blur background samples the raw frame: smoothing it first would be
     // wasted work behind an already heavy blur.
     guard withBackground, let background = _background,

@@ -193,13 +193,15 @@ class Programs {
             }
             """
 
-        // Approximate bilateral filter in one pass: 13 taps (a 3x3 ring two
-        // texels out plus four axial taps four texels out), each weighted by
-        // how close its color is to the center's, so skin is smoothed while
-        // edges (eyes, hair, the outline) stay sharp. uTexelStep/uTexelStepY
-        // are one output texel along the upright x/y axes, in camera texture
-        // coordinates (the camera is sampled rotated). Then a gamma lift
-        // brightens mid-tones.
+        // Approximate bilateral filter in one pass: 13 taps (a 3x3 ring
+        // `spread` texels out plus four axial taps twice as far), each
+        // weighted by how close its color is to the center's, so skin is
+        // smoothed while edges (eyes, hair, the outline) stay sharp. Stronger
+        // smoothing widens the ring (2 to 4 texels) and tolerates bigger color
+        // differences. uTexelStep/uTexelStepY are one output texel along the
+        // upright x/y axes, in camera texture coordinates (the camera is
+        // sampled rotated). Then a gamma lift plus a small gain brightens the
+        // image.
         const val BEAUTY_FRAGMENT = """
             #extension GL_OES_EGL_image_external : require
             precision mediump float;
@@ -209,23 +211,26 @@ class Programs {
             uniform vec2 uTexelStepY;
             uniform float uSmoothing;
             uniform float uBrightness;
-            // 1 / (2 sigma^2) for a color sigma of 0.1.
-            const float COLOR_FALLOFF = 50.0;
+            // 1 / (2 sigma^2): a color sigma of ~0.09 at no smoothing and
+            // ~0.13 at full smoothing. Set in main().
+            float colorFalloff;
             vec3 sum;
             float total;
             void tap(vec3 center, vec2 offset) {
                 vec3 color = texture2D(uCamera, vCameraUv + offset).rgb;
                 vec3 d = color - center;
-                float weight = exp(-dot(d, d) * COLOR_FALLOFF);
+                float weight = exp(-dot(d, d) * colorFalloff);
                 sum += color * weight;
                 total += weight;
             }
             void main() {
                 vec3 center = texture2D(uCamera, vCameraUv).rgb;
+                colorFalloff = mix(60.0, 28.0, uSmoothing);
                 sum = center;
                 total = 1.0;
-                vec2 x = uTexelStep * 2.0;
-                vec2 y = uTexelStepY * 2.0;
+                float spread = 2.0 + 2.0 * uSmoothing;
+                vec2 x = uTexelStep * spread;
+                vec2 y = uTexelStepY * spread;
                 tap(center, -x - y);
                 tap(center, -y);
                 tap(center, x - y);
@@ -239,7 +244,8 @@ class Programs {
                 tap(center, -2.0 * y);
                 tap(center, 2.0 * y);
                 vec3 color = mix(center, sum / total, uSmoothing);
-                color = pow(color, vec3(1.0 - 0.15 * uBrightness));
+                color = pow(color, vec3(1.0 - 0.20 * uBrightness));
+                color = min(color * (1.0 + 0.10 * uBrightness), 1.0);
                 gl_FragColor = vec4(color, 1.0);
             }
         """

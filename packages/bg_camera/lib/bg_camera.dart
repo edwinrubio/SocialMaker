@@ -154,6 +154,32 @@ class Caption {
   int get hashCode => Object.hash(start, end, text);
 }
 
+/// A photo saved by [BgCamera.takePhoto] in the app's persistent photos
+/// folder (`getApplicationSupportDirectory()/photos`).
+@immutable
+class CapturedPhoto {
+  const CapturedPhoto({required this.path, this.thumbnailPath});
+
+  /// Full-resolution JPEG.
+  final String path;
+
+  /// Small JPEG preview (longest side 240 px), or null if it couldn't be
+  /// written.
+  final String? thumbnailPath;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CapturedPhoto &&
+      other.path == path &&
+      other.thumbnailPath == thumbnailPath;
+
+  @override
+  int get hashCode => Object.hash(path, thumbnailPath);
+
+  @override
+  String toString() => 'CapturedPhoto($path, thumbnail: $thumbnailPath)';
+}
+
 /// Camera that segments the person and composites them over a background
 /// natively, so both the preview and the recorded segments already have the
 /// background replaced.
@@ -315,11 +341,16 @@ class BgCamera {
       _segmentFrom(await _invokeMap('stopSegment'));
 
   /// Captures the current composited frame (background and picture in
-  /// picture baked in) as a JPEG at the recording resolution and returns its
-  /// path. Fails with a `photo_failed` [PlatformException] before the first
-  /// camera frame arrives.
-  Future<String> takePhoto() async =>
-      (await _invokeMap('takePhoto'))['path'] as String;
+  /// picture baked in) as a JPEG at the recording resolution, plus a small
+  /// thumbnail, in the persistent photos folder. Fails with a `photo_failed`
+  /// [PlatformException] before the first camera frame arrives.
+  Future<CapturedPhoto> takePhoto() async =>
+      _photoFrom(await _invokeMap('takePhoto'));
+
+  static CapturedPhoto _photoFrom(Map<Object?, Object?> info) => CapturedPhoto(
+    path: info['path'] as String,
+    thumbnailPath: info['thumbnailPath'] as String?,
+  );
 
   /// Converts the video at [path] (e.g. from the gallery) to the size and
   /// frame rate being recorded, filling the frame, so it can be merged with

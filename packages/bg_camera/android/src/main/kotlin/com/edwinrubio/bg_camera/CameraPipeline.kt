@@ -284,7 +284,7 @@ class CameraPipeline(
     fun stopSegment(callback: (kotlin.Result<RecordedSegment>) -> Unit) = renderer.stopRecording(callback)
 
     /** Current composited frame as a JPEG at the recording resolution; [callback] gets its path. */
-    fun takePhoto(callback: (kotlin.Result<String>) -> Unit) = renderer.takePhoto(callback)
+    fun takePhoto(callback: (kotlin.Result<PhotoResult>) -> Unit) = renderer.takePhoto(callback)
 
     fun release() {
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
