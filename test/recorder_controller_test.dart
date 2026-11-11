@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:bg_camera/bg_camera.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:social_maker/features/gestures/gesture_action.dart';
 import 'package:social_maker/features/gestures/hand_gesture.dart';
@@ -35,6 +36,7 @@ class FakeBgCamera implements BgCamera {
   final zooms = <double>[];
   final backgrounds = <BackgroundType>[];
   final backgroundPaths = <String?>[];
+  bool failSetBackground = false;
   final blurStrengths = <double>[];
 
   /// (smoothing, brightness) per setBeauty call.
@@ -142,6 +144,9 @@ class FakeBgCamera implements BgCamera {
     String? path,
     double blurStrength = 0.5,
   }) async {
+    if (failSetBackground) {
+      throw PlatformException(code: 'background', message: 'unreadable');
+    }
     backgrounds.add(type);
     backgroundPaths.add(path);
     blurStrengths.add(blurStrength);
@@ -225,7 +230,11 @@ void main() {
   late Directory photosDir;
   late Directory backgroundsDir;
 
+  /// What the app's lifecycle reports; null (startup) counts as in front.
+  AppLifecycleState? lifecycle;
+
   setUp(() async {
+    lifecycle = null;
     camera = FakeBgCamera();
     settings = MemorySettingsStore();
     photosDir = Directory.systemTemp.createTempSync('recorder_photos_test');
@@ -238,6 +247,7 @@ void main() {
       maxDuration: const Duration(seconds: 10),
       photosDirProvider: () async => photosDir,
       backgroundsDirProvider: () async => backgroundsDir,
+      lifecycleState: () => lifecycle,
     );
     await controller.initialize();
   });
@@ -1299,6 +1309,7 @@ void main() {
         settings: settings,
         photosDirProvider: () async => photosDir,
         backgroundsDirProvider: () async => backgroundsDir,
+        lifecycleState: () => lifecycle,
       );
       await c.initialize();
       addTearDown(c.dispose);
@@ -1397,6 +1408,93 @@ void main() {
       final (c, next) = await relaunch();
       expect(c.backgroundType, BackgroundType.none);
       expect(next.backgrounds, isEmpty);
+    });
+
+    test('gestures are not turned on if the app left meanwhile', () async {
+      await controller.toggleGestures();
+      lifecycle = AppLifecycleState.paused;
+
+      final (c, next) = await relaunch();
+      expect(c.gesturesEnabled, isFalse);
+      expect(next.handTrackingCalls, isEmpty);
+      expect(c.gesturesPreferred, isTrue, reason: 'kept for next launch');
+      expect(settings.values[RecorderController.gesturesEnabledKey], 'true');
+    });
+
+    test('nor after a camera restart in the background', () async {
+      await controller.toggleGestures();
+      lifecycle = AppLifecycleState.inactive;
+      await controller.changeResolution(VideoResolution.p720);
+      expect(controller.gesturesEnabled, isFalse);
+      expect(controller.gesturesPreferred, isTrue);
+    });
+
+    test(
+      'a background the camera cannot load is dropped and forgotten',
+      () async {
+        final picked = File('${photosDir.path}/bad.jpg')..writeAsBytesSync([0]);
+        await controller.setBackground(BackgroundType.image, path: picked.path);
+        await controller.setBeautySmoothing(0.5, done: true);
+        expect(backgroundsDir.listSync(), hasLength(1));
+
+        final next = FakeBgCamera()..failSetBackground = true;
+        final c = RecorderController(
+          camera: next,
+          settings: settings,
+          photosDirProvider: () async => photosDir,
+          backgroundsDirProvider: () async => backgroundsDir,
+          lifecycleState: () => lifecycle,
+        );
+        await c.initialize();
+        addTearDown(c.dispose);
+        expect(c.error, isNull, reason: 'the camera itself opened');
+        expect(c.preview, isNotNull);
+        expect(c.backgroundType, BackgroundType.none);
+        expect(next.beauties, [(0.5, 0.0)], reason: 'beauty still applied');
+        expect(settings.values[RecorderController.backgroundTypeKey], 'none');
+        expect(backgroundsDir.listSync(), isEmpty, reason: 'copy deleted');
+
+        // The launch after that opens with no background at all.
+        final (again, third) = await relaunch();
+        expect(again.backgroundType, BackgroundType.none);
+        expect(third.backgrounds, isEmpty);
+      },
+    );
+
+    test('overlapping background saves keep only the last choice', () async {
+      final first = File('${photosDir.path}/a.mp4')..writeAsBytesSync([1]);
+      final second = File('${photosDir.path}/b.jpg')..writeAsBytesSync([2]);
+      final slow = Completer<void>();
+      var calls = 0;
+      final c = RecorderController(
+        camera: FakeBgCamera(),
+        settings: settings,
+        photosDirProvider: () async => photosDir,
+        // The first save (a big video) is still copying when the second
+        // one runs.
+        backgroundsDirProvider: () async {
+          if (calls++ == 0) await slow.future;
+          return backgroundsDir;
+        },
+        lifecycleState: () => lifecycle,
+      );
+      await c.initialize();
+      addTearDown(c.dispose);
+
+      final firstSave = c.setBackground(BackgroundType.video, path: first.path);
+      await Future<void>.delayed(Duration.zero);
+      await c.setBackground(BackgroundType.image, path: second.path);
+      slow.complete();
+      await firstSave;
+
+      final saved = settings.values[RecorderController.backgroundPathKey]!;
+      expect(settings.values[RecorderController.backgroundTypeKey], 'image');
+      expect(File(saved).readAsBytesSync(), [2]);
+      expect([for (final f in backgroundsDir.listSync()) f.path], [saved]);
+
+      final (again, next) = await relaunch();
+      expect(again.backgroundType, BackgroundType.image);
+      expect(next.backgroundPaths, [saved]);
     });
 
     test('capture mode and gesture actions', () async {

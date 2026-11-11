@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:bg_camera/bg_camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:path_provider/path_provider.dart';
 
 import '../gestures/gesture_action.dart';
@@ -43,11 +44,23 @@ class RecorderController extends ChangeNotifier {
     this.maxDuration = const Duration(minutes: 10),
     Future<Directory> Function()? photosDirProvider,
     Future<Directory> Function()? backgroundsDirProvider,
+    AppLifecycleState? Function()? lifecycleState,
   }) : camera = camera ?? BgCamera(),
        settings = settings ?? PrefsSettingsStore(),
        _photosDirProvider = photosDirProvider ?? _defaultPhotosDir,
        _backgroundsDirProvider =
-           backgroundsDirProvider ?? _defaultBackgroundsDir;
+           backgroundsDirProvider ?? _defaultBackgroundsDir,
+       _lifecycleState =
+           lifecycleState ?? (() => WidgetsBinding.instance.lifecycleState);
+
+  /// Whether the app is in front; tests inject it.
+  final AppLifecycleState? Function() _lifecycleState;
+
+  /// Null before the first lifecycle report (startup) counts as in front.
+  bool get _inForeground {
+    final state = _lifecycleState();
+    return state == null || state == AppLifecycleState.resumed;
+  }
 
   /// Where the camera writes photos (native uses the same folder); scanned
   /// on launch to bring back the photos not saved or deleted yet.
@@ -276,23 +289,40 @@ class RecorderController extends ChangeNotifier {
         await camera.setPictureInPicture(pipRectAt(pipOrigin));
         await camera.setDualCamera(true);
       }
-      if (backgroundType != BackgroundType.none) {
-        await camera.setBackground(
-          backgroundType,
-          path: _backgroundPath,
-          blurStrength: blurStrength,
-        );
-      }
+      if (backgroundType != BackgroundType.none) await _reapplyBackground();
       if (beautyActive) await _applyBeauty();
     } on PlatformException catch (e) {
       debugPrint('initialize failed: ${e.message}');
       error = RecorderError.cameraOpen;
     }
-    if (preview != null && gesturesPreferred) await setGesturesEnabled(true);
+    // Not if the app went to the background meanwhile: leaving it already
+    // turned gestures off, and the camera must not watch hands from behind.
+    // The choice stays for the next launch.
+    if (preview != null && gesturesPreferred && _inForeground) {
+      await setGesturesEnabled(true);
+    }
     notifyListeners();
     // The answer waits for the camera to start; show the preview meanwhile.
     if (preview != null) {
       unawaited(_refreshTorch().then((_) => notifyListeners()));
+    }
+  }
+
+  /// Puts the current background back on a freshly opened camera. One the
+  /// camera can't load (e.g. a corrupt file) is dropped and forgotten, so it
+  /// doesn't break every launch; the camera itself is fine.
+  Future<void> _reapplyBackground() async {
+    try {
+      await camera.setBackground(
+        backgroundType,
+        path: _backgroundPath,
+        blurStrength: blurStrength,
+      );
+    } on PlatformException catch (e) {
+      debugPrint('restoring the background failed: ${e.message}');
+      backgroundType = BackgroundType.none;
+      _backgroundPath = null;
+      await _saveBackground(BackgroundType.none, null);
     }
   }
 
@@ -542,30 +572,54 @@ class RecorderController extends ChangeNotifier {
     await _saveBackground(type, path);
   }
 
+  /// Bumped by each [_saveBackground]; only the latest one may write.
+  int _backgroundGeneration = 0;
+
   /// Remembers the background; a photo or video is copied to app storage
-  /// first (older copies are deleted). If copying fails, the original path
-  /// is remembered.
+  /// first, then older copies are deleted. If copying fails, the original
+  /// path is remembered.
+  ///
+  /// Quick changes can overlap (a big video copies slowly): a save that a
+  /// newer one overtook deletes its own copy and writes nothing.
   Future<void> _saveBackground(BackgroundType type, String? path) async {
+    final generation = ++_backgroundGeneration;
+    bool stale() => generation != _backgroundGeneration;
     var saved = path;
+    String? copy;
     try {
       final dir = await _backgroundsDirProvider();
-      if (dir.existsSync()) {
-        for (final old in dir.listSync()) {
-          if (old is File && old.path != path) old.deleteSync();
-        }
-      }
       if (path != null && !path.startsWith('${dir.path}/')) {
         await dir.create(recursive: true);
         final name = path.substring(path.lastIndexOf('/') + 1);
         final stamp = DateTime.now().millisecondsSinceEpoch;
-        saved = (await File(path).copy('${dir.path}/${stamp}_$name')).path;
+        copy = '${dir.path}/${stamp}_${generation}_$name';
+        await File(path).copy(copy);
+        if (stale()) {
+          _deleteIfExists(copy);
+          return;
+        }
+        saved = copy;
         if (_backgroundPath == path) _backgroundPath = saved;
+      }
+      if (stale()) return;
+      if (dir.existsSync()) {
+        for (final old in dir.listSync()) {
+          if (old is File && old.path != saved) old.deleteSync();
+        }
       }
     } catch (e) {
       debugPrint('saving the background failed: $e');
+      if (copy != null && (stale() || saved != copy)) _deleteIfExists(copy);
     }
+    if (stale()) return;
     await settings.write(backgroundTypeKey, type.name);
+    if (stale()) return;
     await settings.write(backgroundPathKey, saved ?? '');
+  }
+
+  static void _deleteIfExists(String path) {
+    final file = File(path);
+    if (file.existsSync()) file.deleteSync();
   }
 
   /// Applies a new blur level live while the slider moves (skipping tiny
