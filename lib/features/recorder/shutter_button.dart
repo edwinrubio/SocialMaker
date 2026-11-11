@@ -2,23 +2,20 @@ import 'package:flutter/material.dart';
 
 import '../../l10n/app_localizations.dart';
 
-/// Photo mode's button: one tap takes a photo. While a countdown runs, a tap
-/// cancels it instead. Same footprint as the record button, so the row
-/// doesn't move when the mode changes.
+/// Photo mode's button: one tap takes the photo right away, even while a
+/// gesture countdown runs (the tap ends it and shoots; cancelling stays on
+/// the 👌 sign or a tap outside the button). Same footprint as the record
+/// button, so the row doesn't move when the mode changes.
 class ShutterButton extends StatefulWidget {
   const ShutterButton({
     super.key,
     required this.enabled,
     required this.onCapture,
-    this.countingDown = false,
-    this.onCancel,
   });
 
   /// False while a photo is being written (or the camera isn't ready).
   final bool enabled;
   final VoidCallback onCapture;
-  final bool countingDown;
-  final VoidCallback? onCancel;
 
   @override
   State<ShutterButton> createState() => _ShutterButtonState();
@@ -27,14 +24,10 @@ class ShutterButton extends StatefulWidget {
 class _ShutterButtonState extends State<ShutterButton> {
   bool _pressed = false;
 
-  bool get _active => widget.countingDown || widget.enabled;
+  bool get _active => widget.enabled;
 
   void _tap() {
-    if (widget.countingDown) {
-      widget.onCancel?.call();
-    } else if (widget.enabled) {
-      widget.onCapture();
-    }
+    if (widget.enabled) widget.onCapture();
   }
 
   void _press(bool pressed) {
@@ -48,7 +41,7 @@ class _ShutterButtonState extends State<ShutterButton> {
     return Semantics(
       button: true,
       enabled: active,
-      label: widget.countingDown ? l.countdownCancelHint : l.takePhoto,
+      label: l.takePhoto,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapDown: (_) => _press(true),

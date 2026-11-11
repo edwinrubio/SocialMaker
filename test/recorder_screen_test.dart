@@ -391,13 +391,13 @@ void main() {
     expect(controller.countdownSeconds, isNull);
     expect(find.byKey(const Key('countdown')), findsNothing);
 
-    // The shutter cancels too.
+    // The shutter shoots right away instead of cancelling.
     controller.startPhotoCountdown();
     await tester.pump();
     await tester.tap(find.byType(ShutterButton));
     await tester.pumpAndSettle();
     expect(controller.countdownSeconds, isNull);
-    expect(camera.photosTaken, 0);
+    expect(camera.photosTaken, 1);
   });
 
   testWidgets('leaving the app turns gestures off but keeps the choice', (

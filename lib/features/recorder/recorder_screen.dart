@@ -262,7 +262,8 @@ class _RecorderScreenState extends State<RecorderScreen>
                   onMove: _controller.setPipOrigin,
                   onSwap: _controller.switchCamera,
                 ),
-              // A tap anywhere (shutter included) cancels the countdown.
+              // A tap outside the controls cancels the countdown; the
+              // shutter sits above and takes the photo right away instead.
               if (_controller.countdownSeconds != null)
                 Positioned.fill(
                   child: GestureDetector(
@@ -477,9 +478,7 @@ class _RecorderScreenState extends State<RecorderScreen>
               else
                 ShutterButton(
                   enabled: c.canTakePhoto,
-                  countingDown: countdown != null,
                   onCapture: c.takePhoto,
-                  onCancel: c.cancelPhotoCountdown,
                 ),
               videoOnly(
                 _ControlButton(
@@ -510,7 +509,7 @@ class _RecorderScreenState extends State<RecorderScreen>
                 _PillButton(
                   key: const Key('settings'),
                   icon: Icons.settings_outlined,
-                  label: '${c.resolution.label} · ${c.frameRate.fps}',
+                  label: l.settings,
                   tooltip: l.settings,
                   onPressed: idle && c.preview != null ? _openSettings : null,
                 ),

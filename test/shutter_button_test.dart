@@ -5,48 +5,33 @@ import 'package:social_maker/l10n/app_localizations.dart';
 
 void main() {
   late int captures;
-  late int cancels;
 
   setUp(() {
     captures = 0;
-    cancels = 0;
   });
 
-  Widget button({bool enabled = true, bool countingDown = false}) =>
-      MaterialApp(
-        locale: const Locale('es'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: Scaffold(
-          body: Center(
-            child: ShutterButton(
-              enabled: enabled,
-              countingDown: countingDown,
-              onCapture: () => captures++,
-              onCancel: () => cancels++,
-            ),
-          ),
-        ),
-      );
+  Widget button({bool enabled = true}) => MaterialApp(
+    locale: const Locale('es'),
+    localizationsDelegates: AppLocalizations.localizationsDelegates,
+    supportedLocales: AppLocalizations.supportedLocales,
+    home: Scaffold(
+      body: Center(
+        child: ShutterButton(enabled: enabled, onCapture: () => captures++),
+      ),
+    ),
+  );
 
   testWidgets('a tap takes one photo', (tester) async {
     await tester.pumpWidget(button());
     await tester.tap(find.byType(ShutterButton));
-    expect((captures, cancels), (1, 0));
+    expect(captures, 1);
     expect(find.bySemanticsLabel('Tomar foto'), findsOneWidget);
   });
 
   testWidgets('does nothing while a photo is being taken', (tester) async {
     await tester.pumpWidget(button(enabled: false));
     await tester.tap(find.byType(ShutterButton));
-    expect((captures, cancels), (0, 0));
-  });
-
-  testWidgets('a tap during the countdown cancels it', (tester) async {
-    await tester.pumpWidget(button(countingDown: true));
-    await tester.tap(find.byType(ShutterButton));
-    expect((captures, cancels), (0, 1));
-    expect(find.bySemanticsLabel('Toca para cancelar'), findsOneWidget);
+    expect(captures, 0);
   });
 
   testWidgets('the disc dips while pressed', (tester) async {
