@@ -42,9 +42,12 @@ class RecorderController extends ChangeNotifier {
     SettingsStore? settings,
     this.maxDuration = const Duration(minutes: 10),
     Future<Directory> Function()? photosDirProvider,
+    Future<Directory> Function()? backgroundsDirProvider,
   }) : camera = camera ?? BgCamera(),
        settings = settings ?? PrefsSettingsStore(),
-       _photosDirProvider = photosDirProvider ?? _defaultPhotosDir;
+       _photosDirProvider = photosDirProvider ?? _defaultPhotosDir,
+       _backgroundsDirProvider =
+           backgroundsDirProvider ?? _defaultBackgroundsDir;
 
   /// Where the camera writes photos (native uses the same folder); scanned
   /// on launch to bring back the photos not saved or deleted yet.
@@ -52,6 +55,14 @@ class RecorderController extends ChangeNotifier {
 
   static Future<Directory> _defaultPhotosDir() async =>
       Directory('${(await getApplicationSupportDirectory()).path}/photos');
+
+  /// Where the chosen background photo or video is copied, so it is still
+  /// there on the next launch (the picker's copy is temporary).
+  final Future<Directory> Function() _backgroundsDirProvider;
+
+  static Future<Directory> _defaultBackgroundsDir() async => Directory(
+    '${(await getApplicationSupportDirectory()).path}/backgrounds',
+  );
 
   static const resolutionKey = 'resolution';
   static const blurStrengthKey = 'blur-strength';
@@ -61,6 +72,9 @@ class RecorderController extends ChangeNotifier {
   static const frameRateKey = 'frame-rate';
   static const captureModeKey = 'capture-mode';
   static const gestureActionsKey = 'gesture-actions';
+  static const gesturesEnabledKey = 'gestures-enabled';
+  static const backgroundTypeKey = 'background-type';
+  static const backgroundPathKey = 'background-path';
 
   final BgCamera camera;
   final SettingsStore settings;
@@ -143,9 +157,13 @@ class RecorderController extends ChangeNotifier {
   int? countdownSeconds;
   Timer? _countdownTimer;
 
-  /// Hands-free control: what each sign does (see [GestureAction]). Only
-  /// the button turns it off.
+  /// Hands-free control: what each sign does (see [GestureAction]).
   bool gesturesEnabled = false;
+
+  /// The user's own choice (see [setGesturesPreference]), remembered between
+  /// launches. Leaving the app turns gestures off for safety without
+  /// changing it, so they come back on the next launch.
+  bool gesturesPreferred = false;
 
   /// Remembered between launches; ✋ captures and 👌 stops by default.
   Map<HandGesture, GestureAction> gestureActions = Map.of(
@@ -225,6 +243,8 @@ class RecorderController extends ChangeNotifier {
         gestureActions = decodeGestureActions(
           await settings.read(gestureActionsKey),
         );
+        gesturesPreferred = await settings.read(gesturesEnabledKey) == 'true';
+        await _restoreBackground();
         supportedResolutions = await camera.supportedResolutions();
         resolution = _pickResolution(await settings.read(resolutionKey));
         supportedFrameRates = {
@@ -268,11 +288,28 @@ class RecorderController extends ChangeNotifier {
       debugPrint('initialize failed: ${e.message}');
       error = RecorderError.cameraOpen;
     }
+    if (preview != null && gesturesPreferred) await setGesturesEnabled(true);
     notifyListeners();
     // The answer waits for the camera to start; show the preview meanwhile.
     if (preview != null) {
       unawaited(_refreshTorch().then((_) => notifyListeners()));
     }
+  }
+
+  /// The background saved last time; a photo or video that is gone falls
+  /// back to none.
+  Future<void> _restoreBackground() async {
+    final name = await settings.read(backgroundTypeKey);
+    final type = BackgroundType.values.firstWhere(
+      (t) => t.name == name,
+      orElse: () => BackgroundType.none,
+    );
+    final path = await settings.read(backgroundPathKey);
+    final needsFile =
+        type == BackgroundType.image || type == BackgroundType.video;
+    if (needsFile && (path == null || !File(path).existsSync())) return;
+    backgroundType = type;
+    _backgroundPath = needsFile ? path : null;
   }
 
   Future<void> startSegment() async {
@@ -498,8 +535,37 @@ class RecorderController extends ChangeNotifier {
     } on PlatformException catch (e) {
       debugPrint('setBackground failed: ${e.message}');
       error = RecorderError.background;
+      notifyListeners();
+      return;
     }
     notifyListeners();
+    await _saveBackground(type, path);
+  }
+
+  /// Remembers the background; a photo or video is copied to app storage
+  /// first (older copies are deleted). If copying fails, the original path
+  /// is remembered.
+  Future<void> _saveBackground(BackgroundType type, String? path) async {
+    var saved = path;
+    try {
+      final dir = await _backgroundsDirProvider();
+      if (dir.existsSync()) {
+        for (final old in dir.listSync()) {
+          if (old is File && old.path != path) old.deleteSync();
+        }
+      }
+      if (path != null && !path.startsWith('${dir.path}/')) {
+        await dir.create(recursive: true);
+        final name = path.substring(path.lastIndexOf('/') + 1);
+        final stamp = DateTime.now().millisecondsSinceEpoch;
+        saved = (await File(path).copy('${dir.path}/${stamp}_$name')).path;
+        if (_backgroundPath == path) _backgroundPath = saved;
+      }
+    } catch (e) {
+      debugPrint('saving the background failed: $e');
+    }
+    await settings.write(backgroundTypeKey, type.name);
+    await settings.write(backgroundPathKey, saved ?? '');
   }
 
   /// Applies a new blur level live while the slider moves (skipping tiny
@@ -607,9 +673,18 @@ class RecorderController extends ChangeNotifier {
     }
   }
 
-  Future<void> toggleGestures() => setGesturesEnabled(!gesturesEnabled);
+  /// The user turns gestures on or off; remembered between launches.
+  Future<void> toggleGestures() => setGesturesPreference(!gesturesEnabled);
 
-  /// Starts or stops watching the camera for hand signs.
+  /// The user's explicit choice: remembered, then applied.
+  Future<void> setGesturesPreference(bool enabled) async {
+    gesturesPreferred = enabled;
+    await settings.write(gesturesEnabledKey, '$enabled');
+    await setGesturesEnabled(enabled);
+  }
+
+  /// Starts or stops watching the camera for hand signs, without changing
+  /// the remembered choice (e.g. when leaving the app).
   Future<void> setGesturesEnabled(bool enabled) async {
     if (enabled == gesturesEnabled) return;
     if (enabled && preview == null) return;

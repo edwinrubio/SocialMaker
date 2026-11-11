@@ -11,11 +11,18 @@ typedef VideoSettings = ({
   VideoFrameRate frameRate,
 });
 
-/// Resolution and frame-rate picker. Resolves to the new settings, or null if
-/// the sheet was dismissed or nothing changed.
+/// The recorder's one settings hub: filters, resolution, frame rate and hand
+/// gestures. Resolves to the new video settings, or null if the sheet was
+/// dismissed, nothing changed or the filters were opened.
 ///
-/// With [gestureActions], also lists what each hand sign does; a change is
-/// applied at once through [onGestureAction] (the sheet stays open).
+/// With [onOpenFilters], a row closes this sheet and calls it (the filters
+/// sheet opens in its place).
+///
+/// With [onGesturesEnabled], a switch turns gesture control on or off; it
+/// gets the wanted state and resolves to the state reached (the user may
+/// back out of the first-time help). With [gestureActions], also lists what
+/// each hand sign does; a change is applied at once through
+/// [onGestureAction] (the sheet stays open).
 Future<VideoSettings?> showSettingsSheet(
   BuildContext context, {
   required VideoSettings current,
@@ -26,6 +33,10 @@ Future<VideoSettings?> showSettingsSheet(
   List<VideoResolution> dualResolutions = const [],
   Map<HandGesture, GestureAction>? gestureActions,
   void Function(HandGesture, GestureAction)? onGestureAction,
+  VoidCallback? onOpenFilters,
+  bool filtersActive = false,
+  bool gesturesEnabled = false,
+  Future<bool> Function(bool enable)? onGesturesEnabled,
 }) {
   return showModalBottomSheet<VideoSettings>(
     context: context,
@@ -41,6 +52,10 @@ Future<VideoSettings?> showSettingsSheet(
       dualResolutions: dualResolutions,
       gestureActions: gestureActions,
       onGestureAction: onGestureAction,
+      onOpenFilters: onOpenFilters,
+      filtersActive: filtersActive,
+      gesturesEnabled: gesturesEnabled,
+      onGesturesEnabled: onGesturesEnabled,
     ),
   );
 }
@@ -55,6 +70,10 @@ class _SettingsSheet extends StatelessWidget {
     required this.dualResolutions,
     required this.gestureActions,
     required this.onGestureAction,
+    required this.onOpenFilters,
+    required this.filtersActive,
+    required this.gesturesEnabled,
+    required this.onGesturesEnabled,
   });
 
   final VideoSettings current;
@@ -69,6 +88,12 @@ class _SettingsSheet extends StatelessWidget {
 
   final Map<HandGesture, GestureAction>? gestureActions;
   final void Function(HandGesture, GestureAction)? onGestureAction;
+  final VoidCallback? onOpenFilters;
+
+  /// A background or beauty filter is on.
+  final bool filtersActive;
+  final bool gesturesEnabled;
+  final Future<bool> Function(bool enable)? onGesturesEnabled;
 
   bool _available(VideoResolution value) =>
       supportedResolutions.contains(value) &&
@@ -111,6 +136,8 @@ class _SettingsSheet extends StatelessWidget {
     final rates = frameRatesFor(current.resolution);
     final gestureActions = this.gestureActions;
     final onGestureAction = this.onGestureAction;
+    final onOpenFilters = this.onOpenFilters;
+    final onGesturesEnabled = this.onGesturesEnabled;
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -120,6 +147,24 @@ class _SettingsSheet extends StatelessWidget {
           children: [
             Text(l.settings, style: theme.textTheme.titleLarge),
             const SizedBox(height: 16),
+            if (onOpenFilters != null) ...[
+              ListTile(
+                key: const Key('open-filters'),
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  Icons.auto_awesome,
+                  color: filtersActive ? theme.colorScheme.primary : null,
+                ),
+                title: Text(l.filters),
+                subtitle: Text(l.filtersHint, style: hint),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  Navigator.pop(context);
+                  onOpenFilters();
+                },
+              ),
+              const SizedBox(height: 12),
+            ],
             Text(l.videoResolution, style: theme.textTheme.titleSmall),
             const SizedBox(height: 8),
             Wrap(
@@ -173,16 +218,68 @@ class _SettingsSheet extends StatelessWidget {
                   : l.no60fps(current.resolution.label),
               style: hint,
             ),
-            if (gestureActions != null && onGestureAction != null) ...[
+            if (onGesturesEnabled != null ||
+                (gestureActions != null && onGestureAction != null)) ...[
               const SizedBox(height: 20),
-              _GestureActions(
-                initial: gestureActions,
-                onChanged: onGestureAction,
-              ),
+              Text(l.gestures, style: theme.textTheme.titleSmall),
+              if (onGesturesEnabled != null)
+                _GesturesSwitch(
+                  initial: gesturesEnabled,
+                  onChanged: onGesturesEnabled,
+                ),
+              const SizedBox(height: 8),
+              if (gestureActions != null && onGestureAction != null)
+                _GestureActions(
+                  initial: gestureActions,
+                  onChanged: onGestureAction,
+                ),
             ],
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Turns gesture control on or off; shows the state the recorder reached.
+class _GesturesSwitch extends StatefulWidget {
+  const _GesturesSwitch({required this.initial, required this.onChanged});
+
+  final bool initial;
+  final Future<bool> Function(bool enable) onChanged;
+
+  @override
+  State<_GesturesSwitch> createState() => _GesturesSwitchState();
+}
+
+class _GesturesSwitchState extends State<_GesturesSwitch> {
+  late bool _enabled = widget.initial;
+  bool _busy = false;
+
+  /// Shows [enable] at once; the first-time help may still turn it back.
+  Future<void> _set(bool enable) async {
+    setState(() {
+      _enabled = enable;
+      _busy = true;
+    });
+    final reached = await widget.onChanged(enable);
+    if (!mounted) return;
+    setState(() {
+      _enabled = reached;
+      _busy = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    return SwitchListTile(
+      key: const Key('gestures'),
+      contentPadding: EdgeInsets.zero,
+      secondary: const Icon(Icons.back_hand_outlined),
+      title: Text(l.gesturesTurnOn),
+      value: _enabled,
+      onChanged: _busy ? null : _set,
     );
   }
 }
@@ -218,8 +315,6 @@ class _GestureActionsState extends State<_GestureActions> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(l.gestureActions, style: theme.textTheme.titleSmall),
-        const SizedBox(height: 8),
         for (final gesture in HandGesture.values)
           Padding(
             padding: const EdgeInsets.only(bottom: 8),

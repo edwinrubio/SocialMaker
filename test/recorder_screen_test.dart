@@ -73,12 +73,81 @@ void main() {
     }
   }
 
+  /// Flips the gestures switch in the settings sheet and closes the sheet.
+  Future<void> toggleGestures(WidgetTester tester) async {
+    await tester.tap(find.byKey(const Key('settings')));
+    await tester.pumpAndSettle();
+    final toggle = find.byKey(const Key('gestures'));
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('the pill row is just settings and both cameras', (tester) async {
+    await pumpScreen(tester);
+    expect(find.byKey(const Key('settings')), findsOneWidget);
+    expect(find.text('Filtros'), findsNothing);
+    expect(find.byKey(const Key('gestures')), findsNothing);
+  });
+
+  testWidgets('settings opens the filters sheet in its place', (tester) async {
+    await pumpScreen(tester);
+    await tester.tap(find.byKey(const Key('settings')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('open-filters')));
+    await tester.pumpAndSettle();
+    expect(find.text('Resolución del video'), findsNothing);
+    expect(find.text('Filtros'), findsOneWidget, reason: 'filters sheet');
+  });
+
+  testWidgets('the gestures switch shows the help the first time', (
+    tester,
+  ) async {
+    final settings = MemorySettingsStore();
+    controller = RecorderController(
+      camera: camera,
+      settings: settings,
+      photosDirProvider: () async => photosDir,
+    );
+    await pumpScreen(tester);
+    await tester.tap(find.byKey(const Key('settings')));
+    await tester.pumpAndSettle();
+    final toggle = find.byKey(const Key('gestures'));
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
+
+    // Backing out of the help leaves gestures off, and the switch too.
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(find.text('Graba con gestos'), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(controller.gesturesEnabled, isFalse);
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Entendido'));
+    await tester.pumpAndSettle();
+    expect(controller.gesturesEnabled, isTrue);
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+    expect(settings.values['gestures-help-seen'], '1');
+
+    // Off again, no help this time.
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(controller.gesturesEnabled, isFalse);
+    expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
+  });
+
   testWidgets('the record button stops a recording a gesture started', (
     tester,
   ) async {
     await pumpScreen(tester);
-    await tester.tap(find.byKey(const Key('gestures')));
-    await tester.pump();
+    await toggleGestures(tester);
     await show(tester, openPalmJoints);
     expect(controller.isRecording, isTrue);
 
@@ -95,8 +164,7 @@ void main() {
 
   testWidgets('every control still works after a gesture', (tester) async {
     await pumpScreen(tester);
-    await tester.tap(find.byKey(const Key('gestures')));
-    await tester.pump();
+    await toggleGestures(tester);
     expect(controller.gesturesEnabled, isTrue);
 
     await show(tester, openPalmJoints);
@@ -131,10 +199,8 @@ void main() {
     await tester.pumpAndSettle();
 
     // Turning gestures off.
-    await tester.tap(find.byKey(const Key('gestures')));
-    await tester.pump();
+    await toggleGestures(tester);
     expect(controller.gesturesEnabled, isFalse);
-    await tester.pumpAndSettle();
   });
 
   testWidgets('photo mode swaps in the shutter and hides the fragments', (
@@ -213,7 +279,8 @@ void main() {
     final preview = tester.widget<PhotoPreviewScreen>(
       find.byType(PhotoPreviewScreen),
     );
-    expect(preview.path, '/fake/photo_1.jpg');
+    expect(preview.photos, controller.photos);
+    expect(preview.initialIndex, 1);
     expect(controller.selectedPhotoIndex, 1);
     expect(controller.gesturesSuspended, isTrue);
 
@@ -232,6 +299,33 @@ void main() {
     expect([for (final p in controller.photos) p.path], ['/fake/photo_1.jpg']);
     expect(photoTile(2), findsNothing);
     expect(photoTile(1), findsOneWidget);
+  });
+
+  testWidgets('deleting after swiping removes the photo swiped to', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+    await tester.tap(find.byKey(const Key('mode-photo')));
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.byType(ShutterButton));
+      await tester.pumpAndSettle();
+    }
+
+    await tester.tap(photoTile(1));
+    await tester.pumpAndSettle();
+    await tester.fling(
+      find.byKey(const Key('photo-pages')),
+      const Offset(-300, 0),
+      1000,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('photo-delete')));
+    await tester.pumpAndSettle();
+    expect(
+      [for (final p in controller.photos) p.path],
+      ['/fake/photo_0.jpg', '/fake/photo_2.jpg'],
+    );
   });
 
   testWidgets('delete all photos asks first', (tester) async {
@@ -304,6 +398,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.countdownSeconds, isNull);
     expect(camera.photosTaken, 0);
+  });
+
+  testWidgets('leaving the app turns gestures off but keeps the choice', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+    await toggleGestures(tester);
+    expect(controller.gesturesEnabled, isTrue);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(controller.gesturesEnabled, isFalse);
+    expect(controller.gesturesPreferred, isTrue);
+    expect(
+      await controller.settings.read(RecorderController.gesturesEnabledKey),
+      'true',
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
   });
 
   testWidgets('leaving the app cancels the countdown', (tester) async {

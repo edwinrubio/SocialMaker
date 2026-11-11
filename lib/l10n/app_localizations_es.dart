@@ -105,9 +105,6 @@ class AppLocalizationsEs extends AppLocalizations {
   String get gestures => 'Gestos';
 
   @override
-  String get gesturesTurnOff => 'Apagar control con gestos';
-
-  @override
   String get gesturesTurnOn => 'Grabar con gestos de la mano';
 
   @override
@@ -439,9 +436,6 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get errorPhoto => 'No se pudo tomar la foto. Inténtalo de nuevo.';
-
-  @override
-  String get gestureActions => 'Gestos';
 
   @override
   String get gestureActionsHint =>

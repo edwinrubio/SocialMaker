@@ -256,12 +256,6 @@ abstract class AppLocalizations {
   /// **'Gestures'**
   String get gestures;
 
-  /// No description provided for @gesturesTurnOff.
-  ///
-  /// In en, this message translates to:
-  /// **'Turn off gesture control'**
-  String get gesturesTurnOff;
-
   /// No description provided for @gesturesTurnOn.
   ///
   /// In en, this message translates to:
@@ -819,12 +813,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t take the photo. Try again.'**
   String get errorPhoto;
-
-  /// No description provided for @gestureActions.
-  ///
-  /// In en, this message translates to:
-  /// **'Gestures'**
-  String get gestureActions;
 
   /// No description provided for @gestureActionsHint.
   ///

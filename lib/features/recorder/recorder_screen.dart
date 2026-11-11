@@ -116,6 +116,13 @@ class _RecorderScreenState extends State<RecorderScreen>
     await c.toggleGestures();
   }
 
+  /// From the settings sheet: turns gestures to [enable] (with the help the
+  /// first time) and returns the state reached.
+  Future<bool> _setGestures(bool enable) async {
+    if (enable != _controller.gesturesEnabled) await _toggleGestures();
+    return _controller.gesturesEnabled;
+  }
+
   Future<void> _deleteAllSegments() async {
     final count = _controller.segments.length;
     final l = AppLocalizations.of(context);
@@ -152,6 +159,10 @@ class _RecorderScreenState extends State<RecorderScreen>
       dualResolutions: c.dualResolutions,
       gestureActions: c.gestureActions,
       onGestureAction: c.setGestureAction,
+      onOpenFilters: _openFilters,
+      filtersActive: c.backgroundType != BackgroundType.none || c.beautyActive,
+      gesturesEnabled: c.gesturesEnabled,
+      onGesturesEnabled: _setGestures,
     );
     if (choice == null) return;
     if (choice.resolution != c.resolution) {
@@ -165,18 +176,20 @@ class _RecorderScreenState extends State<RecorderScreen>
   /// save, share or delete it. Hand signs are ignored while it is open.
   Future<void> _openPhotoAt(int index) async {
     final c = _controller;
-    final photo = c.photos[index];
     if (c.selectedPhotoIndex != index) c.togglePhotoSelection(index);
     c.gesturesSuspended = true;
     final decision = await Navigator.of(context).push<PhotoDecision>(
-      MaterialPageRoute(builder: (_) => PhotoPreviewScreen(path: photo.path)),
+      MaterialPageRoute(
+        builder: (_) =>
+            PhotoPreviewScreen(photos: c.photos, initialIndex: index),
+      ),
     );
     if (!mounted) return;
     c.gesturesSuspended = false;
     if (c.selectedPhotoIndex == index) c.togglePhotoSelection(index);
     switch (decision) {
-      case DeletePhoto():
-        // The list may have changed while the preview was open.
+      case DeletePhoto(:final photo):
+        // The photo shown when deleting, wherever it is in the list now.
         final current = c.photos.indexOf(photo);
         if (current != -1) c.removePhotoAt(current);
       case null:
@@ -495,13 +508,7 @@ class _RecorderScreenState extends State<RecorderScreen>
               mainAxisSize: MainAxisSize.min,
               children: [
                 _PillButton(
-                  icon: Icons.auto_awesome,
-                  label: l.filters,
-                  active: c.backgroundType != BackgroundType.none,
-                  onPressed: idle && c.preview != null ? _openFilters : null,
-                ),
-                const SizedBox(width: 8),
-                _PillButton(
+                  key: const Key('settings'),
                   icon: Icons.settings_outlined,
                   label: '${c.resolution.label} · ${c.frameRate.fps}',
                   tooltip: l.settings,
@@ -517,17 +524,6 @@ class _RecorderScreenState extends State<RecorderScreen>
                   onPressed: idle && c.preview != null && !c.switchingDual
                       ? c.toggleDual
                       : null,
-                ),
-                const SizedBox(width: 8),
-                _PillButton(
-                  key: const Key('gestures'),
-                  icon: Icons.back_hand_outlined,
-                  label: l.gestures,
-                  tooltip: c.gesturesEnabled
-                      ? l.gesturesTurnOff
-                      : l.gesturesTurnOn,
-                  active: c.gesturesEnabled,
-                  onPressed: c.preview != null ? _toggleGestures : null,
                 ),
               ],
             ),

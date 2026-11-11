@@ -34,6 +34,7 @@ class FakeBgCamera implements BgCamera {
   VideoResolution? initializedWith;
   final zooms = <double>[];
   final backgrounds = <BackgroundType>[];
+  final backgroundPaths = <String?>[];
   final blurStrengths = <double>[];
 
   /// (smoothing, brightness) per setBeauty call.
@@ -142,6 +143,7 @@ class FakeBgCamera implements BgCamera {
     double blurStrength = 0.5,
   }) async {
     backgrounds.add(type);
+    backgroundPaths.add(path);
     blurStrengths.add(blurStrength);
   }
 
@@ -221,22 +223,28 @@ void main() {
   late MemorySettingsStore settings;
   late RecorderController controller;
   late Directory photosDir;
+  late Directory backgroundsDir;
 
   setUp(() async {
     camera = FakeBgCamera();
     settings = MemorySettingsStore();
     photosDir = Directory.systemTemp.createTempSync('recorder_photos_test');
+    backgroundsDir = Directory(
+      '${Directory.systemTemp.createTempSync('recorder_bg_test').path}/bg',
+    );
     controller = RecorderController(
       camera: camera,
       settings: settings,
       maxDuration: const Duration(seconds: 10),
       photosDirProvider: () async => photosDir,
+      backgroundsDirProvider: () async => backgroundsDir,
     );
     await controller.initialize();
   });
 
   tearDown(() {
     if (photosDir.existsSync()) photosDir.deleteSync(recursive: true);
+    backgroundsDir.parent.deleteSync(recursive: true);
   });
 
   Future<void> record(Duration duration) async {
@@ -1280,6 +1288,128 @@ void main() {
       await Future<void>.delayed(Duration.zero);
     }
     expect(controller.isRecording, isFalse);
+  });
+  group('settings survive a relaunch', () {
+    /// A fresh controller and camera on the same saved settings, like the
+    /// next launch of the app.
+    Future<(RecorderController, FakeBgCamera)> relaunch() async {
+      final next = FakeBgCamera();
+      final c = RecorderController(
+        camera: next,
+        settings: settings,
+        photosDirProvider: () async => photosDir,
+        backgroundsDirProvider: () async => backgroundsDir,
+      );
+      await c.initialize();
+      addTearDown(c.dispose);
+      return (c, next);
+    }
+
+    test('resolution and frame rate', () async {
+      await controller.changeResolution(VideoResolution.p720);
+      await controller.changeFrameRate(VideoFrameRate.fps60);
+
+      final (c, next) = await relaunch();
+      expect(c.resolution, VideoResolution.p720);
+      expect(c.frameRate, VideoFrameRate.fps60);
+      expect(next.initializedWith, VideoResolution.p720);
+      expect(next.initializedFrameRate, VideoFrameRate.fps60);
+    });
+
+    test('gestures turned on come back on', () async {
+      await controller.toggleGestures();
+      expect(settings.values[RecorderController.gesturesEnabledKey], 'true');
+
+      final (c, next) = await relaunch();
+      expect(c.gesturesEnabled, isTrue);
+      expect(next.handTrackingCalls, [true]);
+    });
+
+    test('gestures turned off stay off', () async {
+      await controller.toggleGestures();
+      await controller.toggleGestures();
+
+      final (c, next) = await relaunch();
+      expect(c.gesturesEnabled, isFalse);
+      expect(next.handTrackingCalls, isEmpty);
+    });
+
+    test('turning gestures off for safety keeps the choice', () async {
+      await controller.toggleGestures();
+      // What leaving the app does.
+      await controller.setGesturesEnabled(false);
+      expect(controller.gesturesEnabled, isFalse);
+      expect(controller.gesturesPreferred, isTrue);
+      expect(settings.values[RecorderController.gesturesEnabledKey], 'true');
+
+      final (c, _) = await relaunch();
+      expect(c.gesturesEnabled, isTrue);
+    });
+
+    test('a camera restart brings the chosen gestures back', () async {
+      await controller.toggleGestures();
+      await controller.changeResolution(VideoResolution.p720);
+      expect(controller.gesturesEnabled, isTrue);
+    });
+
+    test('blur background and its strength', () async {
+      await controller.setBackground(BackgroundType.blur);
+      await controller.setBlurStrength(0.8, done: true);
+
+      final (c, next) = await relaunch();
+      expect(c.backgroundType, BackgroundType.blur);
+      expect(next.backgrounds, [BackgroundType.blur]);
+      expect(next.blurStrengths, [0.8]);
+    });
+
+    test('a background photo is copied to app storage and restored', () async {
+      final picked = File('${photosDir.path}/picked.jpg')
+        ..writeAsBytesSync([1, 2, 3]);
+      await controller.setBackground(BackgroundType.image, path: picked.path);
+      final saved = settings.values[RecorderController.backgroundPathKey]!;
+      expect(saved, startsWith('${backgroundsDir.path}/'));
+      expect(File(saved).readAsBytesSync(), [1, 2, 3]);
+
+      picked.deleteSync(); // The picker's temporary copy is gone.
+      final (c, next) = await relaunch();
+      expect(c.backgroundType, BackgroundType.image);
+      expect(next.backgroundPaths, [saved]);
+    });
+
+    test('a new background replaces the old copy', () async {
+      final first = File('${photosDir.path}/a.jpg')..writeAsBytesSync([1]);
+      final second = File('${photosDir.path}/b.mp4')..writeAsBytesSync([2]);
+      await controller.setBackground(BackgroundType.image, path: first.path);
+      await controller.setBackground(BackgroundType.video, path: second.path);
+      expect(backgroundsDir.listSync(), hasLength(1));
+
+      await controller.setBackground(BackgroundType.none);
+      expect(backgroundsDir.listSync(), isEmpty);
+      final (c, next) = await relaunch();
+      expect(c.backgroundType, BackgroundType.none);
+      expect(next.backgrounds, isEmpty);
+    });
+
+    test('a background file that is gone falls back to none', () async {
+      settings.values[RecorderController.backgroundTypeKey] = 'video';
+      settings.values[RecorderController.backgroundPathKey] = '/gone.mp4';
+
+      final (c, next) = await relaunch();
+      expect(c.backgroundType, BackgroundType.none);
+      expect(next.backgrounds, isEmpty);
+    });
+
+    test('capture mode and gesture actions', () async {
+      await controller.setCaptureMode(CaptureMode.photo);
+      await controller.setGestureAction(
+        HandGesture.openPalm,
+        GestureAction.none,
+      );
+
+      final (c, _) = await relaunch();
+      expect(c.captureMode, CaptureMode.photo);
+      expect(c.gestureActions[HandGesture.openPalm], GestureAction.none);
+    });
   });
 }
 

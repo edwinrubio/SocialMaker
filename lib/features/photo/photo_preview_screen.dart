@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:bg_camera/bg_camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:gal/gal.dart';
@@ -9,21 +10,25 @@ import '../../brand.dart';
 import '../../l10n/app_localizations.dart';
 import 'photo_decision.dart';
 
-/// Shows a photo from the photo strip, to save it to the gallery, share it
-/// or delete it.
+/// Shows the photos of the photo strip full screen, starting at
+/// [PhotoPreviewScreen.initialIndex]; swiping pages between them. The photo
+/// on screen can be saved to the gallery, shared or deleted.
 ///
-/// The photo stays in the app's photos folder (and in the strip) until the
-/// user deletes it, so closing this screen keeps it. Delete pops
-/// [DeletePhoto]; the caller removes the files. Closing pops null.
+/// Photos stay in the app's photos folder (and in the strip) until the user
+/// deletes them, so closing this screen keeps them. Delete pops
+/// [DeletePhoto] with the photo on screen; the caller removes the files.
+/// Closing pops null.
 class PhotoPreviewScreen extends StatefulWidget {
   const PhotoPreviewScreen({
     super.key,
-    required this.path,
+    required this.photos,
+    required this.initialIndex,
     this.saveImage,
     this.shareImage,
-  });
+  }) : assert(initialIndex >= 0 && initialIndex < photos.length);
 
-  final String path;
+  final List<CapturedPhoto> photos;
+  final int initialIndex;
 
   /// Injected by tests; [Gal.putImage] otherwise.
   @visibleForTesting
@@ -40,10 +45,21 @@ class PhotoPreviewScreen extends StatefulWidget {
 class _PhotoPreviewScreenState extends State<PhotoPreviewScreen> {
   bool _busy = false;
 
-  /// Only for this visit: the button shows the photo is already saved.
-  bool _saved = false;
+  late final _pages = PageController(initialPage: widget.initialIndex);
+  late int _index = widget.initialIndex;
+
+  CapturedPhoto get _photo => widget.photos[_index];
+
+  /// Paths saved during this visit: their button shows they already are.
+  final Set<String> _saved = {};
 
   AppLocalizations get _l => AppLocalizations.of(context);
+
+  @override
+  void dispose() {
+    _pages.dispose();
+    super.dispose();
+  }
 
   Future<void> _run(Future<void> Function() action) async {
     setState(() => _busy = true);
@@ -61,8 +77,9 @@ class _PhotoPreviewScreenState extends State<PhotoPreviewScreen> {
   }
 
   Future<void> _save() => _run(() async {
-    await (widget.saveImage ?? Gal.putImage)(widget.path);
-    if (mounted) setState(() => _saved = true);
+    final path = _photo.path;
+    await (widget.saveImage ?? Gal.putImage)(path);
+    if (mounted) setState(() => _saved.add(path));
     _snack(_l.photoSaved);
   });
 
@@ -71,7 +88,7 @@ class _PhotoPreviewScreenState extends State<PhotoPreviewScreen> {
     final origin = box == null
         ? null
         : box.localToGlobal(Offset.zero) & box.size;
-    await (widget.shareImage ?? _systemShare)(widget.path, origin);
+    await (widget.shareImage ?? _systemShare)(_photo.path, origin);
   });
 
   static Future<void> _systemShare(String path, Rect? origin) =>
@@ -96,6 +113,7 @@ class _PhotoPreviewScreenState extends State<PhotoPreviewScreen> {
   Widget build(BuildContext context) {
     final l = _l;
     final ready = !_busy;
+    final saved = _saved.contains(_photo.path);
     // Deleting mid save/share would remove the file while it is still being
     // read, so the screen cannot pop while busy.
     return PopScope(
@@ -110,22 +128,35 @@ class _PhotoPreviewScreenState extends State<PhotoPreviewScreen> {
             tooltip: MaterialLocalizations.of(context).closeButtonTooltip,
             onPressed: ready ? () => Navigator.pop(context) : null,
           ),
-          title: Text(l.modePhoto),
+          title: Text(
+            widget.photos.length == 1 ? l.modePhoto : l.photoLabel(_index + 1),
+          ),
         ),
         body: Column(
           children: [
             Expanded(
-              child: Center(
-                child: Image.file(
-                  File(widget.path),
-                  key: const Key('photo-preview'),
-                  fit: BoxFit.contain,
-                  errorBuilder: (_, _, _) => const Icon(
-                    Icons.broken_image_outlined,
-                    size: 64,
-                    color: Colors.white38,
-                  ),
-                ),
+              child: PageView.builder(
+                key: const Key('photo-pages'),
+                controller: _pages,
+                // The photo on screen is the one being saved or shared.
+                physics: ready ? null : const NeverScrollableScrollPhysics(),
+                itemCount: widget.photos.length,
+                onPageChanged: (index) => setState(() => _index = index),
+                itemBuilder: (context, index) {
+                  final path = widget.photos[index].path;
+                  return Center(
+                    child: Image.file(
+                      File(path),
+                      key: ValueKey('photo-preview-$path'),
+                      fit: BoxFit.contain,
+                      errorBuilder: (_, _, _) => const Icon(
+                        Icons.broken_image_outlined,
+                        size: 64,
+                        color: Colors.white38,
+                      ),
+                    ),
+                  );
+                },
               ),
             ),
             SafeArea(
@@ -138,7 +169,7 @@ class _PhotoPreviewScreenState extends State<PhotoPreviewScreen> {
                       child: OutlinedButton.icon(
                         key: const Key('photo-delete'),
                         onPressed: ready
-                            ? () => Navigator.pop(context, const DeletePhoto())
+                            ? () => Navigator.pop(context, DeletePhoto(_photo))
                             : null,
                         style: OutlinedButton.styleFrom(
                           padding: const EdgeInsets.symmetric(vertical: 16),
@@ -163,7 +194,7 @@ class _PhotoPreviewScreenState extends State<PhotoPreviewScreen> {
                     Expanded(
                       child: FilledButton.icon(
                         key: const Key('photo-save'),
-                        onPressed: ready && !_saved ? _save : null,
+                        onPressed: ready && !saved ? _save : null,
                         style: FilledButton.styleFrom(
                           backgroundColor: Brand.pink,
                           padding: const EdgeInsets.symmetric(vertical: 16),
@@ -175,8 +206,8 @@ class _PhotoPreviewScreenState extends State<PhotoPreviewScreen> {
                                   strokeWidth: 2,
                                 ),
                               )
-                            : Icon(_saved ? Icons.check : Icons.download),
-                        label: _fit(Text(_saved ? l.saved : l.photoSave)),
+                            : Icon(saved ? Icons.check : Icons.download),
+                        label: _fit(Text(saved ? l.saved : l.photoSave)),
                       ),
                     ),
                   ],
