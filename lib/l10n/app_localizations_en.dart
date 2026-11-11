@@ -118,12 +118,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Show your hand to the camera and hold the sign for a moment. With the back camera, the flash blinks to confirm.';
 
   @override
-  String get gestureOpenPalm => 'Open palm: starts or stops recording';
-
-  @override
-  String get gestureOk => 'OK: ends the clip';
-
-  @override
   String get errorPermissions => 'Camera and microphone access is needed.';
 
   @override
@@ -361,6 +355,27 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get beauty => 'Beauty';
+
+  @override
+  String get beautyHint =>
+      'Soften your skin and brighten your face. Applies to the front camera.';
+
+  @override
+  String get beautySmoothing => 'Smooth';
+
+  @override
+  String get beautyBrightness => 'Brighten';
+
+  @override
+  String get beautyReset => 'Reset';
+
+  @override
+  String beautyAmount(String filter, int percent) {
+    return '$filter $percent %';
+  }
+
+  @override
   String get editCaptions => 'Edit subtitles';
 
   @override
@@ -368,4 +383,60 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get removePhrase => 'Remove this phrase';
+
+  @override
+  String get modeVideo => 'Video';
+
+  @override
+  String get modePhoto => 'Photo';
+
+  @override
+  String get takePhoto => 'Take photo';
+
+  @override
+  String get countdownCancelHint => 'Tap to cancel';
+
+  @override
+  String get photoSaved => 'Saved to Photos';
+
+  @override
+  String get photoSaveFailed => 'Couldn\'t save the photo.';
+
+  @override
+  String get photoShare => 'Share';
+
+  @override
+  String get photoSave => 'Save';
+
+  @override
+  String get photoDiscard => 'Discard';
+
+  @override
+  String get errorPhoto => 'Couldn\'t take the photo. Try again.';
+
+  @override
+  String get gestureActions => 'Gestures';
+
+  @override
+  String get gestureActionsHint =>
+      'What each hand sign does. Capture records a clip in video mode and starts a 3-second countdown in photo mode.';
+
+  @override
+  String get gestureActionCapture => 'Capture';
+
+  @override
+  String get gestureActionStop => 'Stop';
+
+  @override
+  String get gestureActionNone => 'Nothing';
+
+  @override
+  String get gestureDoesCapture =>
+      'Starts or stops a clip; in photo mode, a 3-second countdown';
+
+  @override
+  String get gestureDoesStop => 'Stops the clip, or cancels the countdown';
+
+  @override
+  String get gestureDoesNone => 'Does nothing (change it in Settings)';
 }

@@ -1,5 +1,5 @@
 "NSCameraUsageDescription" = "SocialMaker usa la cámara para grabar tus videos.";
 "NSMicrophoneUsageDescription" = "SocialMaker usa el micrófono para grabar el audio de tus videos.";
-"NSPhotoLibraryAddUsageDescription" = "SocialMaker guarda tus videos en la galería.";
+"NSPhotoLibraryAddUsageDescription" = "SocialMaker guarda tus videos y fotos en la galería.";
 "NSPhotoLibraryUsageDescription" = "SocialMaker abre tu galería para elegir una foto o un video de fondo.";
 "NSSpeechRecognitionUsageDescription" = "SocialMaker transcribe tu voz en el dispositivo para crear subtítulos.";

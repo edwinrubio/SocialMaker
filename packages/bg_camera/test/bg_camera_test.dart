@@ -22,6 +22,8 @@ void main() {
                 'durationMs': 1500,
                 'thumbnailPath': '/tmp/a.jpg',
               };
+            case 'takePhoto':
+              return {'path': '/tmp/photo_1.jpg'};
             case 'mergeSegments':
               return '/tmp/out.mp4';
             case 'supportedResolutions':
@@ -58,6 +60,30 @@ void main() {
     expect(segment.path, '/tmp/a.mp4');
     expect(segment.duration, const Duration(milliseconds: 1500));
     expect(segment.thumbnailPath, '/tmp/a.jpg');
+  });
+
+  test('takePhoto returns the JPEG path', () async {
+    final path = await BgCamera().takePhoto();
+
+    expect(calls.single.method, 'takePhoto');
+    expect(path, '/tmp/photo_1.jpg');
+  });
+
+  test('takePhoto surfaces native failures', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          throw PlatformException(
+            code: 'photo_failed',
+            message: 'No camera frame yet',
+          );
+        });
+
+    await expectLater(
+      BgCamera().takePhoto(),
+      throwsA(
+        isA<PlatformException>().having((e) => e.code, 'code', 'photo_failed'),
+      ),
+    );
   });
 
   test('setBackground and mergeSegments send arguments', () async {
@@ -105,6 +131,16 @@ void main() {
   test('setZoom clamps the fraction', () async {
     await BgCamera().setZoom(1.7);
     expect(calls.single.arguments, {'fraction': 1.0});
+  });
+
+  test('setBeauty sends clamped intensities', () async {
+    final camera = BgCamera();
+    await camera.setBeauty(smoothing: 1.4, brightness: -0.2);
+    await camera.setBeauty(brightness: 0.35);
+
+    expect(calls.map((c) => c.method), ['setBeauty', 'setBeauty']);
+    expect(calls[0].arguments, {'smoothing': 1.0, 'brightness': 0.0});
+    expect(calls[1].arguments, {'smoothing': 0.0, 'brightness': 0.35});
   });
 
   test('transcribe parses captions and burnSubtitles sends them', () async {

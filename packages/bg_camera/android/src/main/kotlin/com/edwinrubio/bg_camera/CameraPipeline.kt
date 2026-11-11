@@ -276,9 +276,15 @@ class CameraPipeline(
         renderer.setBackground(background)
     }
 
+    /** Smoothing and tone lift of the front camera; null or the identity turns it off. */
+    fun setBeauty(beauty: Beauty?) = renderer.setBeauty(beauty)
+
     fun startSegment(callback: (kotlin.Result<Unit>) -> Unit) = renderer.startRecording(callback)
 
     fun stopSegment(callback: (kotlin.Result<RecordedSegment>) -> Unit) = renderer.stopRecording(callback)
+
+    /** Current composited frame as a JPEG at the recording resolution; [callback] gets its path. */
+    fun takePhoto(callback: (kotlin.Result<String>) -> Unit) = renderer.takePhoto(callback)
 
     fun release() {
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED

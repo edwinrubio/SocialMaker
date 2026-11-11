@@ -1,6 +1,7 @@
 import AVFoundation
 import CoreImage
 import Flutter
+import ImageIO
 import Vision
 
 enum CameraError: LocalizedError {
@@ -9,6 +10,7 @@ enum CameraError: LocalizedError {
   case alreadyRecording
   case notRecording
   case dualUnsupported
+  case noFrame
 
   var errorDescription: String? {
     switch self {
@@ -17,6 +19,7 @@ enum CameraError: LocalizedError {
     case .alreadyRecording: return "A segment is already being recorded"
     case .notRecording: return "No segment is being recorded"
     case .dualUnsupported: return "This device cannot use both cameras at once"
+    case .noFrame: return "No camera frame yet"
     }
   }
 }
@@ -176,6 +179,13 @@ final class CameraPipeline: NSObject, FlutterTexture,
   var background: BackgroundSource? {
     get { queue.sync { _background } }
     set { queue.async { self._background = newValue } }
+  }
+
+  private var _beauty = BeautySettings.identity
+  /// Applied to the front camera only, before the background is replaced.
+  var beauty: BeautySettings {
+    get { queue.sync { _beauty } }
+    set { queue.async { self._beauty = newValue } }
   }
 
   init(textures: FlutterTextureRegistry, resolution: OutputResolution, frameRate: Int) {
@@ -411,6 +421,39 @@ final class CameraPipeline: NSObject, FlutterTexture,
     }
   }
 
+  /// Writes the latest composited frame (background and picture in picture
+  /// included, already upright and mirrored) as a JPEG at the pipeline's
+  /// full resolution. Runs on `queue`, so it never races `process`.
+  func takePhoto(completion: @escaping (Result<URL, Error>) -> Void) {
+    queue.async {
+      self.latestLock.lock()
+      let buffer = self.latestBuffer
+      self.latestLock.unlock()
+      guard let buffer else {
+        completion(.failure(CameraError.noFrame))
+        return
+      }
+      // Encoding a 4K JPEG takes long enough to drop frames, so it runs off
+      // the frame queue. Holding the buffer keeps the pool from reusing it.
+      let context = self.ciContext
+      DispatchQueue.global(qos: .utility).async {
+        let image = CIImage(cvPixelBuffer: buffer)
+        let url = URL(fileURLWithPath: NSTemporaryDirectory())
+          .appendingPathComponent("photo_\(UUID().uuidString).jpg")
+        let colorSpace = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        let quality = CIImageRepresentationOption(
+          rawValue: kCGImageDestinationLossyCompressionQuality as String)
+        do {
+          try context.writeJPEGRepresentation(
+            of: image, to: url, colorSpace: colorSpace, options: [quality: 0.9])
+          completion(.success(url))
+        } catch {
+          completion(.failure(error))
+        }
+      }
+    }
+  }
+
   // MARK: - FlutterTexture
 
   func copyPixelBuffer() -> Unmanaged<CVPixelBuffer>? {
@@ -629,13 +672,16 @@ final class CameraPipeline: NSObject, FlutterTexture,
     // In dual mode the background effect follows the front camera, the one
     // filming the person, whether it fills the frame or the small window.
     let mainHasBackground = !dual || position == .front
-    var image = filled(cameraBuffer, to: extent, withBackground: mainHasBackground)
+    // Beauty follows the front camera too, but only when it is in use.
+    let mainIsFront = position == .front
+    var image = filled(
+      cameraBuffer, to: extent, withBackground: mainHasBackground, withBeauty: mainIsFront)
 
     if dual, let pip = latestPip {
       let frame = Self.pipFrame(pipRect, in: extent)
       let window = filled(
         pip, to: CGRect(origin: .zero, size: frame.size), withBackground: !mainHasBackground,
-        isWindow: true).transformed(by: CGAffineTransform(translationX: frame.minX, y: frame.minY))
+        withBeauty: !mainIsFront, isWindow: true).transformed(by: CGAffineTransform(translationX: frame.minX, y: frame.minY))
       image = Self.addingPictureInPicture(window, to: image, at: frame)
     }
 
@@ -644,15 +690,20 @@ final class CameraPipeline: NSObject, FlutterTexture,
     return output
   }
 
-  /// [cameraBuffer] cropped to fill [extent], with the background behind the
-  /// person replaced when [withBackground] and one is set.
+  /// [cameraBuffer] cropped to fill [extent], beautified when [withBeauty],
+  /// with the background behind the person replaced when [withBackground]
+  /// and one is set.
   private func filled(
-    _ cameraBuffer: CVPixelBuffer, to extent: CGRect, withBackground: Bool, isWindow: Bool = false
+    _ cameraBuffer: CVPixelBuffer, to extent: CGRect, withBackground: Bool, withBeauty: Bool,
+    isWindow: Bool = false
   ) -> CIImage {
     let frame = CIImage(cvPixelBuffer: cameraBuffer)
-    let camera = frame.aspectFilled(to: extent)
+    let raw = frame.aspectFilled(to: extent)
+    let camera = withBeauty ? _beauty.applied(to: raw) : raw
+    // The blur background samples the raw frame: smoothing it first would be
+    // wasted work behind an already heavy blur.
     guard withBackground, let background = _background,
-      let backgroundImage = background.image(for: extent, camera: camera)
+      let backgroundImage = background.image(for: extent, camera: raw)
     else { return camera }
 
     let mask: CIImage

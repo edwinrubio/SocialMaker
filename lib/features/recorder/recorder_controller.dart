@@ -5,6 +5,7 @@ import 'package:bg_camera/bg_camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../gestures/gesture_action.dart';
 import '../gestures/gesture_debouncer.dart';
 import '../gestures/hand_gesture.dart';
 import '../settings/settings_store.dart';
@@ -23,7 +24,14 @@ enum RecorderError {
   /// The current resolution is not available with both cameras.
   dualResolution,
   dualFailed,
+
+  /// The camera had no frame to save yet, or writing it failed.
+  photoFailed,
 }
+
+/// What the shutter makes: video fragments, or single photos of the
+/// composited frame (background, blur, second camera included).
+enum CaptureMode { video, photo }
 
 /// State of a recording session: camera preview, the recorded fragments and
 /// the selected background.
@@ -37,8 +45,12 @@ class RecorderController extends ChangeNotifier {
 
   static const resolutionKey = 'resolution';
   static const blurStrengthKey = 'blur-strength';
+  static const beautySmoothingKey = 'beauty-smoothing';
+  static const beautyBrightnessKey = 'beauty-brightness';
   static const pipOriginKey = 'pip-origin';
   static const frameRateKey = 'frame-rate';
+  static const captureModeKey = 'capture-mode';
+  static const gestureActionsKey = 'gesture-actions';
 
   final BgCamera camera;
   final SettingsStore settings;
@@ -51,6 +63,12 @@ class RecorderController extends ChangeNotifier {
 
   /// 0 (subtle) to 1 (strong), for [BackgroundType.blur].
   double blurStrength = 0.5;
+
+  /// Front camera skin smoothing and tone lift, 0 (off) to 1 (strong).
+  double beautySmoothing = 0;
+  double beautyBrightness = 0;
+
+  bool get beautyActive => beautySmoothing > 0 || beautyBrightness > 0;
 
   /// Both cameras at once: the other one in a window at [pipOrigin]
   /// (top-left corner, fractions of the frame).
@@ -97,9 +115,27 @@ class RecorderController extends ChangeNotifier {
   /// Whether the torch is lit right now.
   bool _torchLit = false;
 
-  /// Hands-free control: ✋ starts or stops a fragment, 👌 closes it. Only
+  /// Video fragments or photos; remembered between launches.
+  CaptureMode captureMode = CaptureMode.video;
+
+  /// While the camera writes a photo.
+  bool takingPhoto = false;
+
+  /// The photo just taken; the screen opens it and clears this.
+  String? lastPhotoPath;
+
+  /// Seconds left before a photo is taken, or null with no countdown.
+  int? countdownSeconds;
+  Timer? _countdownTimer;
+
+  /// Hands-free control: what each sign does (see [GestureAction]). Only
   /// the button turns it off.
   bool gesturesEnabled = false;
+
+  /// Remembered between launches; ✋ captures and 👌 stops by default.
+  Map<HandGesture, GestureAction> gestureActions = Map.of(
+    defaultGestureActions,
+  );
 
   /// The last sign acted on, shown briefly as feedback.
   HandGesture? lastGesture;
@@ -127,10 +163,27 @@ class RecorderController extends ChangeNotifier {
       _recording ? _stopwatch.elapsed : Duration.zero;
 
   bool get canRecord =>
+      captureMode == CaptureMode.video &&
       preview != null &&
       !_recording &&
       !importing &&
       _available > Duration.zero;
+
+  bool get canTakePhoto =>
+      captureMode == CaptureMode.photo &&
+      preview != null &&
+      !_recording &&
+      !importing &&
+      !switchingDual &&
+      !takingPhoto;
+
+  /// The video/photo switch is locked while something is in progress.
+  bool get canChangeMode =>
+      !_recording &&
+      !importing &&
+      !switchingDual &&
+      !takingPhoto &&
+      countdownSeconds == null;
 
   /// Time left to record; a fragment being replaced gives its time back.
   Duration get _available {
@@ -148,6 +201,14 @@ class RecorderController extends ChangeNotifier {
     }
     try {
       if (supportedResolutions.isEmpty) {
+        final mode = await settings.read(captureModeKey);
+        captureMode = CaptureMode.values.firstWhere(
+          (m) => m.name == mode,
+          orElse: () => CaptureMode.video,
+        );
+        gestureActions = decodeGestureActions(
+          await settings.read(gestureActionsKey),
+        );
         supportedResolutions = await camera.supportedResolutions();
         resolution = _pickResolution(await settings.read(resolutionKey));
         supportedFrameRates = {
@@ -158,6 +219,12 @@ class RecorderController extends ChangeNotifier {
         blurStrength =
             double.tryParse(await settings.read(blurStrengthKey) ?? '') ??
             blurStrength;
+        beautySmoothing =
+            double.tryParse(await settings.read(beautySmoothingKey) ?? '') ??
+            beautySmoothing;
+        beautyBrightness =
+            double.tryParse(await settings.read(beautyBrightnessKey) ?? '') ??
+            beautyBrightness;
         dualSupported = await camera.dualCameraSupported();
         dualResolutions = await camera.dualCameraResolutions();
         final saved = (await settings.read(pipOriginKey))?.split(',');
@@ -180,6 +247,7 @@ class RecorderController extends ChangeNotifier {
           blurStrength: blurStrength,
         );
       }
+      if (beautyActive) await _applyBeauty();
     } on PlatformException catch (e) {
       debugPrint('initialize failed: ${e.message}');
       error = RecorderError.cameraOpen;
@@ -387,6 +455,7 @@ class RecorderController extends ChangeNotifier {
   }
 
   Future<void> _reopen() async {
+    cancelPhotoCountdown();
     await setGesturesEnabled(false);
     clearSegments();
     preview = null;
@@ -432,6 +501,39 @@ class RecorderController extends ChangeNotifier {
     }
     if (done) await settings.write(blurStrengthKey, value.toString());
   }
+
+  /// Applies a new smoothing level live while the slider moves (skipping
+  /// tiny steps); with [done], also remembers it.
+  Future<void> setBeautySmoothing(double value, {bool done = false}) async {
+    if ((value - beautySmoothing).abs() >= 0.02 || done) {
+      beautySmoothing = value;
+      await _applyBeauty();
+    }
+    if (done) await settings.write(beautySmoothingKey, value.toString());
+  }
+
+  /// Like [setBeautySmoothing], for the tone lift.
+  Future<void> setBeautyBrightness(double value, {bool done = false}) async {
+    if ((value - beautyBrightness).abs() >= 0.02 || done) {
+      beautyBrightness = value;
+      await _applyBeauty();
+    }
+    if (done) await settings.write(beautyBrightnessKey, value.toString());
+  }
+
+  /// Turns beauty off and remembers it.
+  Future<void> resetBeauty() async {
+    beautySmoothing = 0;
+    beautyBrightness = 0;
+    await _applyBeauty();
+    await settings.write(beautySmoothingKey, '0.0');
+    await settings.write(beautyBrightnessKey, '0.0');
+  }
+
+  Future<void> _applyBeauty() => camera.setBeauty(
+    smoothing: beautySmoothing,
+    brightness: beautyBrightness,
+  );
 
   /// Allowed while recording; in dual mode it swaps the two cameras.
   Future<void> switchCamera() async {
@@ -515,31 +617,136 @@ class RecorderController extends ChangeNotifier {
     }
   }
 
+  /// While true, hand signs are ignored (a screen such as the photo preview
+  /// or export is covering the recorder).
+  bool gesturesSuspended = false;
+
   void _onHand(List<Offset>? joints) {
+    if (gesturesSuspended) return;
     final seen = joints == null ? null : classifyHand(joints);
     final gesture = _debouncer.add(seen, _gestureClock.elapsed);
     if (gesture != null) handleGesture(gesture);
   }
 
-  /// Acts on a hand sign already confirmed by the debouncer; with the back
-  /// camera the flash blinks to confirm it.
+  /// Acts on a hand sign already confirmed by the debouncer, as set in
+  /// [gestureActions]; with the back camera the flash blinks to confirm it.
+  /// A sign that changes nothing gives no feedback.
   @visibleForTesting
   Future<void> handleGesture(HandGesture gesture) async {
-    switch (gesture) {
-      case HandGesture.openPalm:
-        if (_recording) {
-          await stopSegment();
-        } else if (canRecord) {
-          await startSegment();
-        } else {
-          return;
-        }
-      case HandGesture.ok:
-        if (!_recording) return;
-        await stopSegment();
-    }
+    final acted = switch (gestureActions[gesture] ?? GestureAction.none) {
+      GestureAction.capture => await _actCapture(),
+      GestureAction.stop => await _actStop(),
+      GestureAction.none => false,
+    };
+    if (!acted) return;
     _showGesture(gesture);
     await blinkTorch();
+  }
+
+  /// Video: starts or stops a fragment. Photo: starts the countdown (a sign
+  /// held while it runs is ignored).
+  Future<bool> _actCapture() async {
+    if (captureMode == CaptureMode.photo) {
+      if (countdownSeconds != null || !canTakePhoto) return false;
+      startPhotoCountdown();
+      return true;
+    }
+    if (_recording) {
+      await stopSegment();
+    } else if (canRecord) {
+      await startSegment();
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  /// Cancels the countdown, or else stops the fragment being recorded.
+  Future<bool> _actStop() async {
+    if (countdownSeconds != null) {
+      cancelPhotoCountdown();
+      return true;
+    }
+    if (!_recording) return false;
+    await stopSegment();
+    return true;
+  }
+
+  /// Changes what [gesture] does and remembers it.
+  Future<void> setGestureAction(
+    HandGesture gesture,
+    GestureAction action,
+  ) async {
+    if (gestureActions[gesture] == action) return;
+    gestureActions = {...gestureActions, gesture: action};
+    notifyListeners();
+    await settings.write(
+      gestureActionsKey,
+      encodeGestureActions(gestureActions),
+    );
+  }
+
+  /// Switches between video and photo (not while anything is in progress)
+  /// and remembers it. A pending re-record is dropped.
+  Future<void> setCaptureMode(CaptureMode mode) async {
+    if (mode == captureMode) return;
+    if (_recording || importing || switchingDual || takingPhoto) return;
+    cancelPhotoCountdown();
+    captureMode = mode;
+    selectedIndex = null;
+    replaceTarget = null;
+    notifyListeners();
+    await settings.write(captureModeKey, mode.name);
+  }
+
+  /// Saves the composited frame as a JPEG; [lastPhotoPath] gets its path.
+  Future<void> takePhoto() async {
+    if (!canTakePhoto) return;
+    cancelPhotoCountdown();
+    takingPhoto = true;
+    error = null;
+    notifyListeners();
+    try {
+      lastPhotoPath = await camera.takePhoto();
+    } catch (e) {
+      // Any failure (platform error, missing plugin, bad reply shape) must
+      // release the shutter; this can run unawaited from the countdown timer.
+      debugPrint('takePhoto failed: $e');
+      error = RecorderError.photoFailed;
+    } finally {
+      takingPhoto = false;
+      notifyListeners();
+    }
+  }
+
+  /// Counts [seconds] down, one per second, then takes a photo if still
+  /// possible. Nothing if a countdown already runs.
+  void startPhotoCountdown({int seconds = 3}) {
+    if (countdownSeconds != null || !canTakePhoto) return;
+    if (seconds <= 0) {
+      takePhoto();
+      return;
+    }
+    countdownSeconds = seconds;
+    _countdownTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      final left = (countdownSeconds ?? 1) - 1;
+      if (left > 0) {
+        countdownSeconds = left;
+        notifyListeners();
+        return;
+      }
+      cancelPhotoCountdown();
+      if (canTakePhoto) takePhoto();
+    });
+    notifyListeners();
+  }
+
+  void cancelPhotoCountdown() {
+    _countdownTimer?.cancel();
+    _countdownTimer = null;
+    if (countdownSeconds == null) return;
+    countdownSeconds = null;
+    notifyListeners();
   }
 
   void _showGesture(HandGesture gesture) {
@@ -555,6 +762,7 @@ class RecorderController extends ChangeNotifier {
   /// Turns recording with both cameras on or off (not while recording).
   Future<void> toggleDual() async {
     if (_recording || preview == null || switchingDual) return;
+    cancelPhotoCountdown();
     if (!dualSupported) {
       error = RecorderError.dualUnsupported;
       notifyListeners();
@@ -604,6 +812,7 @@ class RecorderController extends ChangeNotifier {
     _finishRecordingState();
     _hands?.cancel();
     _lastGestureTimer?.cancel();
+    _countdownTimer?.cancel();
     camera.dispose();
     super.dispose();
   }

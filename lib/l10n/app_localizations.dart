@@ -280,18 +280,6 @@ abstract class AppLocalizations {
   /// **'Show your hand to the camera and hold the sign for a moment. With the back camera, the flash blinks to confirm.'**
   String get gesturesHelpBody;
 
-  /// No description provided for @gestureOpenPalm.
-  ///
-  /// In en, this message translates to:
-  /// **'Open palm: starts or stops recording'**
-  String get gestureOpenPalm;
-
-  /// No description provided for @gestureOk.
-  ///
-  /// In en, this message translates to:
-  /// **'OK: ends the clip'**
-  String get gestureOk;
-
   /// No description provided for @errorPermissions.
   ///
   /// In en, this message translates to:
@@ -694,6 +682,42 @@ abstract class AppLocalizations {
   /// **'Blur {percent} %'**
   String blurAmount(int percent);
 
+  /// No description provided for @beauty.
+  ///
+  /// In en, this message translates to:
+  /// **'Beauty'**
+  String get beauty;
+
+  /// No description provided for @beautyHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Soften your skin and brighten your face. Applies to the front camera.'**
+  String get beautyHint;
+
+  /// No description provided for @beautySmoothing.
+  ///
+  /// In en, this message translates to:
+  /// **'Smooth'**
+  String get beautySmoothing;
+
+  /// No description provided for @beautyBrightness.
+  ///
+  /// In en, this message translates to:
+  /// **'Brighten'**
+  String get beautyBrightness;
+
+  /// No description provided for @beautyReset.
+  ///
+  /// In en, this message translates to:
+  /// **'Reset'**
+  String get beautyReset;
+
+  /// No description provided for @beautyAmount.
+  ///
+  /// In en, this message translates to:
+  /// **'{filter} {percent} %'**
+  String beautyAmount(String filter, int percent);
+
   /// No description provided for @editCaptions.
   ///
   /// In en, this message translates to:
@@ -711,6 +735,114 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Remove this phrase'**
   String get removePhrase;
+
+  /// No description provided for @modeVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'Video'**
+  String get modeVideo;
+
+  /// No description provided for @modePhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo'**
+  String get modePhoto;
+
+  /// No description provided for @takePhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Take photo'**
+  String get takePhoto;
+
+  /// No description provided for @countdownCancelHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to cancel'**
+  String get countdownCancelHint;
+
+  /// No description provided for @photoSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved to Photos'**
+  String get photoSaved;
+
+  /// No description provided for @photoSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save the photo.'**
+  String get photoSaveFailed;
+
+  /// No description provided for @photoShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Share'**
+  String get photoShare;
+
+  /// No description provided for @photoSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get photoSave;
+
+  /// No description provided for @photoDiscard.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard'**
+  String get photoDiscard;
+
+  /// No description provided for @errorPhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t take the photo. Try again.'**
+  String get errorPhoto;
+
+  /// No description provided for @gestureActions.
+  ///
+  /// In en, this message translates to:
+  /// **'Gestures'**
+  String get gestureActions;
+
+  /// No description provided for @gestureActionsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'What each hand sign does. Capture records a clip in video mode and starts a 3-second countdown in photo mode.'**
+  String get gestureActionsHint;
+
+  /// No description provided for @gestureActionCapture.
+  ///
+  /// In en, this message translates to:
+  /// **'Capture'**
+  String get gestureActionCapture;
+
+  /// No description provided for @gestureActionStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Stop'**
+  String get gestureActionStop;
+
+  /// No description provided for @gestureActionNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Nothing'**
+  String get gestureActionNone;
+
+  /// No description provided for @gestureDoesCapture.
+  ///
+  /// In en, this message translates to:
+  /// **'Starts or stops a clip; in photo mode, a 3-second countdown'**
+  String get gestureDoesCapture;
+
+  /// No description provided for @gestureDoesStop.
+  ///
+  /// In en, this message translates to:
+  /// **'Stops the clip, or cancels the countdown'**
+  String get gestureDoesStop;
+
+  /// No description provided for @gestureDoesNone.
+  ///
+  /// In en, this message translates to:
+  /// **'Does nothing (change it in Settings)'**
+  String get gestureDoesNone;
 }
 
 class _AppLocalizationsDelegate

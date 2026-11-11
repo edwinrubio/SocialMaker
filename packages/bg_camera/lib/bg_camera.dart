@@ -235,6 +235,15 @@ class BgCamera {
     });
   }
 
+  /// Softens skin ([smoothing]) and lifts the tone ([brightness]) of the
+  /// front camera, both from 0 (off) to 1 (strong). Applies to the preview,
+  /// the recorded video and photos; all zeros turns the stage off entirely.
+  Future<void> setBeauty({double smoothing = 0, double brightness = 0}) =>
+      _channel.invokeMethod<void>('setBeauty', {
+        'smoothing': smoothing.clamp(0.0, 1.0),
+        'brightness': brightness.clamp(0.0, 1.0),
+      });
+
   /// Works while recording; in dual mode it swaps the two cameras.
   Future<void> switchCamera() => _channel.invokeMethod<void>('switchCamera');
 
@@ -304,6 +313,13 @@ class BgCamera {
 
   Future<RecordedSegment> stopSegment() async =>
       _segmentFrom(await _invokeMap('stopSegment'));
+
+  /// Captures the current composited frame (background and picture in
+  /// picture baked in) as a JPEG at the recording resolution and returns its
+  /// path. Fails with a `photo_failed` [PlatformException] before the first
+  /// camera frame arrives.
+  Future<String> takePhoto() async =>
+      (await _invokeMap('takePhoto'))['path'] as String;
 
   /// Converts the video at [path] (e.g. from the gallery) to the size and
   /// frame rate being recorded, filling the frame, so it can be merged with

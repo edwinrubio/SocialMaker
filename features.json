@@ -1,7 +1,7 @@
 {
   "proyecto": "SocialMaker",
   "esquema": 1,
-  "actualizado": "2026-11-04",
+  "actualizado": "2026-11-11",
   "features": [
     {
       "id": "entorno-hearness",
@@ -162,6 +162,46 @@
       "bloqueo": "Tests (claves y placeholders iguales en las 3 ARB, idioma de respaldo, plurales) pasan; compila iOS y Android. Falta probar en dispositivo. Traducciones pt/en hechas por el agente, sin revisión nativa.",
       "estado": "en-revision",
       "actualizado": "2026-11-04"
+    },
+    {
+      "id": "modo-foto",
+      "nombre": "Modo foto",
+      "descripcion": "Selector Video/Foto en la grabadora. En modo foto, un botón de obturador captura el frame compuesto (fondo, blur, ventana dual incluidos) como JPEG a resolución del pipeline; vista previa con Guardar en galería y Compartir.",
+      "responsable": "Ejecutor-Flutter / Ejecutor-iOS / Ejecutor-Android",
+      "criterio": "En iPhone y Android: foto con fondo none/imagen/video/blur y en modo dual sale igual al preview, a resolución completa; se guarda en galería y se comparte.",
+      "bloqueo": "Implementada; analyze + 91 tests + build iOS/Android verdes. Falta probar en iPhone y Android físicos (cámara).",
+      "estado": "en-revision",
+      "actualizado": "2026-11-11"
+    },
+    {
+      "id": "foto-con-gesto",
+      "nombre": "Foto por gesto con cuenta regresiva",
+      "descripcion": "Con gestos activos y en modo foto, ✋ inicia una cuenta regresiva de 3 s en pantalla y toma la foto; 👌 o un toque cancela. En modo video ✋ mantiene su función actual.",
+      "responsable": "Ejecutor-Flutter",
+      "criterio": "En dispositivo físico: ✋ en modo foto muestra 3-2-1 y captura; 👌 y el tap cancelan; pasar la app a background cancela.",
+      "bloqueo": "Implementada; analyze + 91 tests + build iOS/Android verdes. Falta probar en iPhone y Android físicos (cámara).",
+      "estado": "en-revision",
+      "actualizado": "2026-11-11"
+    },
+    {
+      "id": "gestos-configurables",
+      "nombre": "Gestos configurables",
+      "descripcion": "Sección de ajustes que mapea cada gesto (✋, 👌) a una acción (capturar, detener, nada), con defaults iguales al comportamiento actual; persiste entre sesiones.",
+      "responsable": "Ejecutor-Flutter",
+      "criterio": "Cambiar el mapeo cambia la acción del gesto; el mapeo sobrevive reinicio de la app; valor corrupto cae a defaults.",
+      "bloqueo": "Implementada; analyze + 91 tests + build iOS/Android verdes. Falta probar en iPhone y Android físicos (cámara).",
+      "estado": "en-revision",
+      "actualizado": "2026-11-11"
+    },
+    {
+      "id": "filtros-belleza",
+      "nombre": "Filtros de belleza",
+      "descripcion": "Fase A: suavizado de piel y brillo/tono con sliders, aplicados al preview y al video/foto grabado (iOS Core Image en filled(); Android pre-pass GLSL en GlRenderer). Fase B (posterior): ojos grandes y afinar cara con landmarks de cara.",
+      "responsable": "Ejecutor-Flutter / Ejecutor-iOS / Ejecutor-Android",
+      "criterio": "En iPhone y Android: mover los sliders cambia el preview en vivo y el efecto queda en el video exportado y la foto, con fondo none/imagen/video/blur y en dual, sin caída notable de fps.",
+      "bloqueo": "Fase A implementada (suavizado+brillo); shader Android sin compilar en GPU real. Falta dispositivo físico. Fase B (ojos/afinar cara) pendiente.",
+      "estado": "en-revision",
+      "actualizado": "2026-11-11"
     }
   ]
 }

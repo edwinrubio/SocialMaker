@@ -104,6 +104,15 @@ class BgCameraPlugin :
                     call.argument<Double>("blurStrength") ?: 0.5,
                     result,
                 )
+            "setBeauty" -> withPipeline(result) { pipeline ->
+                pipeline.setBeauty(
+                    Beauty(
+                        (call.argument<Double>("smoothing") ?: 0.0).toFloat(),
+                        (call.argument<Double>("brightness") ?: 0.0).toFloat(),
+                    ),
+                )
+                result.success(null)
+            }
             "dualCameraSupported" -> result.success(CameraPipeline.dualSupported(context))
             "dualCameraResolutions" -> result.success(OutputResolution.dualSupported(context).map { it.name })
             "setDualCamera" -> withPipeline(result) { pipeline ->
@@ -160,6 +169,16 @@ class BgCameraPlugin :
             "stopSegment" -> withPipeline(result) {
                 it.stopSegment { outcome ->
                     mainHandler.post { replySegment(result, outcome, "record_failed") }
+                }
+            }
+            "takePhoto" -> withPipeline(result) {
+                it.takePhoto { outcome ->
+                    mainHandler.post {
+                        outcome.fold(
+                            { path -> result.success(mapOf("path" to path)) },
+                            { error -> result.error("photo_failed", error.message, null) },
+                        )
+                    }
                 }
             }
             "mergeSegments" -> {

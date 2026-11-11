@@ -1,8 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:social_maker/features/gestures/gesture_action.dart';
 import 'package:social_maker/features/gestures/hand_gesture.dart';
+import 'package:social_maker/features/photo/photo_preview_screen.dart';
+import 'package:social_maker/features/recorder/record_button.dart';
 import 'package:social_maker/features/recorder/recorder_controller.dart';
 import 'package:social_maker/features/recorder/recorder_screen.dart';
+import 'package:social_maker/features/recorder/segment_bar.dart';
+import 'package:social_maker/features/recorder/shutter_button.dart';
+import 'package:social_maker/features/segments/segment_strip.dart';
 import 'package:social_maker/l10n/app_localizations.dart';
 
 import 'recorder_controller_test.dart';
@@ -111,5 +117,119 @@ void main() {
     await tester.pump();
     expect(controller.gesturesEnabled, isFalse);
     await tester.pumpAndSettle();
+  });
+
+  testWidgets('photo mode swaps in the shutter and hides the fragments', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+    await controller.startSegment();
+    await controller.stopSegment();
+    await tester.pump();
+    expect(find.byType(SegmentStrip), findsOneWidget);
+    final recordAt = tester.getCenter(find.byType(RecordButton));
+
+    await tester.tap(find.byKey(const Key('mode-photo')));
+    await tester.pumpAndSettle();
+    expect(controller.captureMode, CaptureMode.photo);
+    expect(find.byType(RecordButton), findsNothing);
+    expect(find.byType(ShutterButton), findsOneWidget);
+    expect(
+      (tester.getCenter(find.byType(ShutterButton)) - recordAt).distance,
+      lessThan(0.5),
+      reason: 'same spot as the record button',
+    );
+    expect(find.byType(SegmentStrip), findsNothing);
+    final bar = tester.widget<Visibility>(
+      find.ancestor(
+        of: find.byType(SegmentBar),
+        matching: find.byType(Visibility),
+      ),
+    );
+    expect(bar.visible, isFalse);
+    expect(controller.segments, hasLength(1), reason: 'kept for later');
+
+    await tester.tap(find.byType(ShutterButton));
+    await tester.pumpAndSettle();
+    expect(camera.photosTaken, 1);
+    expect(find.byType(PhotoPreviewScreen), findsOneWidget);
+    expect(controller.lastPhotoPath, isNull, reason: 'opened once');
+
+    await tester.tap(find.byKey(const Key('photo-close')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('mode-video')));
+    await tester.pumpAndSettle();
+    expect(find.byType(RecordButton), findsOneWidget);
+    expect(find.byType(SegmentStrip), findsOneWidget);
+  });
+
+  testWidgets('the countdown shows big digits and a tap cancels it', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+    await tester.tap(find.byKey(const Key('mode-photo')));
+    await tester.pumpAndSettle();
+
+    controller.startPhotoCountdown();
+    await tester.pump();
+    expect(find.byKey(const Key('countdown')), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
+    expect(find.text('Toca para cancelar'), findsOneWidget);
+
+    // The mode can't change meanwhile.
+    await tester.tap(find.byKey(const Key('mode-video')));
+    await tester.pump();
+    expect(controller.captureMode, CaptureMode.photo);
+    expect(controller.countdownSeconds, isNotNull);
+
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('2'), findsOneWidget);
+
+    await tester.tapAt(tester.getCenter(find.byType(Scaffold)));
+    await tester.pumpAndSettle();
+    expect(controller.countdownSeconds, isNull);
+    expect(find.byKey(const Key('countdown')), findsNothing);
+
+    // The shutter cancels too.
+    controller.startPhotoCountdown();
+    await tester.pump();
+    await tester.tap(find.byType(ShutterButton));
+    await tester.pumpAndSettle();
+    expect(controller.countdownSeconds, isNull);
+    expect(camera.photosTaken, 0);
+  });
+
+  testWidgets('leaving the app cancels the countdown', (tester) async {
+    await pumpScreen(tester);
+    await tester.tap(find.byKey(const Key('mode-photo')));
+    await tester.pumpAndSettle();
+    controller.startPhotoCountdown();
+    await tester.pump();
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(controller.countdownSeconds, isNull);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(seconds: 4));
+    expect(camera.photosTaken, 0);
+  });
+
+  testWidgets('settings change what each gesture does', (tester) async {
+    await pumpScreen(tester);
+    await tester.tap(find.byTooltip('Configuración'));
+    await tester.pumpAndSettle();
+    final palm = find.byKey(const Key('gesture-action-openPalm'));
+    await tester.ensureVisible(palm);
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: palm, matching: find.text('Nada')));
+    await tester.pumpAndSettle();
+    expect(controller.gestureActions[HandGesture.openPalm], GestureAction.none);
+    expect(find.text('Resolución del video'), findsOneWidget, reason: 'open');
+
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    await controller.handleGesture(HandGesture.openPalm);
+    expect(controller.isRecording, isFalse);
   });
 }

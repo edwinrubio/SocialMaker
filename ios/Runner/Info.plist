@@ -46,7 +46,7 @@
 	<key>NSMicrophoneUsageDescription</key>
 	<string>SocialMaker usa el micrófono para grabar el audio de tus videos.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
-	<string>SocialMaker guarda tus videos en la galería.</string>
+	<string>SocialMaker guarda tus videos y fotos en la galería.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>SocialMaker abre tu galería para elegir una foto o un video de fondo.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

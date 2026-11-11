@@ -1,6 +1,7 @@
 package com.edwinrubio.bg_camera
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.SurfaceTexture
 import android.opengl.EGLSurface
 import android.opengl.GLES11Ext
@@ -13,9 +14,12 @@ import android.util.Log
 import android.util.Size
 import android.view.Surface
 import androidx.camera.core.SurfaceRequest
+import java.io.File
+import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -73,6 +77,10 @@ class GlRenderer(
     private val scratchMatrix = FloatArray(16)
     private val cameraMatrix = FloatArray(16)
     private val pipMatrix = FloatArray(16)
+    // Sampling the beautified frame: only the front camera is beautified, so
+    // one map serves whichever of the two it is.
+    private val beautyMatrix = FloatArray(16)
+    private val uncropMatrix = FloatArray(16)
 
     private var maskTexture = 0
     private val maskLock = Any()
@@ -88,6 +96,10 @@ class GlRenderer(
     private val videoTransform = FloatArray(16)
     private val backgroundMatrix = FloatArray(16)
     private var blurTargets: Array<RenderTarget>? = null
+
+    /** Null when off; then the camera is sampled directly, at no extra cost. */
+    private var beauty: Beauty? = null
+    private var beautyTarget: RenderTarget? = null
 
     private var previewSurface: EGLSurface? = null
     private var recorder: SegmentRecorder? = null
@@ -207,6 +219,16 @@ class GlRenderer(
             }
         }
 
+    /**
+     * Smooths and brightens the front camera (the mirrored stream), wherever
+     * it is drawn; null or the identity turns it off.
+     */
+    fun setBeauty(beauty: Beauty?) =
+        handler.post {
+            this.beauty = beauty?.takeUnless { it.isIdentity }
+            if (this.beauty == null) releaseBeautyTarget()
+        }
+
     /** [callback] runs on the GL thread once the encoder is ready, or with the failure. */
     fun startRecording(callback: (kotlin.Result<Unit>) -> Unit) =
         handler.post {
@@ -241,6 +263,31 @@ class GlRenderer(
             Thread({ callback(runCatching { current.finish() }) }, "bg_camera.finish").start()
         }
 
+    /**
+     * Saves the current composited frame (background and picture in picture
+     * included) as a JPEG at the recording resolution. [callback] gets the
+     * file's path, or the failure, on a background thread.
+     */
+    fun takePhoto(callback: (kotlin.Result<String>) -> Unit) =
+        handler.post {
+            if (released.get() || !streams[mainSlot].hasFrame) {
+                callback(kotlin.Result.failure(IllegalStateException("No camera frame yet")))
+                return@post
+            }
+            val pixels =
+                try {
+                    renderPhoto()
+                } catch (e: Throwable) {
+                    // Throwable: a 4K readback buffer can throw OutOfMemoryError,
+                    // and the Dart future must never be left hanging.
+                    Log.w(TAG, "Photo render failed", e)
+                    callback(kotlin.Result.failure(e))
+                    return@post
+                }
+            // Encoding a large JPEG takes a while; keep the preview running meanwhile.
+            Thread({ callback(runCatching { writePhoto(pixels) }) }, "bg_camera.photo").start()
+        }
+
     fun release() {
         if (!released.compareAndSet(false, true)) return
         runOnGl {
@@ -251,6 +298,7 @@ class GlRenderer(
             previewSurface?.let { egl.releaseSurface(it) }
             streams.forEach { it.surfaceTexture?.release() }
             releaseBackground()
+            releaseBeautyTarget()
             egl.release()
         }
         thread.quitSafely()
@@ -278,6 +326,34 @@ class GlRenderer(
     }
 
     private fun draw(timestampNanos: Long) {
+        val scene = prepareScene()
+        previewSurface?.let { surface ->
+            egl.makeCurrent(surface)
+            drawScene(scene, previewWidth, previewHeight)
+            // Finish on this thread so Flutter's consumer never waits on the
+            // buffer's GPU fence on the platform thread (seconds on some GPUs).
+            GLES20.glFinish()
+            egl.swapBuffers(surface)
+        }
+        val recorder = recorder
+        val recorderSurface = recorderSurface
+        if (recorder != null && recorderSurface != null) {
+            egl.makeCurrent(recorderSurface)
+            drawScene(scene, width, height)
+            egl.setPresentationTime(recorderSurface, recorder.presentationNanos(timestampNanos))
+            egl.swapBuffers(recorderSurface)
+            recorder.onFrameRendered()
+        }
+        egl.makePbufferCurrent()
+        logFrameRate(timestampNanos)
+    }
+
+    /**
+     * Computes the main camera's and the window's maps and picks their shaders
+     * (uploading the mask and background) for the current frame. The result is
+     * drawn into any number of targets with [drawScene].
+     */
+    private fun prepareScene(): Scene {
         val main = streams[mainSlot]
         cameraTexture = main.texture
         val cameraScale = scaleAndMatrix(main, cameraMatrix)
@@ -299,27 +375,157 @@ class GlRenderer(
                 null
             } ?: programs.pip
 
-        previewSurface?.let { surface ->
-            egl.makeCurrent(surface)
-            drawQuad(program, cameraScale, previewWidth, previewHeight)
-            if (pip != null && pipScale != null) drawPip(pipProgram, pip, pipScale, previewWidth, previewHeight)
-            // Finish on this thread so Flutter's consumer never waits on the
-            // buffer's GPU fence on the platform thread (seconds on some GPUs).
-            GLES20.glFinish()
-            egl.swapBuffers(surface)
+        // Beauty follows the front camera too (after the blur background,
+        // which samples the raw camera). The beautified frame replaces the
+        // camera texture for this frame's draws.
+        val beauty = beauty
+        var camera = CameraSource(cameraTexture, GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraMatrix)
+        var pipCamera = pip?.takeIf { pipScale != null }?.let {
+            CameraSource(it.texture, GLES11Ext.GL_TEXTURE_EXTERNAL_OES, pipMatrix)
         }
-        val recorder = recorder
-        val recorderSurface = recorderSurface
-        if (recorder != null && recorderSurface != null) {
-            egl.makeCurrent(recorderSurface)
-            drawQuad(program, cameraScale, width, height)
-            if (pip != null && pipScale != null) drawPip(pipProgram, pip, pipScale, width, height)
-            egl.setPresentationTime(recorderSurface, recorder.presentationNanos(timestampNanos))
-            egl.swapBuffers(recorderSurface)
-            recorder.onFrameRendered()
+        var mainProgram = program
+        var windowProgram = pipProgram
+        if (beauty != null && main.mirror) {
+            camera = renderBeautified(main, cameraScale, cameraMatrix, beauty, previewWidth, previewHeight)
+            mainProgram = programs.cameraFromTexture(program)
+        } else if (beauty != null && pip != null && pipScale != null && pip.mirror) {
+            val w = (pipRect[2] * previewWidth).roundToInt().coerceAtLeast(1)
+            val h = (pipRect[3] * previewHeight).roundToInt().coerceAtLeast(1)
+            pipCamera = renderBeautified(pip, pipScale, pipMatrix, beauty, w, h)
+            windowProgram = programs.cameraFromTexture(pipProgram)
         }
+        return Scene(mainProgram, cameraScale, camera, pipCamera, pipScale, windowProgram)
+    }
+
+    /**
+     * Draws [stream] upright and aspect-filled ([scale], [matrix]) through the
+     * beauty shader into a [targetWidth]×[targetHeight] framebuffer, once per
+     * frame, and returns how to sample it in place of the camera texture.
+     * Capped at the preview size: recording 4K samples it scaled up.
+     */
+    private fun renderBeautified(
+        stream: CameraStream,
+        scale: FloatArray,
+        matrix: FloatArray,
+        beauty: Beauty,
+        targetWidth: Int,
+        targetHeight: Int,
+    ): CameraSource {
+        val target =
+            beautyTarget?.takeIf { it.width == targetWidth && it.height == targetHeight } ?: run {
+                releaseBeautyTarget()
+                // Creating the target binds its texture on the active unit: use
+                // the blur's scratch unit, which is rebound before every use.
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
+                RenderTarget(targetWidth, targetHeight).also { beautyTarget = it }
+            }
+
+        target.bind()
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, stream.texture)
+        val program = programs.beauty
+        // One target texel along the upright x and y axes, mapped to camera
+        // texture coordinates (the matrix rotates and mirrors).
+        val dx = scale[0] / targetWidth
+        val dy = scale[1] / targetHeight
+        program.texelStep = floatArrayOf(matrix[0] * dx, matrix[1] * dx)
+        program.texelStepY = floatArrayOf(matrix[4] * dy, matrix[5] * dy)
+        program.smoothing = beauty.smoothing
+        program.brightness = beauty.brightness
+        program.use(quad, scale, matrix, IDENTITY)
+        GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexture)
+
+        // The target holds the upright frame already cropped by [scale]; undo
+        // the crop on the (uncropped, upright) coordinates the shaders use for
+        // the camera and the mask, then flip to the framebuffer's bottom-left
+        // origin.
+        Matrix.setIdentityM(uncropMatrix, 0)
+        uncropMatrix[0] = 1 / scale[0]
+        uncropMatrix[5] = 1 / scale[1]
+        uncropMatrix[12] = 0.5f - 0.5f / scale[0]
+        uncropMatrix[13] = 0.5f - 0.5f / scale[1]
+        Matrix.multiplyMM(beautyMatrix, 0, FLIP_Y, 0, uncropMatrix, 0)
+        return CameraSource(target.texture, GLES20.GL_TEXTURE_2D, beautyMatrix)
+    }
+
+    private fun releaseBeautyTarget() {
+        beautyTarget?.release()
+        beautyTarget = null
+    }
+
+    /** Draws [scene] into the bound surface or framebuffer, sized [viewportWidth]×[viewportHeight]. */
+    private fun drawScene(
+        scene: Scene,
+        viewportWidth: Int,
+        viewportHeight: Int,
+    ) {
+        drawQuad(scene.program, scene.camera, scene.cameraScale, viewportWidth, viewportHeight)
+        if (scene.pip != null && scene.pipScale != null) {
+            drawPip(scene.pipProgram, scene.pip, scene.pipScale, viewportWidth, viewportHeight)
+        }
+    }
+
+    /**
+     * Renders the current frame offscreen at the full output size (the preview
+     * is capped at 1080p) and reads it back as RGBA rows, bottom row first.
+     */
+    private fun renderPhoto(): ByteBuffer {
         egl.makePbufferCurrent()
-        logFrameRate(timestampNanos)
+        // Creating the target binds its texture on the active unit: use the
+        // blur's scratch unit, which is rebound before every use, so no
+        // background or mask binding is lost.
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
+        val target = RenderTarget(width, height)
+        try {
+            val scene = prepareScene()
+            target.bind()
+            drawScene(scene, width, height)
+            val pixels = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.nativeOrder())
+            GLES20.glReadPixels(0, 0, width, height, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels)
+            return pixels
+        } finally {
+            GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+            target.release()
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexture)
+        }
+    }
+
+    /** Flips GL's bottom-up [pixels] upright and saves them as a JPEG; returns its path. */
+    private fun writePhoto(pixels: ByteBuffer): String {
+        val rowBytes = width * 4
+        val top = ByteArray(rowBytes)
+        val bottom = ByteArray(rowBytes)
+        for (row in 0 until height / 2) {
+            val topOffset = row * rowBytes
+            val bottomOffset = (height - 1 - row) * rowBytes
+            pixels.position(topOffset)
+            pixels.get(top)
+            pixels.position(bottomOffset)
+            pixels.get(bottom)
+            pixels.position(topOffset)
+            pixels.put(bottom)
+            pixels.position(bottomOffset)
+            pixels.put(top)
+        }
+        pixels.rewind()
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val file = File(Recordings.dir(context), "photo_${UUID.randomUUID()}.jpg")
+        try {
+            bitmap.copyPixelsFromBuffer(pixels)
+            FileOutputStream(file).use { out ->
+                check(bitmap.compress(Bitmap.CompressFormat.JPEG, PHOTO_QUALITY, out)) { "Cannot encode the photo" }
+            }
+        } catch (e: Exception) {
+            file.delete()
+            throw e
+        } finally {
+            bitmap.recycle()
+        }
+        return file.absolutePath
     }
 
     /**
@@ -442,7 +648,7 @@ class GlRenderer(
     /** Draws the window's camera at [pipRect] (GL's origin is bottom-left). */
     private fun drawPip(
         program: Programs.Program,
-        stream: CameraStream,
+        camera: CameraSource,
         scale: FloatArray,
         viewportWidth: Int,
         viewportHeight: Int,
@@ -453,9 +659,9 @@ class GlRenderer(
         val y = ((1 - pipRect[1] - pipRect[3]) * viewportHeight).roundToInt()
         GLES20.glViewport(x, y, w, h)
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
-        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, stream.texture)
+        GLES20.glBindTexture(camera.target, camera.texture)
         program.pipSize = floatArrayOf(w.toFloat(), h.toFloat())
-        program.use(quad, scale, pipMatrix, backgroundMatrix)
+        program.use(quad, scale, camera.matrix, backgroundMatrix)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
         program.pipSize = ONE
         // The next surface starts with the main camera again.
@@ -464,13 +670,16 @@ class GlRenderer(
 
     private fun drawQuad(
         program: Programs.Program,
+        camera: CameraSource,
         cameraScale: FloatArray,
         viewportWidth: Int,
         viewportHeight: Int,
     ) {
         GLES20.glViewport(0, 0, viewportWidth, viewportHeight)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(camera.target, camera.texture)
         program.pipSize = ONE
-        program.use(quad, cameraScale, cameraMatrix, backgroundMatrix)
+        program.use(quad, cameraScale, camera.matrix, backgroundMatrix)
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     }
 
@@ -558,10 +767,30 @@ class GlRenderer(
         val surfaceTextureMatrix = FloatArray(16)
     }
 
+    /** One frame's shaders and maps, drawn into each target by [drawScene]. */
+    private class Scene(
+        val program: Programs.Program,
+        val cameraScale: FloatArray,
+        val camera: CameraSource,
+        val pip: CameraSource?,
+        val pipScale: FloatArray?,
+        val pipProgram: Programs.Program,
+    )
+
+    /**
+     * Where a camera is sampled from: its external texture, or the beautified
+     * frame ([target] GL_TEXTURE_2D), with the matrix from upright coordinates.
+     */
+    private class CameraSource(
+        val texture: Int,
+        val target: Int,
+        val matrix: FloatArray,
+    )
+
     /** Offscreen color texture + framebuffer. */
     private class RenderTarget(
-        private val width: Int,
-        private val height: Int,
+        val width: Int,
+        val height: Int,
     ) {
         val texture = createTexture(GLES20.GL_TEXTURE_2D)
         private val framebuffer: Int
@@ -595,6 +824,7 @@ class GlRenderer(
     private companion object {
         const val TAG = "bg_camera"
         const val MAX_PREVIEW_HEIGHT = 1920
+        const val PHOTO_QUALITY = 90
 
         /** Slot of the front camera in dual mode. */
         const val FRONT_SLOT = 1

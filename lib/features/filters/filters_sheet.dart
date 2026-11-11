@@ -15,7 +15,12 @@ Future<void> showFiltersSheet(
   required BackgroundType current,
   required Future<void> Function(BackgroundChoice choice) onBackground,
   required double blurStrength,
-  required BlurStrengthCallback onBlurStrength,
+  required SliderValueCallback onBlurStrength,
+  required double beautySmoothing,
+  required SliderValueCallback onBeautySmoothing,
+  required double beautyBrightness,
+  required SliderValueCallback onBeautyBrightness,
+  required Future<void> Function() onBeautyReset,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -27,14 +32,19 @@ Future<void> showFiltersSheet(
       onBackground: onBackground,
       blurStrength: blurStrength,
       onBlurStrength: onBlurStrength,
+      beautySmoothing: beautySmoothing,
+      onBeautySmoothing: onBeautySmoothing,
+      beautyBrightness: beautyBrightness,
+      onBeautyBrightness: onBeautyBrightness,
+      onBeautyReset: onBeautyReset,
     ),
   );
 }
 
-/// Called while the blur slider moves, and with [done] when released.
-typedef BlurStrengthCallback = Future<void> Function(double value, {bool done});
+/// Called while a slider moves, and with [done] when released.
+typedef SliderValueCallback = Future<void> Function(double value, {bool done});
 
-enum _Category { backgrounds }
+enum _Category { backgrounds, beauty }
 
 class _FiltersSheet extends StatefulWidget {
   const _FiltersSheet({
@@ -42,12 +52,22 @@ class _FiltersSheet extends StatefulWidget {
     required this.onBackground,
     required this.blurStrength,
     required this.onBlurStrength,
+    required this.beautySmoothing,
+    required this.onBeautySmoothing,
+    required this.beautyBrightness,
+    required this.onBeautyBrightness,
+    required this.onBeautyReset,
   });
 
   final BackgroundType current;
   final Future<void> Function(BackgroundChoice choice) onBackground;
   final double blurStrength;
-  final BlurStrengthCallback onBlurStrength;
+  final SliderValueCallback onBlurStrength;
+  final double beautySmoothing;
+  final SliderValueCallback onBeautySmoothing;
+  final double beautyBrightness;
+  final SliderValueCallback onBeautyBrightness;
+  final Future<void> Function() onBeautyReset;
 
   @override
   State<_FiltersSheet> createState() => _FiltersSheetState();
@@ -56,7 +76,9 @@ class _FiltersSheet extends StatefulWidget {
 class _FiltersSheetState extends State<_FiltersSheet> {
   late BackgroundType _selected = widget.current;
   late double _blurStrength = widget.blurStrength;
-  final _category = _Category.backgrounds;
+  late double _beautySmoothing = widget.beautySmoothing;
+  late double _beautyBrightness = widget.beautyBrightness;
+  var _category = _Category.backgrounds;
   bool _applying = false;
 
   Future<void> _choose(BackgroundType type) async {
@@ -104,73 +126,166 @@ class _FiltersSheetState extends State<_FiltersSheet> {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  ChoiceChip(
-                    label: Text(l.backgrounds),
-                    selected: _category == _Category.backgrounds,
-                    onSelected: (_) {},
-                  ),
+                  for (final (category, label) in [
+                    (_Category.backgrounds, l.backgrounds),
+                    (_Category.beauty, l.beauty),
+                  ]) ...[
+                    ChoiceChip(
+                      label: Text(label),
+                      selected: _category == category,
+                      onSelected: (_) => setState(() => _category = category),
+                    ),
+                    const SizedBox(width: 8),
+                  ],
                 ],
               ),
             ),
             const SizedBox(height: 16),
-            Text(
-              l.filtersHint,
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: Colors.white60),
-            ),
-            const SizedBox(height: 12),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: [
-                for (final (type, icon, label) in [
-                  (BackgroundType.none, Icons.block, l.backgroundNone),
-                  (
-                    BackgroundType.image,
-                    Icons.image_outlined,
-                    l.backgroundPhoto,
-                  ),
-                  (
-                    BackgroundType.video,
-                    Icons.movie_outlined,
-                    l.backgroundVideo,
-                  ),
-                  (BackgroundType.blur, Icons.blur_on, l.backgroundBlur),
-                ])
-                  _FilterOption(
-                    icon: icon,
-                    label: label,
-                    selected: _selected == type,
-                    onTap: _applying ? null : () => _choose(type),
-                  ),
-              ],
-            ),
-            if (_selected == BackgroundType.blur) ...[
-              const SizedBox(height: 16),
-              Row(
-                children: [
-                  const Icon(Icons.blur_linear, size: 20),
-                  Expanded(
-                    child: Slider(
-                      key: const Key('blur-strength'),
-                      value: _blurStrength,
-                      activeColor: Brand.pink,
-                      semanticFormatterCallback: (v) =>
-                          l.blurAmount((v * 100).round()),
-                      onChanged: (value) {
-                        setState(() => _blurStrength = value);
-                        widget.onBlurStrength(value);
-                      },
-                      onChangeEnd: (value) =>
-                          widget.onBlurStrength(value, done: true),
-                    ),
-                  ),
-                  const Icon(Icons.blur_on, size: 24),
-                ],
-              ),
-            ],
+            ...switch (_category) {
+              _Category.backgrounds => _backgrounds(l),
+              _Category.beauty => _beauty(l),
+            },
           ],
         ),
       ),
+    );
+  }
+
+  List<Widget> _backgrounds(AppLocalizations l) => [
+    Text(
+      l.filtersHint,
+      style: Theme.of(context).textTheme.bodySmall
+          ?.copyWith(color: Colors.white60),
+    ),
+    const SizedBox(height: 12),
+    Row(
+      mainAxisAlignment: MainAxisAlignment.spaceAround,
+      children: [
+        for (final (type, icon, label) in [
+          (BackgroundType.none, Icons.block, l.backgroundNone),
+          (BackgroundType.image, Icons.image_outlined, l.backgroundPhoto),
+          (BackgroundType.video, Icons.movie_outlined, l.backgroundVideo),
+          (BackgroundType.blur, Icons.blur_on, l.backgroundBlur),
+        ])
+          _FilterOption(
+            icon: icon,
+            label: label,
+            selected: _selected == type,
+            onTap: _applying ? null : () => _choose(type),
+          ),
+      ],
+    ),
+    if (_selected == BackgroundType.blur) ...[
+      const SizedBox(height: 16),
+      Row(
+        children: [
+          const Icon(Icons.blur_linear, size: 20),
+          Expanded(
+            child: Slider(
+              key: const Key('blur-strength'),
+              value: _blurStrength,
+              activeColor: Brand.pink,
+              semanticFormatterCallback: (v) => l.blurAmount((v * 100).round()),
+              onChanged: (value) {
+                setState(() => _blurStrength = value);
+                widget.onBlurStrength(value);
+              },
+              onChangeEnd: (value) => widget.onBlurStrength(value, done: true),
+            ),
+          ),
+          const Icon(Icons.blur_on, size: 24),
+        ],
+      ),
+    ],
+  ];
+
+  List<Widget> _beauty(AppLocalizations l) => [
+    Row(
+      children: [
+        Expanded(
+          child: Text(
+            l.beautyHint,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: Colors.white60),
+          ),
+        ),
+        TextButton(
+          key: const Key('beauty-reset'),
+          onPressed: _beautySmoothing == 0 && _beautyBrightness == 0
+              ? null
+              : () {
+                  setState(() {
+                    _beautySmoothing = 0;
+                    _beautyBrightness = 0;
+                  });
+                  widget.onBeautyReset();
+                },
+          child: Text(l.beautyReset),
+        ),
+      ],
+    ),
+    const SizedBox(height: 8),
+    _BeautySlider(
+      key: const Key('beauty-smoothing'),
+      icon: Icons.face_retouching_natural,
+      label: l.beautySmoothing,
+      value: _beautySmoothing,
+      onChanged: (value) {
+        setState(() => _beautySmoothing = value);
+        widget.onBeautySmoothing(value);
+      },
+      onChangeEnd: (value) => widget.onBeautySmoothing(value, done: true),
+    ),
+    _BeautySlider(
+      key: const Key('beauty-brightness'),
+      icon: Icons.wb_sunny_outlined,
+      label: l.beautyBrightness,
+      value: _beautyBrightness,
+      onChanged: (value) {
+        setState(() => _beautyBrightness = value);
+        widget.onBeautyBrightness(value);
+      },
+      onChangeEnd: (value) => widget.onBeautyBrightness(value, done: true),
+    ),
+  ];
+}
+
+/// One labelled beauty intensity, 0 (off) to 1.
+class _BeautySlider extends StatelessWidget {
+  const _BeautySlider({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.value,
+    required this.onChanged,
+    required this.onChangeEnd,
+  });
+
+  final IconData icon;
+  final String label;
+  final double value;
+  final ValueChanged<double> onChanged;
+  final ValueChanged<double> onChangeEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    return Row(
+      children: [
+        Icon(icon, size: 20),
+        const SizedBox(width: 8),
+        SizedBox(width: 80, child: Text(label)),
+        Expanded(
+          child: Slider(
+            value: value,
+            activeColor: Brand.pink,
+            semanticFormatterCallback: (v) =>
+                l.beautyAmount(label, (v * 100).round()),
+            onChanged: onChanged,
+            onChangeEnd: onChangeEnd,
+          ),
+        ),
+      ],
     );
   }
 }

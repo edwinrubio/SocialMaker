@@ -118,12 +118,6 @@ class AppLocalizationsEs extends AppLocalizations {
       'Muestra la mano a la cámara y sostén el gesto un momento. Con la cámara trasera, el flash parpadea para confirmar.';
 
   @override
-  String get gestureOpenPalm => 'Palma abierta: empieza o para la grabación';
-
-  @override
-  String get gestureOk => 'OK: termina el fragmento';
-
-  @override
   String get errorPermissions =>
       'Se necesita acceso a la cámara y al micrófono.';
 
@@ -365,6 +359,27 @@ class AppLocalizationsEs extends AppLocalizations {
   }
 
   @override
+  String get beauty => 'Belleza';
+
+  @override
+  String get beautyHint =>
+      'Suaviza tu piel e ilumina tu rostro. Se aplica a la cámara frontal.';
+
+  @override
+  String get beautySmoothing => 'Suavizar';
+
+  @override
+  String get beautyBrightness => 'Iluminar';
+
+  @override
+  String get beautyReset => 'Restablecer';
+
+  @override
+  String beautyAmount(String filter, int percent) {
+    return '$filter $percent %';
+  }
+
+  @override
   String get editCaptions => 'Editar subtítulos';
 
   @override
@@ -372,4 +387,61 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get removePhrase => 'Quitar esta frase';
+
+  @override
+  String get modeVideo => 'Video';
+
+  @override
+  String get modePhoto => 'Foto';
+
+  @override
+  String get takePhoto => 'Tomar foto';
+
+  @override
+  String get countdownCancelHint => 'Toca para cancelar';
+
+  @override
+  String get photoSaved => 'Guardada en Fotos';
+
+  @override
+  String get photoSaveFailed => 'No se pudo guardar la foto.';
+
+  @override
+  String get photoShare => 'Compartir';
+
+  @override
+  String get photoSave => 'Guardar';
+
+  @override
+  String get photoDiscard => 'Descartar';
+
+  @override
+  String get errorPhoto => 'No se pudo tomar la foto. Inténtalo de nuevo.';
+
+  @override
+  String get gestureActions => 'Gestos';
+
+  @override
+  String get gestureActionsHint =>
+      'Qué hace cada gesto. Capturar graba un fragmento en modo video e inicia una cuenta de 3 segundos en modo foto.';
+
+  @override
+  String get gestureActionCapture => 'Capturar';
+
+  @override
+  String get gestureActionStop => 'Detener';
+
+  @override
+  String get gestureActionNone => 'Nada';
+
+  @override
+  String get gestureDoesCapture =>
+      'Empieza o para un fragmento; en modo foto, cuenta de 3 segundos';
+
+  @override
+  String get gestureDoesStop =>
+      'Termina el fragmento o cancela la cuenta regresiva';
+
+  @override
+  String get gestureDoesNone => 'No hace nada (cámbialo en Configuración)';
 }

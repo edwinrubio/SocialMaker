@@ -110,6 +110,13 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
       setBackground(
         type: args["type"] as? String ?? "none", path: args["path"] as? String,
         blurStrength: args["blurStrength"] as? Double ?? 0.5, result: result)
+    case "setBeauty":
+      withPipeline(result) {
+        $0.beauty = BeautySettings(
+          smoothing: args["smoothing"] as? Double ?? 0,
+          brightness: args["brightness"] as? Double ?? 0)
+        result(nil)
+      }
     case "switchCamera":
       withPipeline(result) { $0.switchCamera(); result(nil) }
     case "torchAvailable":
@@ -154,6 +161,18 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
       withPipeline(result) { pipeline in
         pipeline.stopSegment { outcome in
           DispatchQueue.main.async { self.reply(result, with: outcome, code: "record_failed") }
+        }
+      }
+    case "takePhoto":
+      withPipeline(result) { pipeline in
+        pipeline.takePhoto { outcome in
+          DispatchQueue.main.async {
+            switch outcome {
+            case .success(let url): result(["path": url.path])
+            case .failure(let error):
+              result(FlutterError(code: "photo_failed", message: error.localizedDescription, details: nil))
+            }
+          }
         }
       }
     case "mergeSegments":

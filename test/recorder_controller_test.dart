@@ -2,8 +2,10 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:bg_camera/bg_camera.dart';
+import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:social_maker/features/gestures/gesture_action.dart';
 import 'package:social_maker/features/gestures/hand_gesture.dart';
 import 'package:social_maker/features/recorder/recorder_controller.dart';
 import 'package:social_maker/features/settings/settings_store.dart';
@@ -33,6 +35,9 @@ class FakeBgCamera implements BgCamera {
   final zooms = <double>[];
   final backgrounds = <BackgroundType>[];
   final blurStrengths = <double>[];
+
+  /// (smoothing, brightness) per setBeauty call.
+  final beauties = <(double, double)>[];
   int disposeCount = 0;
   int _count = 0;
 
@@ -92,6 +97,20 @@ class FakeBgCamera implements BgCamera {
   @override
   Future<void> startSegment() async {}
 
+  int photosTaken = 0;
+  bool failNextPhoto = false;
+  String nextPhotoPath = '/fake/photo.jpg';
+
+  @override
+  Future<String> takePhoto() async {
+    photosTaken++;
+    if (failNextPhoto) {
+      failNextPhoto = false;
+      throw PlatformException(code: 'photo_failed', message: 'no frame');
+    }
+    return nextPhotoPath;
+  }
+
   @override
   Future<RecordedSegment> stopSegment() async {
     if (failNextStop) {
@@ -120,6 +139,10 @@ class FakeBgCamera implements BgCamera {
     backgrounds.add(type);
     blurStrengths.add(blurStrength);
   }
+
+  @override
+  Future<void> setBeauty({double smoothing = 0, double brightness = 0}) async =>
+      beauties.add((smoothing, brightness));
 
   @override
   Future<void> switchCamera() async {}
@@ -354,6 +377,55 @@ void main() {
 
     expect(camera.blurStrengths, [0.8, 0.8]);
     expect(settings.values[RecorderController.blurStrengthKey], '0.8');
+  });
+
+  test(
+    'beauty applies live, skips tiny steps and is remembered on release',
+    () async {
+      await controller.setBeautySmoothing(0.01); // too small a step
+      await controller.setBeautySmoothing(0.6);
+      await controller.setBeautySmoothing(0.6, done: true);
+      await controller.setBeautyBrightness(0.3, done: true);
+
+      expect(camera.beauties, [(0.6, 0.0), (0.6, 0.0), (0.6, 0.3)]);
+      expect(settings.values[RecorderController.beautySmoothingKey], '0.6');
+      expect(settings.values[RecorderController.beautyBrightnessKey], '0.3');
+    },
+  );
+
+  test('initialize re-applies the saved beauty, and only when on', () async {
+    expect(camera.beauties, isEmpty);
+
+    final saved = MemorySettingsStore()
+      ..values[RecorderController.beautySmoothingKey] = '0.4'
+      ..values[RecorderController.beautyBrightnessKey] = '0.2';
+    final other = FakeBgCamera();
+    final c = RecorderController(camera: other, settings: saved);
+    await c.initialize();
+
+    expect(c.beautySmoothing, 0.4);
+    expect(c.beautyBrightness, 0.2);
+    expect(other.beauties, [(0.4, 0.2)]);
+
+    // Reopening the camera (e.g. for dual mode) keeps it.
+    await c.changeResolution(VideoResolution.p720);
+    expect(other.beauties, [(0.4, 0.2), (0.4, 0.2)]);
+  });
+
+  test('resetting beauty turns it off and remembers it', () async {
+    await controller.setBeautySmoothing(0.5, done: true);
+    await controller.setBeautyBrightness(0.5, done: true);
+
+    await controller.resetBeauty();
+
+    expect(controller.beautyActive, isFalse);
+    expect(camera.beauties.last, (0.0, 0.0));
+    expect(settings.values[RecorderController.beautySmoothingKey], '0.0');
+    expect(settings.values[RecorderController.beautyBrightnessKey], '0.0');
+
+    camera.beauties.clear();
+    await controller.initialize();
+    expect(camera.beauties, isEmpty);
   });
 
   test('dual camera turns on at the saved spot, not while recording', () async {
@@ -717,6 +789,258 @@ void main() {
     await controller.handleGesture(HandGesture.openPalm);
     expect(controller.segments, hasLength(1));
     expect(camera.torchCalls, isEmpty);
+  });
+
+  group('photo mode', () {
+    test('is remembered and restored', () async {
+      await controller.setCaptureMode(CaptureMode.photo);
+      expect(controller.captureMode, CaptureMode.photo);
+      expect(settings.values['capture-mode'], 'photo');
+      expect(controller.canRecord, isFalse, reason: 'no fragments in photo');
+
+      final next = RecorderController(camera: camera, settings: settings);
+      await next.initialize();
+      expect(next.captureMode, CaptureMode.photo);
+      expect(next.canTakePhoto, isTrue);
+    });
+
+    test('an unknown saved mode falls back to video', () async {
+      settings.values['capture-mode'] = 'hologram';
+      final next = RecorderController(camera: camera, settings: settings);
+      await next.initialize();
+      expect(next.captureMode, CaptureMode.video);
+    });
+
+    test('mode does not change while recording', () async {
+      await controller.startSegment();
+      await controller.setCaptureMode(CaptureMode.photo);
+      expect(controller.captureMode, CaptureMode.video);
+      expect(controller.canChangeMode, isFalse);
+      expect(settings.values['capture-mode'], isNull);
+      await controller.stopSegment();
+      expect(controller.canChangeMode, isTrue);
+    });
+
+    test('switching to photo drops a pending re-record', () async {
+      await record(const Duration(seconds: 1));
+      controller.beginReplace(0);
+      await controller.setCaptureMode(CaptureMode.photo);
+      expect(controller.replaceTarget, isNull);
+      expect(controller.segments, hasLength(1), reason: 'fragments stay');
+    });
+
+    test('a photo is taken only in photo mode', () async {
+      await controller.takePhoto();
+      expect(camera.photosTaken, 0);
+
+      await controller.setCaptureMode(CaptureMode.photo);
+      await controller.takePhoto();
+      expect(camera.photosTaken, 1);
+      expect(controller.lastPhotoPath, '/fake/photo.jpg');
+      expect(controller.takingPhoto, isFalse);
+      expect(controller.segments, isEmpty, reason: 'not a fragment');
+    });
+
+    test('a failed photo reports the error', () async {
+      await controller.setCaptureMode(CaptureMode.photo);
+      camera.failNextPhoto = true;
+      await controller.takePhoto();
+      expect(controller.lastPhotoPath, isNull);
+      expect(controller.error, RecorderError.photoFailed);
+      expect(controller.takingPhoto, isFalse);
+    });
+
+    test('the countdown ticks each second and then takes the photo', () {
+      fakeAsync((async) {
+        controller.setCaptureMode(CaptureMode.photo);
+        async.flushMicrotasks();
+        controller.startPhotoCountdown();
+        expect(controller.countdownSeconds, 3);
+        expect(controller.canChangeMode, isFalse);
+
+        async.elapse(const Duration(seconds: 1));
+        expect(controller.countdownSeconds, 2);
+        async.elapse(const Duration(seconds: 1));
+        expect(controller.countdownSeconds, 1);
+        expect(camera.photosTaken, 0);
+
+        async.elapse(const Duration(seconds: 1));
+        expect(controller.countdownSeconds, isNull);
+        expect(camera.photosTaken, 1);
+        expect(controller.lastPhotoPath, '/fake/photo.jpg');
+
+        async.elapse(const Duration(seconds: 5));
+        expect(camera.photosTaken, 1, reason: 'the timer stopped');
+      });
+    });
+
+    test('a countdown already running is not restarted', () {
+      fakeAsync((async) {
+        controller.setCaptureMode(CaptureMode.photo);
+        async.flushMicrotasks();
+        controller.startPhotoCountdown();
+        async.elapse(const Duration(seconds: 1));
+        controller.startPhotoCountdown();
+        expect(controller.countdownSeconds, 2);
+        async.elapse(const Duration(seconds: 2));
+        expect(camera.photosTaken, 1);
+      });
+    });
+
+    test(
+      'the countdown is cancelled by hand, by a mode switch or a reopen',
+      () {
+        fakeAsync((async) {
+          controller.setCaptureMode(CaptureMode.photo);
+          async.flushMicrotasks();
+
+          controller.startPhotoCountdown();
+          async.elapse(const Duration(seconds: 1));
+          controller.cancelPhotoCountdown();
+          expect(controller.countdownSeconds, isNull);
+          async.elapse(const Duration(seconds: 5));
+          expect(camera.photosTaken, 0);
+
+          controller.startPhotoCountdown();
+          controller.setCaptureMode(CaptureMode.video);
+          async.flushMicrotasks();
+          expect(controller.countdownSeconds, isNull);
+          expect(controller.captureMode, CaptureMode.video);
+          async.elapse(const Duration(seconds: 5));
+          expect(camera.photosTaken, 0);
+
+          controller.setCaptureMode(CaptureMode.photo);
+          async.flushMicrotasks();
+          controller.startPhotoCountdown();
+          controller.changeResolution(VideoResolution.p720);
+          async.flushMicrotasks();
+          expect(controller.countdownSeconds, isNull);
+          async.elapse(const Duration(seconds: 5));
+          expect(camera.photosTaken, 0);
+          expect(camera.initializedWith, VideoResolution.p720);
+        });
+      },
+    );
+
+    test('no photo if the camera went away during the countdown', () {
+      fakeAsync((async) {
+        controller.setCaptureMode(CaptureMode.photo);
+        async.flushMicrotasks();
+        controller.startPhotoCountdown();
+        controller.preview = null; // e.g. the camera is reopening
+        async.elapse(const Duration(seconds: 3));
+        expect(controller.countdownSeconds, isNull);
+        expect(camera.photosTaken, 0);
+      });
+    });
+  });
+
+  group('gesture actions', () {
+    test('default to open palm capturing and OK stopping', () {
+      expect(controller.gestureActions, defaultGestureActions);
+      expect(defaultGestureActions, {
+        HandGesture.openPalm: GestureAction.capture,
+        HandGesture.ok: GestureAction.stop,
+      });
+    });
+
+    test('open palm in photo mode starts the countdown, once', () {
+      fakeAsync((async) {
+        controller.setCaptureMode(CaptureMode.photo);
+        controller.setGesturesEnabled(true);
+        async.flushMicrotasks();
+
+        controller.handleGesture(HandGesture.openPalm);
+        async.flushMicrotasks();
+        expect(controller.countdownSeconds, 3);
+        expect(controller.isRecording, isFalse);
+        expect(controller.lastGesture, HandGesture.openPalm);
+
+        async.elapse(const Duration(seconds: 1));
+        controller.handleGesture(HandGesture.openPalm);
+        async.flushMicrotasks();
+        expect(controller.countdownSeconds, 2, reason: 'ignored meanwhile');
+
+        async.elapse(const Duration(seconds: 2));
+        expect(camera.photosTaken, 1);
+      });
+    });
+
+    test('OK cancels the countdown', () {
+      fakeAsync((async) {
+        controller.setCaptureMode(CaptureMode.photo);
+        async.flushMicrotasks();
+        controller.handleGesture(HandGesture.ok);
+        async.flushMicrotasks();
+        expect(controller.lastGesture, isNull, reason: 'nothing to stop');
+
+        controller.handleGesture(HandGesture.openPalm);
+        async.flushMicrotasks();
+        controller.handleGesture(HandGesture.ok);
+        async.flushMicrotasks();
+        expect(controller.countdownSeconds, isNull);
+        expect(controller.lastGesture, HandGesture.ok);
+        async.elapse(const Duration(seconds: 5));
+        expect(camera.photosTaken, 0);
+      });
+    });
+
+    test('a sign set to nothing is ignored, without feedback', () async {
+      camera.hasTorch = true;
+      await controller.switchCamera();
+      await controller.setGestureAction(
+        HandGesture.openPalm,
+        GestureAction.none,
+      );
+      await controller.handleGesture(HandGesture.openPalm);
+      expect(controller.isRecording, isFalse);
+      expect(controller.lastGesture, isNull);
+      expect(camera.torchCalls, isEmpty);
+    });
+
+    test('swapped actions are respected', () async {
+      await controller.setGestureAction(
+        HandGesture.openPalm,
+        GestureAction.stop,
+      );
+      await controller.setGestureAction(HandGesture.ok, GestureAction.capture);
+
+      await controller.handleGesture(HandGesture.openPalm);
+      expect(controller.isRecording, isFalse, reason: 'stop: nothing to stop');
+      await controller.handleGesture(HandGesture.ok);
+      expect(controller.isRecording, isTrue);
+      await controller.handleGesture(HandGesture.openPalm);
+      expect(controller.isRecording, isFalse);
+      expect(controller.segments, hasLength(1));
+    });
+
+    test('are remembered and restored', () async {
+      await controller.setGestureAction(
+        HandGesture.openPalm,
+        GestureAction.none,
+      );
+      expect(settings.values['gesture-actions'], 'openPalm:none,ok:stop');
+
+      final next = RecorderController(camera: camera, settings: settings);
+      await next.initialize();
+      expect(next.gestureActions, {
+        HandGesture.openPalm: GestureAction.none,
+        HandGesture.ok: GestureAction.stop,
+      });
+    });
+
+    test('a corrupt saved value falls back to the defaults', () async {
+      settings.values['gesture-actions'] = 'garbage,ok:bogus,:,wave:stop';
+      final next = RecorderController(camera: camera, settings: settings);
+      await next.initialize();
+      expect(next.gestureActions, defaultGestureActions);
+
+      expect(decodeGestureActions('ok:capture'), {
+        HandGesture.openPalm: GestureAction.capture,
+        HandGesture.ok: GestureAction.capture,
+      });
+      expect(decodeGestureActions(null), defaultGestureActions);
+    });
   });
 
   test('a held sign from the camera acts once', () async {

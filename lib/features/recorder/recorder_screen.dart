@@ -4,8 +4,10 @@ import 'package:image_picker/image_picker.dart';
 
 import '../export/export_screen.dart';
 import '../filters/filters_sheet.dart';
+import '../gestures/gesture_action.dart';
 import '../gestures/hand_gesture.dart';
 import '../../l10n/app_localizations.dart';
+import '../photo/photo_preview_screen.dart';
 import '../settings/settings_sheet.dart';
 import '../segments/segment_strip.dart';
 import '../segments/segment_viewer.dart';
@@ -13,6 +15,7 @@ import 'pip_overlay.dart';
 import 'record_button.dart';
 import 'recorder_controller.dart';
 import 'segment_bar.dart';
+import 'shutter_button.dart';
 import '../../brand.dart';
 
 class RecorderScreen extends StatefulWidget {
@@ -34,6 +37,7 @@ class _RecorderScreenState extends State<RecorderScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _controller.addListener(_openPhoto);
     _controller.initialize();
   }
 
@@ -41,6 +45,7 @@ class _RecorderScreenState extends State<RecorderScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) {
       _controller.stopSegment();
+      _controller.cancelPhotoCountdown();
       _controller.setGesturesEnabled(false);
     }
   }
@@ -48,6 +53,7 @@ class _RecorderScreenState extends State<RecorderScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _controller.removeListener(_openPhoto);
     _controller.dispose();
     super.dispose();
   }
@@ -59,6 +65,11 @@ class _RecorderScreenState extends State<RecorderScreen>
         _controller.setBackground(choice.type, path: choice.path),
     blurStrength: _controller.blurStrength,
     onBlurStrength: _controller.setBlurStrength,
+    beautySmoothing: _controller.beautySmoothing,
+    onBeautySmoothing: _controller.setBeautySmoothing,
+    beautyBrightness: _controller.beautyBrightness,
+    onBeautyBrightness: _controller.setBeautyBrightness,
+    onBeautyReset: _controller.resetBeauty,
   );
 
   /// Shows the fragment full screen (highlighted in the strip meanwhile);
@@ -97,7 +108,7 @@ class _RecorderScreenState extends State<RecorderScreen>
         context: context,
         backgroundColor: Brand.night,
         showDragHandle: true,
-        builder: (context) => const _GesturesHelp(),
+        builder: (context) => _GesturesHelp(actions: c.gestureActions),
       );
       if (ok != true) return;
       await c.settings.write(_gesturesHelpKey, '1');
@@ -139,6 +150,8 @@ class _RecorderScreenState extends State<RecorderScreen>
       fragmentCount: c.segments.length,
       dualEnabled: c.dualEnabled,
       dualResolutions: c.dualResolutions,
+      gestureActions: c.gestureActions,
+      onGestureAction: c.setGestureAction,
     );
     if (choice == null) return;
     if (choice.resolution != c.resolution) {
@@ -148,12 +161,27 @@ class _RecorderScreenState extends State<RecorderScreen>
     }
   }
 
-  void _finish() {
-    Navigator.of(context).push(
+  /// Opens a photo as soon as it is taken (once: the path is cleared).
+  /// Hand signs are ignored while the preview covers the recorder.
+  Future<void> _openPhoto() async {
+    final path = _controller.lastPhotoPath;
+    if (path == null || !mounted) return;
+    _controller.lastPhotoPath = null;
+    _controller.gesturesSuspended = true;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => PhotoPreviewScreen(path: path)),
+    );
+    _controller.gesturesSuspended = false;
+  }
+
+  Future<void> _finish() async {
+    _controller.gesturesSuspended = true;
+    await Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ExportScreen(controller: _controller),
       ),
     );
+    _controller.gesturesSuspended = false;
   }
 
   @override
@@ -184,6 +212,15 @@ class _RecorderScreenState extends State<RecorderScreen>
                   onMove: _controller.setPipOrigin,
                   onSwap: _controller.switchCamera,
                 ),
+              // A tap anywhere (shutter included) cancels the countdown.
+              if (_controller.countdownSeconds != null)
+                Positioned.fill(
+                  child: GestureDetector(
+                    key: const Key('countdown-cancel'),
+                    behavior: HitTestBehavior.opaque,
+                    onTap: _controller.cancelPhotoCountdown,
+                  ),
+                ),
               SafeArea(child: _buildOverlay()),
             ],
           );
@@ -210,6 +247,7 @@ class _RecorderScreenState extends State<RecorderScreen>
         _controller.resolution.label,
       ),
       RecorderError.dualFailed => l.errorDualFailed,
+      RecorderError.photoFailed => l.errorPhoto,
     };
   }
 
@@ -219,14 +257,27 @@ class _RecorderScreenState extends State<RecorderScreen>
     final error = _errorText(context);
     final idle = !c.isRecording;
     final hasSegments = c.segments.isNotEmpty;
+    final video = c.captureMode == CaptureMode.video;
+    final countdown = c.countdownSeconds;
+    // Video-only controls keep their space in photo mode, so the shutter
+    // stays where the record button was.
+    Widget videoOnly(Widget child) => Visibility(
+      visible: video,
+      maintainSize: true,
+      maintainAnimation: true,
+      maintainState: true,
+      child: child,
+    );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: Column(
         children: [
-          SegmentBar(
-            segments: [for (final s in c.segments) s.length],
-            current: c.currentSegmentDuration,
-            max: c.maxDuration,
+          videoOnly(
+            SegmentBar(
+              segments: [for (final s in c.segments) s.length],
+              current: c.currentSegmentDuration,
+              max: c.maxDuration,
+            ),
           ),
           Align(
             alignment: Alignment.centerRight,
@@ -260,7 +311,9 @@ class _RecorderScreenState extends State<RecorderScreen>
               ),
             ),
           const Spacer(),
-          if (c.lastGesture case final gesture?)
+          if (countdown != null)
+            _Countdown(seconds: countdown, hint: l.countdownCancelHint)
+          else if (c.lastGesture case final gesture?)
             Text(
               gesture.emoji,
               key: const Key('gesture-feedback'),
@@ -301,7 +354,7 @@ class _RecorderScreenState extends State<RecorderScreen>
                 ],
               ),
             ),
-          if (hasSegments) ...[
+          if (hasSegments && video) ...[
             Row(
               children: [
                 Expanded(
@@ -327,28 +380,42 @@ class _RecorderScreenState extends State<RecorderScreen>
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              _Timer(duration: c.liveDuration, recording: c.isRecording),
-              _ControlButton(
-                icon: Icons.backspace_outlined,
-                tooltip: c.selectedIndex == null
-                    ? l.deleteLastSegment
-                    : l.deleteSegment(c.selectedIndex! + 1),
-                onPressed: hasSegments && idle
-                    ? c.removeSelectedOrLastSegment
-                    : null,
+              videoOnly(
+                _Timer(duration: c.liveDuration, recording: c.isRecording),
               ),
-              RecordButton(
-                recording: c.isRecording,
-                enabled: c.canRecord,
-                onStart: c.startSegment,
-                onStop: c.stopSegment,
-                onZoom: c.setZoom,
+              videoOnly(
+                _ControlButton(
+                  icon: Icons.backspace_outlined,
+                  tooltip: c.selectedIndex == null
+                      ? l.deleteLastSegment
+                      : l.deleteSegment(c.selectedIndex! + 1),
+                  onPressed: hasSegments && idle && video
+                      ? c.removeSelectedOrLastSegment
+                      : null,
+                ),
               ),
-              _ControlButton(
-                icon: Icons.check_circle,
-                tooltip: l.finishTooltip,
-                color: Brand.pink,
-                onPressed: hasSegments && idle ? _finish : null,
+              if (video)
+                RecordButton(
+                  recording: c.isRecording,
+                  enabled: c.canRecord,
+                  onStart: c.startSegment,
+                  onStop: c.stopSegment,
+                  onZoom: c.setZoom,
+                )
+              else
+                ShutterButton(
+                  enabled: c.canTakePhoto,
+                  countingDown: countdown != null,
+                  onCapture: c.takePhoto,
+                  onCancel: c.cancelPhotoCountdown,
+                ),
+              videoOnly(
+                _ControlButton(
+                  icon: Icons.check_circle,
+                  tooltip: l.finishTooltip,
+                  color: Brand.pink,
+                  onPressed: hasSegments && idle && video ? _finish : null,
+                ),
               ),
               _ControlButton(
                 icon: Icons.cameraswitch_outlined,
@@ -357,7 +424,11 @@ class _RecorderScreenState extends State<RecorderScreen>
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          _ModeSelector(
+            mode: c.captureMode,
+            onChanged: c.canChangeMode ? c.setCaptureMode : null,
+          ),
+          const SizedBox(height: 8),
           // One line; shrinks a little on narrow phones instead of overflowing.
           FittedBox(
             fit: BoxFit.scaleDown,
@@ -404,6 +475,114 @@ class _RecorderScreenState extends State<RecorderScreen>
           ),
         ],
       ),
+    );
+  }
+}
+
+/// TikTok-style "Video · Photo" text tabs; null [onChanged] locks them.
+class _ModeSelector extends StatelessWidget {
+  const _ModeSelector({required this.mode, required this.onChanged});
+
+  final CaptureMode mode;
+  final ValueChanged<CaptureMode>? onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final onChanged = this.onChanged;
+    Widget tab(CaptureMode value, String label) {
+      final selected = value == mode;
+      return Semantics(
+        button: true,
+        selected: selected,
+        enabled: onChanged != null,
+        child: InkWell(
+          key: Key('mode-${value.name}'),
+          borderRadius: BorderRadius.circular(8),
+          onTap: onChanged == null || selected ? null : () => onChanged(value),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected
+                        ? Colors.white
+                        : onChanged == null
+                        ? Colors.white30
+                        : Colors.white60,
+                    shadows: const [Shadow(blurRadius: 6)],
+                  ),
+                ),
+                const SizedBox(height: 4),
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  width: selected ? 5 : 0,
+                  height: 5,
+                  decoration: const BoxDecoration(
+                    color: Colors.white,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        tab(CaptureMode.video, l.modeVideo),
+        tab(CaptureMode.photo, l.modePhoto),
+      ],
+    );
+  }
+}
+
+/// The seconds left before a photo, big, one digit at a time.
+class _Countdown extends StatelessWidget {
+  const _Countdown({required this.seconds, required this.hint});
+
+  final int seconds;
+  final String hint;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      key: const Key('countdown'),
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 250),
+          transitionBuilder: (child, animation) => ScaleTransition(
+            scale: Tween(begin: 1.4, end: 1.0).animate(animation),
+            child: FadeTransition(opacity: animation, child: child),
+          ),
+          child: Text(
+            '$seconds',
+            key: ValueKey(seconds),
+            style: const TextStyle(
+              fontSize: 120,
+              fontWeight: FontWeight.w800,
+              height: 1,
+              shadows: [Shadow(blurRadius: 16)],
+            ),
+          ),
+        ),
+        Text(
+          hint,
+          style: const TextStyle(
+            color: Colors.white70,
+            shadows: [Shadow(blurRadius: 6)],
+          ),
+        ),
+        const SizedBox(height: 12),
+      ],
     );
   }
 }
@@ -556,14 +735,21 @@ class _Banner extends StatelessWidget {
 
 /// What each hand sign does, shown before gestures are first turned on.
 class _GesturesHelp extends StatelessWidget {
-  const _GesturesHelp();
+  const _GesturesHelp({required this.actions});
+
+  /// What each sign is set to do (in Settings).
+  final Map<HandGesture, GestureAction> actions;
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    Widget row(HandGesture gesture, String text) => ListTile(
+    Widget row(HandGesture gesture) => ListTile(
       leading: Text(gesture.emoji, style: const TextStyle(fontSize: 32)),
-      title: Text(text),
+      title: Text(switch (actions[gesture] ?? GestureAction.none) {
+        GestureAction.capture => l.gestureDoesCapture,
+        GestureAction.stop => l.gestureDoesStop,
+        GestureAction.none => l.gestureDoesNone,
+      }),
     );
     return SafeArea(
       child: Padding(
@@ -586,8 +772,7 @@ class _GesturesHelp extends StatelessWidget {
                 style: const TextStyle(color: Colors.white70),
               ),
             ),
-            row(HandGesture.openPalm, l.gestureOpenPalm),
-            row(HandGesture.ok, l.gestureOk),
+            for (final gesture in HandGesture.values) row(gesture),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
               child: FilledButton(

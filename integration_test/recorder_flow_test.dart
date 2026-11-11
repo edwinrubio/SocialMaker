@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:social_maker/features/recorder/record_button.dart';
+import 'package:social_maker/features/recorder/shutter_button.dart';
 import 'package:social_maker/features/subtitles/caption_grouper.dart';
 import 'package:social_maker/main.dart';
 import 'package:video_player/video_player.dart' hide Caption;
@@ -214,6 +215,23 @@ void main() {
       await step(tester, 'dual-blur-swapped');
       await BgCamera().setBackground(BackgroundType.none);
     }
+
+    // A photo of the composited frame; the fragments stay for the export.
+    await tester.tap(find.byKey(const Key('mode-photo')));
+    await wait(tester, const Duration(seconds: 1));
+    await tester.tap(find.byType(ShutterButton));
+    await wait(tester, const Duration(seconds: 3));
+    expect(
+      find.byKey(const Key('photo-preview')),
+      findsOneWidget,
+      reason: 'photo failed',
+    );
+    await step(tester, 'photo');
+    await tester.tap(find.byKey(const Key('photo-close')));
+    await wait(tester, const Duration(seconds: 1));
+    await tester.tap(find.byKey(const Key('mode-video')));
+    await wait(tester, const Duration(seconds: 1));
+    expect(find.bySemanticsLabel(RegExp('^Fragmento 1')), findsOneWidget);
 
     await tester.tap(find.byIcon(Icons.check_circle));
     await wait(tester, const Duration(seconds: 8));
