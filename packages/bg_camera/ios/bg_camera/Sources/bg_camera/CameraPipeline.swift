@@ -253,6 +253,12 @@ final class CameraPipeline: NSObject, FlutterTexture,
     self.frameRate = frameRate
     super.init()
     makeOutputs()
+    // 4K with effects heats the device up; capping the frame rate under
+    // thermal pressure keeps the preview fluid instead of stuttering.
+    thermalObserver = NotificationCenter.default.addObserver(
+      forName: ProcessInfo.thermalStateDidChangeNotification, object: nil, queue: nil
+    ) { [weak self] _ in self?.updateThermalCap() }
+    updateThermalCap()
   }
 
   private func makeOutputs() {
@@ -331,8 +337,34 @@ final class CameraPipeline: NSObject, FlutterTexture,
       },
       NotificationCenter.default.addObserver(
         forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: nil
-      ) { note in
+      ) { [weak self] note in
         NSLog("bg_camera: session interrupted: \(String(describing: note.userInfo))")
+        // A phone call owns the audio hardware; capturing audio tied to the
+        // call's clock makes the whole video stutter. Let the microphone go
+        // (the poller brings it back once the call ends).
+        let reason = (note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int)
+          .flatMap(AVCaptureSession.InterruptionReason.init)
+        if reason == .audioDeviceInUseByAnotherClient {
+          self?.queue.async {
+            guard let self, !self.micDetached else { return }
+            self.detachMic()
+          }
+        }
+      },
+      NotificationCenter.default.addObserver(
+        forName: AVAudioSession.interruptionNotification,
+        object: AVAudioSession.sharedInstance(), queue: nil
+      ) { [weak self] note in
+        // Calls can take the audio session without interrupting the capture
+        // session itself (mixWithOthers keeps it alive but choppy).
+        let type = (note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt)
+          .flatMap(AVAudioSession.InterruptionType.init)
+        guard type == .began else { return }
+        NSLog("bg_camera: audio session interrupted (call?); detaching the microphone")
+        self?.queue.async {
+          guard let self, !self.micDetached else { return }
+          self.detachMic()
+        }
       },
     ]
   }
@@ -447,6 +479,10 @@ final class CameraPipeline: NSObject, FlutterTexture,
   func stop() {
     for observer in sessionObservers { NotificationCenter.default.removeObserver(observer) }
     sessionObservers = []
+    if let thermalObserver {
+      NotificationCenter.default.removeObserver(thermalObserver)
+      self.thermalObserver = nil
+    }
     queue.sync {
       #if targetEnvironment(simulator)
         simulatorFeed?.stop()
@@ -824,6 +860,19 @@ final class CameraPipeline: NSObject, FlutterTexture,
   /// `faceTrackingLongSide`: landmarks are normalized, so nothing downstream
   /// changes. Runs on `queue`.
   private func faceTrackingBuffer(from cameraBuffer: CVPixelBuffer) -> CVPixelBuffer {
+    downscaled(cameraBuffer, into: &faceTrackingScratch)
+  }
+
+  // Vision segments a small copy too; each consumer keeps its own scratch
+  // (the main and window masks can be in flight at the same time).
+  private var mainSegmentationScratch: CVPixelBuffer?
+  private var windowSegmentationScratch: CVPixelBuffer?
+
+  /// [cameraBuffer] itself when it is small, else a copy in [scratch] whose
+  /// long side is `faceTrackingLongSide`. Runs on `queue`.
+  private func downscaled(
+    _ cameraBuffer: CVPixelBuffer, into scratch: inout CVPixelBuffer?
+  ) -> CVPixelBuffer {
     let fullWidth = CGFloat(CVPixelBufferGetWidth(cameraBuffer))
     let fullHeight = CGFloat(CVPixelBufferGetHeight(cameraBuffer))
     let long = max(fullWidth, fullHeight)
@@ -831,17 +880,17 @@ final class CameraPipeline: NSObject, FlutterTexture,
     let scale = Self.faceTrackingLongSide / long
     let width = max(2, Int(fullWidth * scale) & ~1)
     let height = max(2, Int(fullHeight * scale) & ~1)
-    if faceTrackingScratch == nil
-      || CVPixelBufferGetWidth(faceTrackingScratch!) != width
-      || CVPixelBufferGetHeight(faceTrackingScratch!) != height
+    if scratch == nil
+      || CVPixelBufferGetWidth(scratch!) != width
+      || CVPixelBufferGetHeight(scratch!) != height
     {
       var buffer: CVPixelBuffer?
       CVPixelBufferCreate(
         nil, width, height, kCVPixelFormatType_32BGRA,
         [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
-      faceTrackingScratch = buffer
+      scratch = buffer
     }
-    guard let small = faceTrackingScratch else { return cameraBuffer }
+    guard let small = scratch else { return cameraBuffer }
     let image = CIImage(cvPixelBuffer: cameraBuffer)
       .transformed(
         by: CGAffineTransform(
@@ -957,10 +1006,43 @@ final class CameraPipeline: NSObject, FlutterTexture,
       }
     guard let format, (try? device.lockForConfiguration()) != nil else { return }
     if format != device.activeFormat { device.activeFormat = format }
-    let duration = CMTime(value: 1, timescale: CMTimeScale(frameRate))
+    let duration = CMTime(value: 1, timescale: CMTimeScale(effectiveFrameRate))
     device.activeVideoMinFrameDuration = duration
     device.activeVideoMaxFrameDuration = duration
     device.unlockForConfiguration()
+  }
+
+  // MARK: - Thermal adaptation
+
+  private var thermalObserver: NSObjectProtocol?
+  /// Frame rate ceiling while the device runs hot; nil when cool. On `queue`.
+  private var thermalCap: Int?
+
+  /// The user's frame rate, capped under thermal pressure.
+  private var effectiveFrameRate: Int { min(frameRate, thermalCap ?? frameRate) }
+
+  private func updateThermalCap() {
+    let state = ProcessInfo.processInfo.thermalState
+    queue.async { [weak self] in
+      guard let self else { return }
+      let cap: Int? = (state == .serious || state == .critical) ? 30 : nil
+      guard cap != self.thermalCap else { return }
+      self.thermalCap = cap
+      NSLog(
+        "bg_camera: thermal state \(state.rawValue): "
+          + (cap.map { "capping the frame rate at \($0)" }
+            ?? "restoring \(self.frameRate) fps"))
+      // Re-apply in place; the session and the active format stay untouched,
+      // and the writer keeps real timestamps, so a recording stays valid.
+      for input in self.cameraInputs.values {
+        let device = input.device
+        guard (try? device.lockForConfiguration()) != nil else { continue }
+        let duration = CMTime(value: 1, timescale: CMTimeScale(self.effectiveFrameRate))
+        device.activeVideoMinFrameDuration = duration
+        device.activeVideoMaxFrameDuration = duration
+        device.unlockForConfiguration()
+      }
+    }
   }
 
   /// More frames need more bits for the same quality.
@@ -1177,7 +1259,16 @@ final class CameraPipeline: NSObject, FlutterTexture,
 
   /// Vision's person mask for [cameraBuffer].
   private func personMask(for cameraBuffer: CVPixelBuffer, isWindow: Bool) -> CVPixelBuffer? {
-    (isWindow ? windowMasks : mainMasks).mask(for: cameraBuffer, on: queue)
+    // Vision only needs a small input; the copy is made just when a new run
+    // starts (the previous run has released the scratch by then).
+    if isWindow {
+      return windowMasks.mask(on: queue) {
+        self.downscaled(cameraBuffer, into: &self.windowSegmentationScratch)
+      }
+    }
+    return mainMasks.mask(on: queue) {
+      self.downscaled(cameraBuffer, into: &self.mainSegmentationScratch)
+    }
   }
 
   /// After the cameras swap or dual mode changes: drop masks of the old
@@ -1290,12 +1381,14 @@ private final class LatestMask {
     segmentationQueue = DispatchQueue(label: label)
   }
 
-  /// Starts segmenting [buffer] unless a frame is already being segmented,
-  /// and returns the latest finished mask. Always called on [queue].
-  func mask(for buffer: CVPixelBuffer, on queue: DispatchQueue) -> CVPixelBuffer? {
+  /// Starts segmenting a new frame unless one is already being segmented,
+  /// and returns the latest finished mask. [input] is evaluated only when a
+  /// run starts, so it may reuse a scratch buffer. Always called on [queue].
+  func mask(on queue: DispatchQueue, input: () -> CVPixelBuffer) -> CVPixelBuffer? {
     if !segmenting {
       segmenting = true
       let started = generation
+      let buffer = input()
       segmentationQueue.async { [request] in
         // A fresh handler per frame: VNSequenceRequestHandler smooths the
         // mask over time, which leaves a ghost of the previous pose.
