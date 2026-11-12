@@ -307,6 +307,10 @@ final class CameraPipeline: NSObject, FlutterTexture,
   private func restartSession() {
     queue.async {
       self.sessionRestarts += 1
+      // Three strikes: the microphone is being held by something with
+      // higher priority ('!pri' kills the whole session), so give it up and
+      // keep the camera alive without audio until the microphone frees up.
+      if self.sessionRestarts >= 3 && !self.micDetached { self.detachMic() }
       let delay = min(pow(2, Double(self.sessionRestarts - 1)), 8)
       self.queue.asyncAfter(deadline: .now() + delay) {
         guard !self.session.isRunning else { return }
@@ -318,6 +322,51 @@ final class CameraPipeline: NSObject, FlutterTexture,
         self.queue.asyncAfter(deadline: .now() + 5) {
           if self.session.isRunning { self.sessionRestarts = 0 }
         }
+      }
+    }
+  }
+
+  /// True while the session runs without its microphone because another app
+  /// holds it with higher priority. Touched on `queue`.
+  private var micDetached = false
+
+  /// Drops the microphone input so the camera can live without it, and
+  /// starts polling to bring it back once the holder lets go.
+  private func detachMic() {
+    micDetached = true
+    session.beginConfiguration()
+    for input in session.inputs {
+      if let device = (input as? AVCaptureDeviceInput)?.device, device.hasMediaType(.audio) {
+        session.removeInput(input)
+      }
+    }
+    session.commitConfiguration()
+    NSLog("bg_camera: microphone detached (held by another app); video continues without audio")
+    scheduleMicReattach()
+  }
+
+  /// Every few seconds, tries to put the microphone back. A failure to add
+  /// it (or a new '!pri') just keeps the camera in video-only mode.
+  private func scheduleMicReattach() {
+    queue.asyncAfter(deadline: .now() + 6) { [weak self] in
+      guard let self, self.micDetached else { return }
+      guard let mic = AVCaptureDevice.default(for: .audio),
+        let micInput = try? AVCaptureDeviceInput(device: mic)
+      else {
+        self.scheduleMicReattach()
+        return
+      }
+      self.session.beginConfiguration()
+      if self.session.canAddInput(micInput) {
+        self.session.addInput(micInput)
+        self.micDetached = false
+        NSLog("bg_camera: microphone reattached")
+      }
+      self.session.commitConfiguration()
+      if self.micDetached {
+        self.scheduleMicReattach()
+      } else if !self.session.isRunning {
+        self.session.startRunning()
       }
     }
   }

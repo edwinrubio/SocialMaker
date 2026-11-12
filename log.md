@@ -94,3 +94,7 @@
 - Editor lib/features/beauty: tabs retoque/rostro/rasgos/maquillaje/looks, preview ≤1280 debounced, renders serializados, guardar ≤2160 in situ con revision counter para refrescar tira/preview.
 - Revisión (cavecrew): 11 riesgos + 4 preguntas → 5 fixes aplicados (dispose vs render en vuelo, preset resetea selección de cara, save espera render, post-write separado del resultado, tests de fallo/escala), 1 hallazgo del revisor era incorrecto (ImmutableBuffer lo posee el codec — verificado en sky_engine) y el resto aceptado con justificación.
 - Evidencia: analyze limpio; 209 tests raíz + 18 bg_camera + 35 beauty_engine. Pendiente verificación física iPhone.
+
+## [2026-11-11] camara-congelada-2 | fallback sin micrófono
+- '!pri' reapareció (algo retiene el micrófono en el teléfono del usuario). Los reintentos solos no bastan mientras el retenedor viva.
+- Fix: al 3er reintento fallido la sesión suelta el micrófono (removeInput) y arranca solo-video; cada 6s intenta re-engancharlo y vuelve a audio cuando se libera. Verificado en vivo: logs muestran detach y capturas separadas 3s difieren (preview en movimiento) con el mic aún retenido.
