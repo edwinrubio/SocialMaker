@@ -1,4 +1,5 @@
 import 'package:beauty_engine/beauty_engine.dart';
+import 'package:flutter/material.dart' show IconData, Icons;
 
 import '../../l10n/app_localizations.dart';
 
@@ -69,4 +70,28 @@ String beautySliderLabel(AppLocalizations l, String key) => switch (key) {
   Mk.contour => l.beautyMkContour,
   Mk.highlight => l.beautyMkHighlight,
   _ => key,
+};
+
+/// Icon for an effect's round button in the camera beauty panel.
+IconData beautyEffectIcon(String key) => switch (key) {
+  Fx.smooth => Icons.water_drop_outlined,
+  Fx.blemishes => Icons.auto_fix_high,
+  Fx.clarity => Icons.tonality,
+  Fx.brightEye => Icons.visibility_outlined,
+  Fx.darkCircles => Icons.brightness_3_outlined,
+  Fx.smileLines => Icons.sentiment_satisfied_outlined,
+  Fx.teeth => Icons.mood_outlined,
+  Mk.lips => Icons.favorite_outline,
+  Mk.blush => Icons.brightness_1_outlined,
+  Mk.eyeshadow => Icons.remove_red_eye_outlined,
+  Mk.eyeliner => Icons.edit_outlined,
+  Mk.brows => Icons.show_chart,
+  Mk.contour => Icons.gradient,
+  Mk.highlight => Icons.flare,
+  _ when key.startsWith('eye.') => Icons.visibility_outlined,
+  _ when key.startsWith('nose.') => Icons.change_history_outlined,
+  _ when key.startsWith('mouth.') => Icons.tag_faces,
+  _ when key.startsWith('brow.') => Icons.show_chart,
+  _ when key.startsWith('shape.') => Icons.face_retouching_natural,
+  _ => Icons.auto_awesome,
 };

@@ -374,6 +374,12 @@ class AppLocalizationsEs extends AppLocalizations {
   String get beautyLookHint => 'Se aplica a cada foto justo al tomarla.';
 
   @override
+  String get beautyAppearance => 'Apariencia';
+
+  @override
+  String get beautyOff => 'Desactivado';
+
+  @override
   String beautyAmount(String filter, int percent) {
     return '$filter $percent %';
   }

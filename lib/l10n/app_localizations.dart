@@ -712,6 +712,18 @@ abstract class AppLocalizations {
   /// **'Applied to each photo right when you take it.'**
   String get beautyLookHint;
 
+  /// No description provided for @beautyAppearance.
+  ///
+  /// In en, this message translates to:
+  /// **'Appearance'**
+  String get beautyAppearance;
+
+  /// No description provided for @beautyOff.
+  ///
+  /// In en, this message translates to:
+  /// **'Off'**
+  String get beautyOff;
+
   /// No description provided for @beautyAmount.
   ///
   /// In en, this message translates to:

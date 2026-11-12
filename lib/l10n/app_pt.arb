@@ -102,6 +102,8 @@
   "beautyBrightness": "Iluminar",
   "beautyReset": "Redefinir",
   "beautyLookHint": "Aplicado a cada foto assim que você a tira.",
+  "beautyAppearance": "Aparência",
+  "beautyOff": "Desativado",
   "beautyAmount": "{filter} {percent} %",
   "editCaptions": "Editar legendas",
   "noCaptionsLeft": "Não restam legendas.",

@@ -13,6 +13,7 @@ import '../photo/photo_strip.dart';
 import '../settings/settings_sheet.dart';
 import '../segments/segment_strip.dart';
 import '../segments/segment_viewer.dart';
+import '../beauty/beauty_panel.dart';
 import '../teleprompter/teleprompter_overlay.dart';
 import '../teleprompter/teleprompter_sheet.dart';
 import 'pip_overlay.dart';
@@ -74,6 +75,10 @@ class _RecorderScreenState extends State<RecorderScreen>
         _controller.setBackground(choice.type, path: choice.path),
     blurStrength: _controller.blurStrength,
     onBlurStrength: _controller.setBlurStrength,
+  );
+
+  Future<void> _openBeauty() => showBeautyPanel(
+    context,
     beautySmoothing: _controller.beautySmoothing,
     onBeautySmoothing: _controller.setBeautySmoothing,
     beautyBrightness: _controller.beautyBrightness,
@@ -304,6 +309,25 @@ class _RecorderScreenState extends State<RecorderScreen>
                   origin: _controller.pipOrigin,
                   onMove: _controller.setPipOrigin,
                   onSwap: _controller.switchCamera,
+                ),
+              // Beauty lives on the side column, TikTok style; above the
+              // teleprompter (which centers its own column lower) and
+              // usable while recording.
+              if (preview != null)
+                SafeArea(
+                  child: Align(
+                    alignment: const Alignment(1, -0.5),
+                    child: Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: _SideButton(
+                        key: const Key('open-beauty-panel'),
+                        icon: Icons.face_retouching_natural,
+                        label: AppLocalizations.of(context).beauty,
+                        active: _controller.beautyActive,
+                        onTap: _openBeauty,
+                      ),
+                    ),
+                  ),
                 ),
               // A tap outside the controls cancels the countdown; the
               // shutter sits above and takes the photo right away instead.
@@ -745,6 +769,62 @@ class _ControlButton extends StatelessWidget {
       color: color,
       disabledColor: Colors.white30,
       icon: Icon(icon, shadows: const [Shadow(blurRadius: 6)]),
+    );
+  }
+}
+
+/// Round side-column button (TikTok style): icon in a dark circle with a
+/// small label below; pink when its feature is on.
+class _SideButton extends StatelessWidget {
+  const _SideButton({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: label,
+      child: InkResponse(
+        onTap: onTap,
+        radius: 32,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.black45,
+                border: Border.all(
+                  color: active ? Brand.pink : Colors.transparent,
+                  width: 2,
+                ),
+              ),
+              child: Icon(icon, size: 24, color: Colors.white),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 11,
+                color: active ? Brand.pink : Colors.white,
+                shadows: const [Shadow(blurRadius: 4)],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

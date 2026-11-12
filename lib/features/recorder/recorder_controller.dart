@@ -1075,8 +1075,8 @@ class RecorderController extends ChangeNotifier {
       )) {
         await PhotoRevisions.instance.markEdited(photo);
       }
-    } catch (e) {
-      debugPrint('beauty look failed: $e');
+    } catch (e, stack) {
+      PhotoLookProcessor.trace('FAILED: $e\n$stack');
     } finally {
       _pendingLooks.remove(photo.path);
       notifyListeners();
