@@ -111,6 +111,16 @@ void main() {
     expect(settings.values[RecorderController.prompterThemeKey], 'light');
   });
 
+  test('voice follow still runs with the camera suspended', () async {
+    await controller.suspendCamera();
+    controller.setPrompterScreenActive(true);
+    await controller.toggleVoiceFollow();
+    controller.toggleTeleprompterPlaying();
+    await Future<void>.delayed(Duration.zero);
+    expect(camera.voiceFollowCalls, isNotEmpty);
+    expect(camera.voiceFollowCalls.last.$1, isTrue);
+  });
+
   test('suspending the camera keeps segments; resuming keeps them too', () async {
     expect(camera.clearLeftoversCalls, [true]);
     await controller.startSegment();

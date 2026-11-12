@@ -326,6 +326,9 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     pipeline.onPreviewFrame = { [weak self] payload in
       self?.frameStream.sink?(payload)
     }
+    // The camera's samples feed the follower again; the standalone tap
+    // (camera-free prompter) must let the microphone go first.
+    speech?.stopStandaloneAudio()
     pipeline.speech = speech
     self.pipeline = pipeline
     result([
@@ -459,8 +462,15 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
           self?.speechStream.sink?(["words": words, "reset": reset])
         }
         try follower.start(localeId: localeId)
+        // No camera open (the screen-only prompter): the follower listens
+        // with its own microphone tap instead of the capture session's.
+        if self.pipeline == nil {
+          try follower.startStandaloneAudio()
+        } else {
+          follower.stopStandaloneAudio()
+          self.pipeline?.speech = follower
+        }
         self.speech = follower
-        self.pipeline?.speech = follower
         result(nil)
       } catch let error as SpeechFollowError {
         self.stopVoiceFollow()

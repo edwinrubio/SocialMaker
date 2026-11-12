@@ -62,9 +62,44 @@ final class SpeechFollower {
   private var request: SFSpeechAudioBufferRecognitionRequest?
   private let requestLock = NSLock()
 
+  /// Own microphone capture for the camera-free prompter; nil while the
+  /// camera's samples feed the requests instead.
+  private var audioEngine: AVAudioEngine?
+
   deinit {
     recycleTimer?.invalidate()
     task?.cancel()
+    stopStandaloneAudio()
+  }
+
+  /// Captures the microphone itself (an AVAudioEngine input tap) while the
+  /// camera is closed; the tap feeds the same requests `append` would.
+  /// Main thread, after `start`.
+  func startStandaloneAudio() throws {
+    guard audioEngine == nil else { return }
+    let session = AVAudioSession.sharedInstance()
+    try session.setCategory(
+      .playAndRecord, mode: .measurement, options: [.allowBluetooth, .defaultToSpeaker])
+    try session.setActive(true)
+    let engine = AVAudioEngine()
+    let input = engine.inputNode
+    let format = input.outputFormat(forBus: 0)
+    input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
+      guard let self else { return }
+      self.requestLock.lock()
+      self.request?.append(buffer)
+      self.requestLock.unlock()
+    }
+    engine.prepare()
+    try engine.start()
+    audioEngine = engine
+  }
+
+  func stopStandaloneAudio() {
+    guard let engine = audioEngine else { return }
+    engine.inputNode.removeTap(onBus: 0)
+    engine.stop()
+    audioEngine = nil
   }
 
   /// Asks for speech permission when not decided yet. Calls back on main.
@@ -113,6 +148,7 @@ final class SpeechFollower {
 
   /// Ends recognition and releases the recognizer. Main thread.
   func stop() {
+    stopStandaloneAudio()
     running = false
     generation += 1
     recycleTimer?.invalidate()
