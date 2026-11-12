@@ -8,7 +8,9 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../brand.dart';
 import '../../l10n/app_localizations.dart';
+import '../beauty/beauty_editor_screen.dart';
 import 'photo_decision.dart';
+import 'photo_revisions.dart';
 
 /// Shows the photos of the photo strip full screen, starting at
 /// [PhotoPreviewScreen.initialIndex]; swiping pages between them. The photo
@@ -17,7 +19,8 @@ import 'photo_decision.dart';
 /// Photos stay in the app's photos folder (and in the strip) until the user
 /// deletes them, so closing this screen keeps them. Delete pops
 /// [DeletePhoto] with the photo on screen; the caller removes the files.
-/// Closing pops null.
+/// Closing pops null. The beauty editor rewrites the photo on screen in
+/// place, so it keeps its path and its place in the strip.
 class PhotoPreviewScreen extends StatefulWidget {
   const PhotoPreviewScreen({
     super.key,
@@ -25,6 +28,7 @@ class PhotoPreviewScreen extends StatefulWidget {
     required this.initialIndex,
     this.saveImage,
     this.shareImage,
+    this.openBeautyEditor,
   }) : assert(initialIndex >= 0 && initialIndex < photos.length);
 
   final List<CapturedPhoto> photos;
@@ -37,6 +41,12 @@ class PhotoPreviewScreen extends StatefulWidget {
   /// Injected by tests; the system share sheet otherwise.
   @visibleForTesting
   final Future<void> Function(String path, Rect? origin)? shareImage;
+
+  /// Injected by tests; pushes [BeautyEditorScreen] otherwise. Completes
+  /// with true when the photo was edited.
+  @visibleForTesting
+  final Future<bool?> Function(BuildContext context, CapturedPhoto photo)?
+  openBeautyEditor;
 
   @override
   State<PhotoPreviewScreen> createState() => _PhotoPreviewScreenState();
@@ -91,6 +101,26 @@ class _PhotoPreviewScreenState extends State<PhotoPreviewScreen> {
     await (widget.shareImage ?? _systemShare)(_photo.path, origin);
   });
 
+  Future<void> _beauty() async {
+    setState(() => _busy = true);
+    try {
+      final edited = await (widget.openBeautyEditor ?? _pushEditor)(
+        context,
+        _photo,
+      );
+      // The editor already evicted the cached decodes; rebuilding resolves
+      // the rewritten file.
+      if (edited == true && mounted) setState(() => _saved.remove(_photo.path));
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  static Future<bool?> _pushEditor(BuildContext context, CapturedPhoto photo) =>
+      Navigator.of(context).push<bool>(
+        MaterialPageRoute(builder: (_) => BeautyEditorScreen(photo: photo)),
+      );
+
   static Future<void> _systemShare(String path, Rect? origin) =>
       SharePlus.instance.share(
         ShareParams(
@@ -131,6 +161,14 @@ class _PhotoPreviewScreenState extends State<PhotoPreviewScreen> {
           title: Text(
             widget.photos.length == 1 ? l.modePhoto : l.photoLabel(_index + 1),
           ),
+          actions: [
+            IconButton(
+              key: const Key('photo-beauty'),
+              icon: const Icon(Icons.auto_fix_high),
+              tooltip: l.beautyEdit,
+              onPressed: ready ? _beauty : null,
+            ),
+          ],
         ),
         body: Column(
           children: [
@@ -145,14 +183,22 @@ class _PhotoPreviewScreenState extends State<PhotoPreviewScreen> {
                 itemBuilder: (context, index) {
                   final path = widget.photos[index].path;
                   return Center(
-                    child: Image.file(
-                      File(path),
-                      key: ValueKey('photo-preview-$path'),
-                      fit: BoxFit.contain,
-                      errorBuilder: (_, _, _) => const Icon(
-                        Icons.broken_image_outlined,
-                        size: 64,
-                        color: Colors.white38,
+                    child: ListenableBuilder(
+                      listenable: PhotoRevisions.instance,
+                      // A new Image state per edit: the old one would keep
+                      // the frame it already resolved.
+                      builder: (context, _) => KeyedSubtree(
+                        key: ValueKey(PhotoRevisions.instance.of(path)),
+                        child: Image.file(
+                          File(path),
+                          key: ValueKey('photo-preview-$path'),
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, _, _) => const Icon(
+                            Icons.broken_image_outlined,
+                            size: 64,
+                            color: Colors.white38,
+                          ),
+                        ),
                       ),
                     ),
                   );

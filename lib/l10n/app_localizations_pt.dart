@@ -519,4 +519,206 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get teleprompterVoiceFollow => 'Seguir minha voz';
+
+  @override
+  String get beautyEdit => 'Beleza';
+
+  @override
+  String get beautyTabRetouch => 'Retoque';
+
+  @override
+  String get beautyTabFace => 'Rosto';
+
+  @override
+  String get beautyTabFeatures => 'Traços';
+
+  @override
+  String get beautyTabMakeup => 'Maquiagem';
+
+  @override
+  String get beautyTabLooks => 'Looks';
+
+  @override
+  String get beautySmooth => 'Suavizar';
+
+  @override
+  String get beautyBlemishesAi => 'Espinhas (IA)';
+
+  @override
+  String get beautyClarity => 'Nitidez';
+
+  @override
+  String get beautyBrightEyes => 'Olhos brilhantes';
+
+  @override
+  String get beautyDarkCircles => 'Olheiras';
+
+  @override
+  String get beautySmileLines => 'Bigode chinês';
+
+  @override
+  String get beautyTeeth => 'Dentes';
+
+  @override
+  String get beautyFaceSlim => 'Afinar';
+
+  @override
+  String get beautySmallFace => 'Rosto pequeno';
+
+  @override
+  String get beautyVShape => 'Formato V';
+
+  @override
+  String get beautyFaceWidth => 'Largura';
+
+  @override
+  String get beautyCheekbones => 'Maçãs do rosto';
+
+  @override
+  String get beautyJaw => 'Mandíbula';
+
+  @override
+  String get beautyChin => 'Queixo';
+
+  @override
+  String get beautyShorten => 'Encurtar';
+
+  @override
+  String get beautyForehead => 'Testa';
+
+  @override
+  String get beautyUpperThird => 'Terço superior';
+
+  @override
+  String get beautyMiddleThird => 'Terço médio';
+
+  @override
+  String get beautyLowerThird => 'Terço inferior';
+
+  @override
+  String get beautyEyeSize => 'Olhos: tamanho';
+
+  @override
+  String get beautyEyeDistance => 'Olhos: distância';
+
+  @override
+  String get beautyEyeHeight => 'Olhos: altura';
+
+  @override
+  String get beautyEyeSlant => 'Olhos: inclinação';
+
+  @override
+  String get beautyEyeInnerCorner => 'Olhos: canto interno';
+
+  @override
+  String get beautyNoseWidth => 'Nariz: largura';
+
+  @override
+  String get beautyNoseBridge => 'Nariz: ponte';
+
+  @override
+  String get beautyNoseLength => 'Nariz: comprimento';
+
+  @override
+  String get beautyNoseRoot => 'Nariz: raiz';
+
+  @override
+  String get beautyNoseTip => 'Nariz: ponta';
+
+  @override
+  String get beautyMouthSize => 'Boca: tamanho';
+
+  @override
+  String get beautyMouthWidth => 'Boca: largura';
+
+  @override
+  String get beautyMouthHeight => 'Boca: altura';
+
+  @override
+  String get beautySmile => 'Sorriso';
+
+  @override
+  String get beautyLips => 'Lábios';
+
+  @override
+  String get beautyMouthLopsided => 'Boca torta';
+
+  @override
+  String get beautyBrowHeight => 'Sobrancelhas: altura';
+
+  @override
+  String get beautyBrowDistance => 'Sobrancelhas: distância';
+
+  @override
+  String get beautyBrowTilt => 'Sobrancelhas: inclinação';
+
+  @override
+  String get beautyBrowArch => 'Sobrancelhas: arco';
+
+  @override
+  String get beautyMkLips => 'Batom';
+
+  @override
+  String get beautyMkBlush => 'Blush';
+
+  @override
+  String get beautyMkEyeshadow => 'Sombra';
+
+  @override
+  String get beautyMkEyeliner => 'Delineador';
+
+  @override
+  String get beautyMkBrows => 'Sobrancelhas';
+
+  @override
+  String get beautyMkContour => 'Contorno';
+
+  @override
+  String get beautyMkHighlight => 'Iluminador';
+
+  @override
+  String get beautyPresetNatural => 'Natural';
+
+  @override
+  String get beautyPresetSoftGlam => 'Soft Glam';
+
+  @override
+  String get beautyPresetGentleman => 'Cavalheiro';
+
+  @override
+  String get beautyPresetFoxyEyes => 'Olhar felino';
+
+  @override
+  String get beautyAllFaces => 'Todos';
+
+  @override
+  String beautyFaceN(int number) {
+    return 'Rosto $number';
+  }
+
+  @override
+  String get beautyDetecting => 'Detectando rostos…';
+
+  @override
+  String get beautyNoFaces =>
+      'Nenhum rosto encontrado: só a Nitidez se aplica.';
+
+  @override
+  String get beautySaving => 'Salvando…';
+
+  @override
+  String get beautyCompareHint => 'Toque e segure a foto para ver a original';
+
+  @override
+  String get beautySaveFailed => 'Não foi possível salvar a foto editada.';
+
+  @override
+  String get beautyAiUnavailable =>
+      'O retoque com IA não está disponível neste aparelho.';
+
+  @override
+  String get beautyDiscardTitle => 'Descartar as edições?';
+
+  @override
+  String get beautyDiscard => 'Descartar';
 }

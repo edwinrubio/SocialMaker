@@ -963,6 +963,402 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Follow my voice'**
   String get teleprompterVoiceFollow;
+
+  /// No description provided for @beautyEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Beauty'**
+  String get beautyEdit;
+
+  /// No description provided for @beautyTabRetouch.
+  ///
+  /// In en, this message translates to:
+  /// **'Retouch'**
+  String get beautyTabRetouch;
+
+  /// No description provided for @beautyTabFace.
+  ///
+  /// In en, this message translates to:
+  /// **'Face'**
+  String get beautyTabFace;
+
+  /// No description provided for @beautyTabFeatures.
+  ///
+  /// In en, this message translates to:
+  /// **'Features'**
+  String get beautyTabFeatures;
+
+  /// No description provided for @beautyTabMakeup.
+  ///
+  /// In en, this message translates to:
+  /// **'Makeup'**
+  String get beautyTabMakeup;
+
+  /// No description provided for @beautyTabLooks.
+  ///
+  /// In en, this message translates to:
+  /// **'Looks'**
+  String get beautyTabLooks;
+
+  /// No description provided for @beautySmooth.
+  ///
+  /// In en, this message translates to:
+  /// **'Smooth'**
+  String get beautySmooth;
+
+  /// No description provided for @beautyBlemishesAi.
+  ///
+  /// In en, this message translates to:
+  /// **'Blemishes (AI)'**
+  String get beautyBlemishesAi;
+
+  /// No description provided for @beautyClarity.
+  ///
+  /// In en, this message translates to:
+  /// **'Clarity'**
+  String get beautyClarity;
+
+  /// No description provided for @beautyBrightEyes.
+  ///
+  /// In en, this message translates to:
+  /// **'Bright eyes'**
+  String get beautyBrightEyes;
+
+  /// No description provided for @beautyDarkCircles.
+  ///
+  /// In en, this message translates to:
+  /// **'Dark circles'**
+  String get beautyDarkCircles;
+
+  /// No description provided for @beautySmileLines.
+  ///
+  /// In en, this message translates to:
+  /// **'Smile lines'**
+  String get beautySmileLines;
+
+  /// No description provided for @beautyTeeth.
+  ///
+  /// In en, this message translates to:
+  /// **'Teeth'**
+  String get beautyTeeth;
+
+  /// No description provided for @beautyFaceSlim.
+  ///
+  /// In en, this message translates to:
+  /// **'Slim'**
+  String get beautyFaceSlim;
+
+  /// No description provided for @beautySmallFace.
+  ///
+  /// In en, this message translates to:
+  /// **'Small face'**
+  String get beautySmallFace;
+
+  /// No description provided for @beautyVShape.
+  ///
+  /// In en, this message translates to:
+  /// **'V shape'**
+  String get beautyVShape;
+
+  /// No description provided for @beautyFaceWidth.
+  ///
+  /// In en, this message translates to:
+  /// **'Width'**
+  String get beautyFaceWidth;
+
+  /// No description provided for @beautyCheekbones.
+  ///
+  /// In en, this message translates to:
+  /// **'Cheekbones'**
+  String get beautyCheekbones;
+
+  /// No description provided for @beautyJaw.
+  ///
+  /// In en, this message translates to:
+  /// **'Jaw'**
+  String get beautyJaw;
+
+  /// No description provided for @beautyChin.
+  ///
+  /// In en, this message translates to:
+  /// **'Chin'**
+  String get beautyChin;
+
+  /// No description provided for @beautyShorten.
+  ///
+  /// In en, this message translates to:
+  /// **'Shorten'**
+  String get beautyShorten;
+
+  /// No description provided for @beautyForehead.
+  ///
+  /// In en, this message translates to:
+  /// **'Forehead'**
+  String get beautyForehead;
+
+  /// No description provided for @beautyUpperThird.
+  ///
+  /// In en, this message translates to:
+  /// **'Upper third'**
+  String get beautyUpperThird;
+
+  /// No description provided for @beautyMiddleThird.
+  ///
+  /// In en, this message translates to:
+  /// **'Middle third'**
+  String get beautyMiddleThird;
+
+  /// No description provided for @beautyLowerThird.
+  ///
+  /// In en, this message translates to:
+  /// **'Lower third'**
+  String get beautyLowerThird;
+
+  /// No description provided for @beautyEyeSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Eyes: size'**
+  String get beautyEyeSize;
+
+  /// No description provided for @beautyEyeDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Eyes: distance'**
+  String get beautyEyeDistance;
+
+  /// No description provided for @beautyEyeHeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Eyes: height'**
+  String get beautyEyeHeight;
+
+  /// No description provided for @beautyEyeSlant.
+  ///
+  /// In en, this message translates to:
+  /// **'Eyes: slant'**
+  String get beautyEyeSlant;
+
+  /// No description provided for @beautyEyeInnerCorner.
+  ///
+  /// In en, this message translates to:
+  /// **'Eyes: inner corner'**
+  String get beautyEyeInnerCorner;
+
+  /// No description provided for @beautyNoseWidth.
+  ///
+  /// In en, this message translates to:
+  /// **'Nose: width'**
+  String get beautyNoseWidth;
+
+  /// No description provided for @beautyNoseBridge.
+  ///
+  /// In en, this message translates to:
+  /// **'Nose: bridge'**
+  String get beautyNoseBridge;
+
+  /// No description provided for @beautyNoseLength.
+  ///
+  /// In en, this message translates to:
+  /// **'Nose: length'**
+  String get beautyNoseLength;
+
+  /// No description provided for @beautyNoseRoot.
+  ///
+  /// In en, this message translates to:
+  /// **'Nose: root'**
+  String get beautyNoseRoot;
+
+  /// No description provided for @beautyNoseTip.
+  ///
+  /// In en, this message translates to:
+  /// **'Nose: tip'**
+  String get beautyNoseTip;
+
+  /// No description provided for @beautyMouthSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Mouth: size'**
+  String get beautyMouthSize;
+
+  /// No description provided for @beautyMouthWidth.
+  ///
+  /// In en, this message translates to:
+  /// **'Mouth: width'**
+  String get beautyMouthWidth;
+
+  /// No description provided for @beautyMouthHeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Mouth: height'**
+  String get beautyMouthHeight;
+
+  /// No description provided for @beautySmile.
+  ///
+  /// In en, this message translates to:
+  /// **'Smile'**
+  String get beautySmile;
+
+  /// No description provided for @beautyLips.
+  ///
+  /// In en, this message translates to:
+  /// **'Lips'**
+  String get beautyLips;
+
+  /// No description provided for @beautyMouthLopsided.
+  ///
+  /// In en, this message translates to:
+  /// **'Crooked mouth'**
+  String get beautyMouthLopsided;
+
+  /// No description provided for @beautyBrowHeight.
+  ///
+  /// In en, this message translates to:
+  /// **'Brows: height'**
+  String get beautyBrowHeight;
+
+  /// No description provided for @beautyBrowDistance.
+  ///
+  /// In en, this message translates to:
+  /// **'Brows: distance'**
+  String get beautyBrowDistance;
+
+  /// No description provided for @beautyBrowTilt.
+  ///
+  /// In en, this message translates to:
+  /// **'Brows: tilt'**
+  String get beautyBrowTilt;
+
+  /// No description provided for @beautyBrowArch.
+  ///
+  /// In en, this message translates to:
+  /// **'Brows: arch'**
+  String get beautyBrowArch;
+
+  /// No description provided for @beautyMkLips.
+  ///
+  /// In en, this message translates to:
+  /// **'Lipstick'**
+  String get beautyMkLips;
+
+  /// No description provided for @beautyMkBlush.
+  ///
+  /// In en, this message translates to:
+  /// **'Blush'**
+  String get beautyMkBlush;
+
+  /// No description provided for @beautyMkEyeshadow.
+  ///
+  /// In en, this message translates to:
+  /// **'Eyeshadow'**
+  String get beautyMkEyeshadow;
+
+  /// No description provided for @beautyMkEyeliner.
+  ///
+  /// In en, this message translates to:
+  /// **'Eyeliner'**
+  String get beautyMkEyeliner;
+
+  /// No description provided for @beautyMkBrows.
+  ///
+  /// In en, this message translates to:
+  /// **'Brows'**
+  String get beautyMkBrows;
+
+  /// No description provided for @beautyMkContour.
+  ///
+  /// In en, this message translates to:
+  /// **'Contour'**
+  String get beautyMkContour;
+
+  /// No description provided for @beautyMkHighlight.
+  ///
+  /// In en, this message translates to:
+  /// **'Highlighter'**
+  String get beautyMkHighlight;
+
+  /// No description provided for @beautyPresetNatural.
+  ///
+  /// In en, this message translates to:
+  /// **'Natural'**
+  String get beautyPresetNatural;
+
+  /// No description provided for @beautyPresetSoftGlam.
+  ///
+  /// In en, this message translates to:
+  /// **'Soft Glam'**
+  String get beautyPresetSoftGlam;
+
+  /// No description provided for @beautyPresetGentleman.
+  ///
+  /// In en, this message translates to:
+  /// **'Gentleman'**
+  String get beautyPresetGentleman;
+
+  /// No description provided for @beautyPresetFoxyEyes.
+  ///
+  /// In en, this message translates to:
+  /// **'Foxy Eyes'**
+  String get beautyPresetFoxyEyes;
+
+  /// No description provided for @beautyAllFaces.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get beautyAllFaces;
+
+  /// No description provided for @beautyFaceN.
+  ///
+  /// In en, this message translates to:
+  /// **'Face {number}'**
+  String beautyFaceN(int number);
+
+  /// No description provided for @beautyDetecting.
+  ///
+  /// In en, this message translates to:
+  /// **'Detecting faces…'**
+  String get beautyDetecting;
+
+  /// No description provided for @beautyNoFaces.
+  ///
+  /// In en, this message translates to:
+  /// **'No faces found: only Clarity applies.'**
+  String get beautyNoFaces;
+
+  /// No description provided for @beautySaving.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving…'**
+  String get beautySaving;
+
+  /// No description provided for @beautyCompareHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Hold the photo to see the original'**
+  String get beautyCompareHint;
+
+  /// No description provided for @beautySaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t save the edited photo.'**
+  String get beautySaveFailed;
+
+  /// No description provided for @beautyAiUnavailable.
+  ///
+  /// In en, this message translates to:
+  /// **'AI retouch isn\'t available on this device.'**
+  String get beautyAiUnavailable;
+
+  /// No description provided for @beautyDiscardTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard your edits?'**
+  String get beautyDiscardTitle;
+
+  /// No description provided for @beautyDiscard.
+  ///
+  /// In en, this message translates to:
+  /// **'Discard'**
+  String get beautyDiscard;
 }
 
 class _AppLocalizationsDelegate

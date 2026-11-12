@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:bg_camera/bg_camera.dart';
@@ -5,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:social_maker/features/photo/photo_decision.dart';
 import 'package:social_maker/features/photo/photo_preview_screen.dart';
+import 'package:social_maker/features/photo/photo_revisions.dart';
 import 'package:social_maker/l10n/app_localizations.dart';
 
 void main() {
@@ -13,6 +15,8 @@ void main() {
   late List<String> saved;
   late List<String> shared;
   late List<PhotoDecision?> popped;
+  late List<CapturedPhoto> beautified;
+  late Completer<bool?> beautyResult;
 
   setUp(() {
     dir = Directory.systemTemp.createTempSync('photo_preview_test');
@@ -27,12 +31,16 @@ void main() {
     saved = [];
     shared = [];
     popped = [];
+    beautified = [];
   });
 
   tearDown(() => dir.deleteSync(recursive: true));
 
   /// Opens the preview at [index] over a home page, like the recorder does.
   Future<void> open(WidgetTester tester, {int index = 0}) async {
+    // Created inside the test's fake async zone, so completing it is seen
+    // by pump.
+    beautyResult = Completer();
     await tester.pumpWidget(
       MaterialApp(
         locale: const Locale('es'),
@@ -48,6 +56,10 @@ void main() {
                     initialIndex: index,
                     saveImage: (path) async => saved.add(path),
                     shareImage: (path, _) async => shared.add(path),
+                    openBeautyEditor: (_, photo) {
+                      beautified.add(photo);
+                      return beautyResult.future;
+                    },
                   ),
                 ),
               ),
@@ -153,5 +165,60 @@ void main() {
     photos = photos.sublist(0, 1);
     await open(tester);
     expect(find.text('Foto'), findsOneWidget);
+  });
+
+  bool enabled(WidgetTester tester, String key) =>
+      tester.widget<ButtonStyleButton>(find.byKey(Key(key))).enabled;
+
+  testWidgets('beauty opens the editor for the photo on screen and the '
+      'screen is busy until it returns', (tester) async {
+    await open(tester);
+    await swipe(tester, -300);
+    await tester.tap(find.byKey(const Key('photo-beauty')));
+    await tester.pump();
+    expect(beautified, [photos[1]]);
+
+    final beauty = tester.widget<IconButton>(
+      find.byKey(const Key('photo-beauty')),
+    );
+    expect(beauty.onPressed, isNull);
+    expect(enabled(tester, 'photo-save'), isFalse);
+    expect(enabled(tester, 'photo-delete'), isFalse);
+
+    beautyResult.complete(null);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<IconButton>(find.byKey(const Key('photo-beauty')))
+          .onPressed,
+      isNotNull,
+    );
+    expect(enabled(tester, 'photo-save'), isTrue);
+  });
+
+  testWidgets('an edited photo is read again and can be saved again', (
+    tester,
+  ) async {
+    await open(tester);
+    await tester.tap(find.byKey(const Key('photo-save')));
+    await tester.pumpAndSettle();
+    expect(find.text('Guardado'), findsOneWidget);
+    final before = tester.element(image(0));
+
+    await tester.tap(find.byKey(const Key('photo-beauty')));
+    await tester.pump();
+    // What the editor does once it rewrote the file.
+    await PhotoRevisions.instance.markEdited(photos[0]);
+    beautyResult.complete(true);
+    await tester.pumpAndSettle();
+
+    expect(image(0), findsOneWidget);
+    expect(
+      tester.element(image(0)),
+      isNot(same(before)),
+      reason: 'a new Image resolves the rewritten file',
+    );
+    expect(find.text('Guardado'), findsNothing);
+    expect(enabled(tester, 'photo-save'), isTrue);
   });
 }

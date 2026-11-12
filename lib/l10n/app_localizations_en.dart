@@ -513,4 +513,205 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get teleprompterVoiceFollow => 'Follow my voice';
+
+  @override
+  String get beautyEdit => 'Beauty';
+
+  @override
+  String get beautyTabRetouch => 'Retouch';
+
+  @override
+  String get beautyTabFace => 'Face';
+
+  @override
+  String get beautyTabFeatures => 'Features';
+
+  @override
+  String get beautyTabMakeup => 'Makeup';
+
+  @override
+  String get beautyTabLooks => 'Looks';
+
+  @override
+  String get beautySmooth => 'Smooth';
+
+  @override
+  String get beautyBlemishesAi => 'Blemishes (AI)';
+
+  @override
+  String get beautyClarity => 'Clarity';
+
+  @override
+  String get beautyBrightEyes => 'Bright eyes';
+
+  @override
+  String get beautyDarkCircles => 'Dark circles';
+
+  @override
+  String get beautySmileLines => 'Smile lines';
+
+  @override
+  String get beautyTeeth => 'Teeth';
+
+  @override
+  String get beautyFaceSlim => 'Slim';
+
+  @override
+  String get beautySmallFace => 'Small face';
+
+  @override
+  String get beautyVShape => 'V shape';
+
+  @override
+  String get beautyFaceWidth => 'Width';
+
+  @override
+  String get beautyCheekbones => 'Cheekbones';
+
+  @override
+  String get beautyJaw => 'Jaw';
+
+  @override
+  String get beautyChin => 'Chin';
+
+  @override
+  String get beautyShorten => 'Shorten';
+
+  @override
+  String get beautyForehead => 'Forehead';
+
+  @override
+  String get beautyUpperThird => 'Upper third';
+
+  @override
+  String get beautyMiddleThird => 'Middle third';
+
+  @override
+  String get beautyLowerThird => 'Lower third';
+
+  @override
+  String get beautyEyeSize => 'Eyes: size';
+
+  @override
+  String get beautyEyeDistance => 'Eyes: distance';
+
+  @override
+  String get beautyEyeHeight => 'Eyes: height';
+
+  @override
+  String get beautyEyeSlant => 'Eyes: slant';
+
+  @override
+  String get beautyEyeInnerCorner => 'Eyes: inner corner';
+
+  @override
+  String get beautyNoseWidth => 'Nose: width';
+
+  @override
+  String get beautyNoseBridge => 'Nose: bridge';
+
+  @override
+  String get beautyNoseLength => 'Nose: length';
+
+  @override
+  String get beautyNoseRoot => 'Nose: root';
+
+  @override
+  String get beautyNoseTip => 'Nose: tip';
+
+  @override
+  String get beautyMouthSize => 'Mouth: size';
+
+  @override
+  String get beautyMouthWidth => 'Mouth: width';
+
+  @override
+  String get beautyMouthHeight => 'Mouth: height';
+
+  @override
+  String get beautySmile => 'Smile';
+
+  @override
+  String get beautyLips => 'Lips';
+
+  @override
+  String get beautyMouthLopsided => 'Crooked mouth';
+
+  @override
+  String get beautyBrowHeight => 'Brows: height';
+
+  @override
+  String get beautyBrowDistance => 'Brows: distance';
+
+  @override
+  String get beautyBrowTilt => 'Brows: tilt';
+
+  @override
+  String get beautyBrowArch => 'Brows: arch';
+
+  @override
+  String get beautyMkLips => 'Lipstick';
+
+  @override
+  String get beautyMkBlush => 'Blush';
+
+  @override
+  String get beautyMkEyeshadow => 'Eyeshadow';
+
+  @override
+  String get beautyMkEyeliner => 'Eyeliner';
+
+  @override
+  String get beautyMkBrows => 'Brows';
+
+  @override
+  String get beautyMkContour => 'Contour';
+
+  @override
+  String get beautyMkHighlight => 'Highlighter';
+
+  @override
+  String get beautyPresetNatural => 'Natural';
+
+  @override
+  String get beautyPresetSoftGlam => 'Soft Glam';
+
+  @override
+  String get beautyPresetGentleman => 'Gentleman';
+
+  @override
+  String get beautyPresetFoxyEyes => 'Foxy Eyes';
+
+  @override
+  String get beautyAllFaces => 'All';
+
+  @override
+  String beautyFaceN(int number) {
+    return 'Face $number';
+  }
+
+  @override
+  String get beautyDetecting => 'Detecting faces…';
+
+  @override
+  String get beautyNoFaces => 'No faces found: only Clarity applies.';
+
+  @override
+  String get beautySaving => 'Saving…';
+
+  @override
+  String get beautyCompareHint => 'Hold the photo to see the original';
+
+  @override
+  String get beautySaveFailed => 'Couldn\'t save the edited photo.';
+
+  @override
+  String get beautyAiUnavailable =>
+      'AI retouch isn\'t available on this device.';
+
+  @override
+  String get beautyDiscardTitle => 'Discard your edits?';
+
+  @override
+  String get beautyDiscard => 'Discard';
 }

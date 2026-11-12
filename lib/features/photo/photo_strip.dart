@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 
 import '../../brand.dart';
 import '../../l10n/app_localizations.dart';
+import 'photo_revisions.dart';
 
 /// Thumbnails of the photos taken and not saved or deleted yet, shown under
 /// the camera preview in photo mode. Tapping one opens it.
@@ -93,12 +94,18 @@ class _Thumbnail extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  Image.file(
-                    File(photo.thumbnailPath ?? photo.path),
-                    fit: BoxFit.cover,
-                    cacheWidth: 120,
-                    errorBuilder: (_, _, _) =>
-                        const ColoredBox(color: Colors.white24),
+                  // Rebuilt from scratch when the beauty editor rewrites
+                  // the photo (same path, new pixels).
+                  ListenableBuilder(
+                    listenable: PhotoRevisions.instance,
+                    builder: (context, _) => Image.file(
+                      File(photo.thumbnailPath ?? photo.path),
+                      key: ValueKey(PhotoRevisions.instance.of(photo.path)),
+                      fit: BoxFit.cover,
+                      cacheWidth: PhotoRevisions.thumbnailCacheWidth,
+                      errorBuilder: (_, _, _) =>
+                          const ColoredBox(color: Colors.white24),
+                    ),
                   ),
                   if (selected) const ColoredBox(color: Color(0x55FE2C55)),
                   Center(
