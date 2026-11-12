@@ -128,3 +128,10 @@
 - frame_convert.dart copiado de beauty_studio a beauty_engine (conversión BGRA→RGBA en isolate, job plano para no capturar el scope). decodeImageFromPixels → ImageDescriptor.raw (el primero nunca completa en tests).
 - Captura con feedback: _applyLook sin cara → error beautyNoFace; excepción → beautyFailed (banner existente; antes tragado con debugPrint). FaceTracker.swift revisado: detect usa modo IMAGE correcto — la hipótesis del modo quedó descartada; la traza TEMP sigue puesta hasta verificar una captura real.
 - Evidencia: analyze limpio, 223 tests (2 nuevos del overlay con hook processFrame bajo runAsync), build release instalado en iPhone (lanzamiento falló: teléfono bloqueado). Commit 2b504e3.
+
+## [2026-11-11] belleza-en-vivo-5 | efectos del motor en el video grabado (Fase C)
+- Reporte del humano: "no graba el video con el filtro o el makeup".
+- VideoRetoucher.swift: al parar un segmento con efectos activos, lo re-renderiza en background — AVAssetReader decodifica el video (BGRA→RGBA tight con vImage), Dart corre la misma cadena del overlay por frame (landmarker VIDEO con stream propio para no chocar con los timestamps del overlay, FaceTracker one-euro, pipeline síncrono) y lo devuelve; nativo lo encodea con el timestamp ORIGINAL (fps del archivo intactos), copia la pista de AUDIO en passthrough (sin re-encodear), reemplaza el archivo in situ y regenera el thumbnail. El input de audio se crea antes de startWriting (no se pueden añadir después).
+- Protocolo por canal: retouchBegin/Next/Write/Finish/Cancel en bg_camera; servicio Dart VideoRetouchService con progreso 0..1.
+- UI: anillo de progreso rosa en la miniatura del segmento; borrar/reordenar/finalizar bloqueados mientras procesa; fallo → banner errorBeautyVideo y el video queda como se grabó.
+- Evidencia: analyze limpio, 226 tests (3 nuevos del flujo en controller con FakeVideoRetoucher), pod install (archivo Swift nuevo), build release, instalada y LANZADA en iPhone. Pendiente verificación física: grabar con Soft Glam → anillo de progreso → video final con maquillaje Y audio. Commit b94393e.
