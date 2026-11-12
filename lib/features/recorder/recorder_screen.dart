@@ -45,6 +45,13 @@ class _RecorderScreenState extends State<RecorderScreen>
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Voice follow listens in the language the app speaks.
+    _controller.voiceLocale = Localizations.localeOf(context).toLanguageTag();
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) {
       _controller.stopSegment();
@@ -269,26 +276,21 @@ class _RecorderScreenState extends State<RecorderScreen>
                 ),
               // Video only, so it never shares the screen with the countdown.
               if (_controller.teleprompterVisible)
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
+                // The whole preview; its reading line clears the fragment bar
+                // and the torch, and the recorder controls stay on top.
+                Positioned.fill(
                   child: SafeArea(
                     bottom: false,
-                    child: Padding(
-                      // Clears the fragment bar and the torch button.
-                      padding: const EdgeInsets.fromLTRB(16, 56, 16, 0),
-                      child: TeleprompterOverlay(
-                        controller: _controller,
-                        onOpenScripts: _controller.isRecording
-                            ? null
-                            : _openTeleprompter,
-                      ),
+                    child: TeleprompterOverlay(
+                      controller: _controller,
+                      onOpenScripts: _controller.isRecording
+                          ? null
+                          : _openTeleprompter,
                     ),
                   ),
                 ),
-              // Above the teleprompter panel, so the window stays draggable
-              // when the two overlap.
+              // Above the teleprompter, so the window stays draggable over
+              // the script.
               if (preview != null && _controller.dualEnabled)
                 PipOverlay(
                   frameSize: Size(

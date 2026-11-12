@@ -206,7 +206,7 @@
     {
       "id": "teleprompter",
       "nombre": "Teleprompter",
-      "descripcion": "Panel semi-transparente en el tercio superior que muestra un guion con auto-scroll (velocidad y tamaño de letra ajustables, persisten). Biblioteca de guiones guardados + pegado rápido temporal. El scroll arranca al grabar y pausa al detener; arrastre manual con retoma tras 1s. Solo modo video.",
+      "descripcion": "Guion a pantalla completa sobre la preview (sin caja), línea de lectura arriba, controles en columna lateral derecha. Sigue la voz del usuario: reconocimiento 100% en el dispositivo (iOS SFSpeechRecognizer) baja el texto al ritmo del habla; fallback a scroll por velocidad fija (y en Android). Biblioteca de guiones + pegado rápido temporal; ajustes persisten. Solo modo video.",
       "estado": "en-revision",
       "responsable": "Ejecutor-Flutter",
       "criterio": "En iPhone físico: texto corre solo al grabar, arrastre reposiciona, ajustes y guiones persisten tras relanzar, guion rápido se descarta.",

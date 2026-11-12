@@ -41,6 +41,13 @@ class BgCameraPlugin :
 
     /** Where hand readings go while Dart listens to `bg_camera/hands`. Main thread. */
     private var handSink: EventChannel.EventSink? = null
+    private lateinit var speechChannel: EventChannel
+
+    /**
+     * Listener of `bg_camera/speech`. Voice follow is not implemented on Android
+     * yet, so nothing is ever sent; it is kept so listening does not fail.
+     */
+    private var speechSink: EventChannel.EventSink? = null
 
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         context = flutterPluginBinding.applicationContext
@@ -59,6 +66,21 @@ class BgCameraPlugin :
 
                 override fun onCancel(arguments: Any?) {
                     handSink = null
+                }
+            },
+        )
+        speechChannel = EventChannel(flutterPluginBinding.binaryMessenger, "bg_camera/speech")
+        speechChannel.setStreamHandler(
+            object : EventChannel.StreamHandler {
+                override fun onListen(
+                    arguments: Any?,
+                    events: EventChannel.EventSink,
+                ) {
+                    speechSink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    speechSink = null
                 }
             },
         )
@@ -146,6 +168,8 @@ class BgCameraPlugin :
                 it.setHandTracking(call.argument<Boolean>("enabled") ?: false)
                 result.success(null)
             }
+            "setVoiceFollow" ->
+                result.error("speech_unsupported", "Voice follow is not implemented on Android yet", null)
             "importVideo" -> withPipeline(result) { pipeline ->
                 val path = call.argument<String>("path")
                 if (path == null) {
@@ -213,6 +237,8 @@ class BgCameraPlugin :
         worker.shutdown()
         channel.setMethodCallHandler(null)
         handsChannel.setStreamHandler(null)
+        speechChannel.setStreamHandler(null)
+        speechSink = null
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {

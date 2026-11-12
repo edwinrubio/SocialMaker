@@ -50,7 +50,7 @@
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>SocialMaker abre tu galería para elegir una foto o un video de fondo.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>SocialMaker transcribe tu voz en el dispositivo para crear subtítulos.</string>
+	<string>SocialMaker reconoce tu voz en el teléfono para crear subtítulos y para que el teleprompter siga tu lectura. Nada sale de tu dispositivo.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

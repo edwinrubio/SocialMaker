@@ -210,6 +210,23 @@ class FakeBgCamera implements BgCamera {
   @override
   Stream<List<Offset>?> handLandmarks() => hands.stream;
 
+  final voiceFollowCalls = <(bool, String)>[];
+  final speech = StreamController<SpeechUpdate>.broadcast();
+
+  /// Thrown by the next setVoiceFollow(true) when set, e.g. a
+  /// PlatformException with 'speech_unsupported'.
+  Object? voiceFollowError;
+
+  @override
+  Future<void> setVoiceFollow(bool enabled, {String locale = 'en'}) async {
+    voiceFollowCalls.add((enabled, locale));
+    final error = voiceFollowError;
+    if (enabled && error != null) throw error;
+  }
+
+  @override
+  Stream<SpeechUpdate> speechUpdates() => speech.stream;
+
   RecordedSegment? nextImport;
   final imported = <String>[];
 
@@ -1758,6 +1775,216 @@ void main() {
       await controller.setCaptureMode(CaptureMode.video);
       await controller.selectScript(null);
       expect(controller.teleprompterVisible, isFalse, reason: 'no script');
+    });
+  });
+
+  group('voice follow', () {
+    const text = 'Hello there my friends. Today we talk about cameras.';
+
+    Future<void> showScript() async {
+      await controller.setTeleprompterEnabled(true);
+      await controller.setQuickScript(text);
+    }
+
+    /// Lets the async start of voice follow finish.
+    Future<void> settle() => Future<void>.delayed(Duration.zero);
+
+    test('is preferred by default and starts when the script plays', () async {
+      expect(controller.voiceFollowPreferred, isTrue);
+      expect(controller.voiceFollowAvailable, isTrue);
+      await showScript();
+      expect(camera.voiceFollowCalls, isEmpty, reason: 'not playing yet');
+
+      controller.voiceLocale = 'es-MX';
+      controller.toggleTeleprompterPlaying();
+      await settle();
+      expect(camera.voiceFollowCalls, [(true, 'es-MX')]);
+      expect(controller.speechCharIndex, 0);
+
+      camera.speech.add(const SpeechUpdate(words: ['hello', 'there']));
+      await settle();
+      // The last word heard may still change, so it waits.
+      expect(controller.speechCharIndex, text.indexOf('there'));
+      camera.speech.add(
+        const SpeechUpdate(words: ['hello', 'there', 'my', 'friends']),
+      );
+      await settle();
+      expect(controller.speechCharIndex, text.indexOf('friends'));
+
+      controller.toggleTeleprompterPlaying();
+      await settle();
+      expect(camera.voiceFollowCalls.last, (false, 'en'));
+      expect(controller.speechCharIndex, isNull);
+      camera.speech.add(const SpeechUpdate(words: ['today'], reset: true));
+      await settle();
+      expect(controller.speechCharIndex, isNull, reason: 'unsubscribed');
+    });
+
+    test('recording starts it and stopping stops it', () async {
+      await showScript();
+      await controller.startSegment();
+      await settle();
+      expect(camera.voiceFollowCalls, [(true, 'en')]);
+      expect(controller.speechCharIndex, isNotNull);
+      await controller.stopSegment();
+      await settle();
+      expect(camera.voiceFollowCalls.last.$1, isFalse);
+      expect(controller.speechCharIndex, isNull);
+    });
+
+    test('stops on a switch to photo mode', () async {
+      await showScript();
+      controller.toggleTeleprompterPlaying();
+      await settle();
+      await controller.setCaptureMode(CaptureMode.photo);
+      await settle();
+      expect(camera.voiceFollowCalls.last.$1, isFalse);
+      expect(controller.speechCharIndex, isNull);
+    });
+
+    test('stops when the teleprompter is turned off', () async {
+      await showScript();
+      controller.toggleTeleprompterPlaying();
+      await settle();
+      await controller.setTeleprompterEnabled(false);
+      await settle();
+      expect(camera.voiceFollowCalls.last.$1, isFalse);
+      expect(controller.speechCharIndex, isNull);
+    });
+
+    for (final code in ['speech_unsupported', 'speech_denied']) {
+      test('$code falls back to the timed scroll', () async {
+        camera.voiceFollowError = PlatformException(code: code);
+        await showScript();
+        controller.toggleTeleprompterPlaying();
+        await settle();
+        expect(controller.voiceFollowAvailable, isFalse);
+        expect(controller.speechCharIndex, isNull);
+        expect(controller.teleprompterPlaying, isTrue);
+
+        // Not tried again on the next play.
+        controller.toggleTeleprompterPlaying();
+        controller.toggleTeleprompterPlaying();
+        await settle();
+        expect(camera.voiceFollowCalls.where((c) => c.$1), hasLength(1));
+      });
+    }
+
+    test('a missing plugin counts as unavailable', () async {
+      camera.voiceFollowError = MissingPluginException();
+      await showScript();
+      controller.toggleTeleprompterPlaying();
+      await settle();
+      expect(controller.voiceFollowAvailable, isFalse);
+      expect(controller.speechCharIndex, isNull);
+    });
+
+    test('toggling it off stops it and is remembered', () async {
+      await showScript();
+      controller.toggleTeleprompterPlaying();
+      await settle();
+      await controller.toggleVoiceFollow();
+      await settle();
+      expect(controller.voiceFollowPreferred, isFalse);
+      expect(camera.voiceFollowCalls.last.$1, isFalse);
+      expect(controller.speechCharIndex, isNull);
+      expect(settings.values[RecorderController.voiceFollowKey], 'false');
+
+      final next = RecorderController(
+        camera: FakeBgCamera(),
+        settings: settings,
+        photosDirProvider: () async => photosDir,
+        scriptsDirProvider: () async => scriptsDir,
+      );
+      await next.initialize();
+      addTearDown(next.dispose);
+      expect(next.voiceFollowPreferred, isFalse);
+
+      await controller.toggleVoiceFollow();
+      await settle();
+      expect(controller.voiceFollowPreferred, isTrue);
+      expect(camera.voiceFollowCalls.last.$1, isTrue, reason: 'still playing');
+    });
+
+    test('another script while playing starts over on it', () async {
+      await showScript();
+      controller.toggleTeleprompterPlaying();
+      await settle();
+      camera.speech.add(const SpeechUpdate(words: ['hello', 'there']));
+      await settle();
+      expect(controller.speechCharIndex, greaterThan(0));
+
+      await controller.setQuickScript('Hello again everyone');
+      expect(controller.speechCharIndex, 0);
+      // What was heard before does not count against the new script.
+      camera.speech.add(
+        const SpeechUpdate(words: ['hello', 'there', 'hello', 'again']),
+      );
+      await settle();
+      expect(controller.speechCharIndex, 'Hello '.length);
+      expect(camera.voiceFollowCalls.where((c) => c.$1), hasLength(1));
+    });
+
+    test('seekSpeech moves the reading position', () async {
+      await showScript();
+      controller.toggleTeleprompterPlaying();
+      await settle();
+      controller.seekSpeech(text.indexOf('Today'));
+      expect(controller.speechCharIndex, text.indexOf('Today'));
+      camera.speech.add(const SpeechUpdate(words: ['today', 'we']));
+      await settle();
+      expect(controller.speechCharIndex, text.indexOf('we'));
+    });
+
+    test('editing the saved script shown keeps the place', () async {
+      await controller.setTeleprompterEnabled(true);
+      final saved = await controller.saveScript(name: 'Talk', text: text);
+      controller.toggleTeleprompterPlaying();
+      await settle();
+      controller.seekSpeech(text.indexOf('Today'));
+
+      await controller.saveScript(
+        id: saved.id,
+        name: 'Talk',
+        text: '$text And more.',
+      );
+      expect(controller.speechCharIndex, text.indexOf('Today'));
+
+      // Another saved script starts over.
+      await controller.saveScript(name: 'Other', text: 'Fresh start here.');
+      expect(controller.speechCharIndex, 0);
+    });
+
+    test('a passing failure falls back for this play only', () async {
+      camera.voiceFollowError = PlatformException(code: 'speech_unavailable');
+      await showScript();
+      controller.toggleTeleprompterPlaying();
+      await settle();
+      expect(controller.voiceFollowAvailable, isTrue);
+      expect(controller.voiceFollowActive, isFalse, reason: 'timed scroll');
+      expect(controller.speechCharIndex, isNull);
+      await settle();
+      expect(
+        camera.voiceFollowCalls.where((c) => c.$1),
+        hasLength(1),
+        reason: 'no retry while still playing',
+      );
+
+      camera.voiceFollowError = null;
+      controller.toggleTeleprompterPlaying();
+      controller.toggleTeleprompterPlaying();
+      await settle();
+      expect(camera.voiceFollowCalls.where((c) => c.$1), hasLength(2));
+      expect(controller.voiceFollowActive, isTrue);
+      expect(controller.speechCharIndex, 0);
+    });
+
+    test('dispose stops it', () async {
+      await showScript();
+      controller.toggleTeleprompterPlaying();
+      await settle();
+      controller.dispose();
+      expect(camera.voiceFollowCalls.last.$1, isFalse);
     });
   });
 }

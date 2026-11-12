@@ -25,3 +25,11 @@ Decisiones del usuario:
 ## Verificación
 
 `flutter analyze` limpio; `flutter test` 159/159. Pendiente iPhone: scroll al grabar, arrastre+retoma, persistencia tras relanzar, rápido se descarta, modo foto sin panel.
+
+## V2 (mismo día) — pantalla completa + seguir la voz
+
+Feedback del usuario con captura de referencia: (1) guion a pantalla completa sobre la preview, sin caja, con línea de lectura arriba; (2) controles a un costado (columna derecha); (3) el texto baja al ritmo del habla detectando las palabras dichas.
+
+- Nativo iOS: `SpeechFollower.swift` — SFSpeechRecognizer con `requiresOnDeviceRecognition = true` siempre (regla: nada de audio fuera del dispositivo), alimentado con los CMSampleBuffers del audio de la cámara; sesiones recicladas cada 40 s (contador de generación, backoff exponencial hasta 8 s); EventChannel `bg_camera/speech` {words, reset}. Errores: `speech_unsupported` / `speech_denied` (pegajosos), `speech_unavailable` / `speech_cancelled` (transitorios). Android: stub `speech_unsupported` (scroll por tiempo).
+- Dart: `speech_matcher.dart` mapea palabras oídas → índice de carácter en el guion (ventana adelante 8, 2 para palabras ≤3 letras; última palabra parcial retenida hasta confirmarse); overlay persigue el objetivo con TextPainter cacheado (easing); arrastre manual sigue mandando con gracia de 1 s; `teleprompter-voice-follow` persistido (default on), botón mic en la columna.
+- Permiso: NSSpeechRecognitionUsageDescription reutilizado (subtítulos + teleprompter) en 4 archivos.

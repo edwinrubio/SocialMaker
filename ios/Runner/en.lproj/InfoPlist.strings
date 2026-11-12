@@ -2,4 +2,4 @@
 "NSMicrophoneUsageDescription" = "SocialMaker uses the microphone to record your videos' audio.";
 "NSPhotoLibraryAddUsageDescription" = "SocialMaker saves your videos and photos to your gallery.";
 "NSPhotoLibraryUsageDescription" = "SocialMaker opens your gallery so you can pick a background photo or video.";
-"NSSpeechRecognitionUsageDescription" = "SocialMaker transcribes your voice on the device to create subtitles.";
+"NSSpeechRecognitionUsageDescription" = "SocialMaker recognizes your voice on your phone to create subtitles and so the teleprompter can follow your reading. Nothing leaves your device.";

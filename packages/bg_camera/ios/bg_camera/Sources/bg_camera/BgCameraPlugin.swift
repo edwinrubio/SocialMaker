@@ -7,6 +7,13 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
   private var pipeline: CameraPipeline?
   /// Where hand readings go while Dart listens to `bg_camera/hands`.
   private var handSink: FlutterEventSink?
+  /// Live on-device recognition for voice follow; outlives camera
+  /// re-initializations and is attached to each new pipeline.
+  private var speech: SpeechFollower?
+  /// Bumped by every voice-follow enable/disable (and dispose/detach), so a
+  /// permission prompt answered late cannot start a follower nobody wants.
+  private var voiceFollowRequest = 0
+  private let speechStream = SpeechStreamHandler()
 
   init(textures: FlutterTextureRegistry) {
     self.textures = textures
@@ -18,6 +25,14 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     registrar.addMethodCallDelegate(instance, channel: channel)
     FlutterEventChannel(name: "bg_camera/hands", binaryMessenger: registrar.messenger())
       .setStreamHandler(instance)
+    instance.speechStream.onCancel = { [weak instance] in instance?.stopVoiceFollow() }
+    FlutterEventChannel(name: "bg_camera/speech", binaryMessenger: registrar.messenger())
+      .setStreamHandler(instance.speechStream)
+  }
+
+  public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
+    stopVoiceFollow()
+    dispose()
   }
 
   public func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink)
@@ -135,6 +150,10 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
         $0.setHandTracking(args["enabled"] as? Bool ?? false)
         result(nil)
       }
+    case "setVoiceFollow":
+      setVoiceFollow(
+        enabled: args["enabled"] as? Bool ?? false, localeId: args["locale"] as? String ?? "en",
+        result: result)
     case "importVideo":
       guard let path = args["path"] as? String else {
         result(FlutterError(code: "import_failed", message: "Missing path", details: nil))
@@ -196,6 +215,7 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
         }
       }
     case "dispose":
+      stopVoiceFollow()
       dispose()
       result(nil)
     default:
@@ -219,6 +239,7 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
       // NSNull, not a nil Optional: the codec reads it as null.
       self?.handSink?(reading ?? NSNull())
     }
+    pipeline.speech = speech
     self.pipeline = pipeline
     result([
       "textureId": pipeline.textureId,
@@ -314,7 +335,73 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
   }
 
   private func dispose() {
+    pipeline?.speech = nil
     pipeline?.stop()
     pipeline = nil
+  }
+
+  private func setVoiceFollow(enabled: Bool, localeId: String, result: @escaping FlutterResult) {
+    guard enabled else {
+      stopVoiceFollow()
+      result(nil)
+      return
+    }
+    voiceFollowRequest += 1
+    let request = voiceFollowRequest
+    SpeechFollower.authorize { [weak self] granted in
+      // Superseded while the permission prompt was up (disabled, enabled
+      // again, disposed): reply, but leave the current state alone.
+      guard let self, self.voiceFollowRequest == request else {
+        result(
+          FlutterError(
+            code: "speech_cancelled", message: "Voice follow request was superseded", details: nil))
+        return
+      }
+      do {
+        guard granted else { throw SpeechFollowError.denied }
+        let follower = self.speech ?? SpeechFollower()
+        follower.onWords = { [weak self] words, reset in
+          self?.speechStream.sink?(["words": words, "reset": reset])
+        }
+        try follower.start(localeId: localeId)
+        self.speech = follower
+        self.pipeline?.speech = follower
+        result(nil)
+      } catch let error as SpeechFollowError {
+        self.stopVoiceFollow()
+        result(FlutterError(code: error.code, message: error.localizedDescription, details: nil))
+      } catch {
+        self.stopVoiceFollow()
+        result(
+          FlutterError(code: "speech_unsupported", message: error.localizedDescription, details: nil))
+      }
+    }
+  }
+
+  private func stopVoiceFollow() {
+    voiceFollowRequest += 1
+    pipeline?.speech = nil
+    speech?.stop()
+    speech = nil
+  }
+}
+
+/// Hands `bg_camera/speech` events to Dart; cancelling the stream turns
+/// voice follow off.
+private final class SpeechStreamHandler: NSObject, FlutterStreamHandler {
+  var sink: FlutterEventSink?
+  var onCancel: (() -> Void)?
+
+  func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink)
+    -> FlutterError?
+  {
+    sink = events
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    sink = nil
+    onCancel?()
+    return nil
   }
 }

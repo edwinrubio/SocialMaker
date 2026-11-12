@@ -510,4 +510,7 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get teleprompterNoScript =>
       'No script chosen yet. Paste one or create a new one.';
+
+  @override
+  String get teleprompterVoiceFollow => 'Follow my voice';
 }

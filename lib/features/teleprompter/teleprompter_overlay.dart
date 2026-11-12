@@ -4,13 +4,18 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
+import '../../brand.dart';
 import '../../l10n/app_localizations.dart';
 import '../recorder/recorder_controller.dart';
 
-/// The selected script in a see-through panel near the front camera. It
-/// scrolls by itself at [RecorderController.teleprompterSpeed] while
-/// [RecorderController.teleprompterPlaying]; the user can also drag it, which
-/// pauses the automatic scroll until [resumeDelay] after letting go.
+/// The selected script over the whole camera preview, with a thin reading
+/// line near the top and its buttons in a column on the right edge.
+///
+/// While [RecorderController.teleprompterPlaying] the text scrolls by itself:
+/// toward the spoken words while [RecorderController.voiceFollowActive]
+/// (see [RecorderController.speechCharIndex]), else at [RecorderController.teleprompterSpeed]. The user
+/// can also drag it, which holds the automatic scroll until [resumeDelay]
+/// after letting go.
 class TeleprompterOverlay extends StatefulWidget {
   const TeleprompterOverlay({
     super.key,
@@ -27,8 +32,22 @@ class TeleprompterOverlay extends StatefulWidget {
   /// How long after a drag the automatic scroll waits to resume.
   final Duration resumeDelay;
 
-  /// Share of the screen height the panel takes.
-  static const heightFactor = 0.3;
+  /// Where the reading line sits, as a share of the height...
+  static const readingLineFactor = 0.12;
+
+  /// ...but never higher than this, so it clears the fragment bar and the
+  /// torch.
+  static const minReadingLineTop = 76.0;
+
+  /// Text margins; the right one leaves room for the button column.
+  static const textLeft = 16.0;
+  static const textRight = 72.0;
+
+  /// How fast voice follow closes the gap to the spoken word, per second.
+  static const chaseRate = 4.0;
+
+  static double readingLineTop(double height) =>
+      math.max(minReadingLineTop, height * readingLineFactor);
 
   @override
   State<TeleprompterOverlay> createState() => _TeleprompterOverlayState();
@@ -50,6 +69,17 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
   String? _scriptId;
   String? _text;
 
+  /// Voice follow was steering on the last controller change.
+  bool _voiceMode = false;
+
+  /// The text as laid out on screen, to find where a char sits; rebuilt when
+  /// any of [_layoutKey] changes.
+  TextPainter? _painter;
+  Object? _layoutKey;
+  TextStyle _style = const TextStyle();
+  TextScaler _scaler = TextScaler.noScaling;
+  double _textWidth = 0;
+
   RecorderController get _c => widget.controller;
 
   @override
@@ -57,6 +87,7 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
     super.initState();
     _scriptId = _c.selectedScriptId;
     _text = _c.activeScriptText;
+    _voiceMode = _c.speechCharIndex != null;
     _c.addListener(_onControllerChanged);
     _syncTicker();
   }
@@ -77,6 +108,7 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
     _resume?.cancel();
     _ticker.dispose();
     _scroll.dispose();
+    _painter?.dispose();
     super.dispose();
   }
 
@@ -85,9 +117,10 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
     if (mounted) setState(() {});
   }
 
-  /// Back to the top for another script, and the ticker in step. Editing a
-  /// saved script in place keeps the reading position; pasting a new quick
-  /// text counts as another script.
+  /// Back to the top for another script, voice follow told where the reader
+  /// is when it starts, and the ticker in step. Editing a saved script in
+  /// place keeps the reading position; pasting a new quick text counts as
+  /// another script.
   void _followController() {
     final id = _c.selectedScriptId;
     final text = _c.activeScriptText;
@@ -95,6 +128,11 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
     _scriptId = id;
     _text = text;
     if (changed && _scroll.hasClients) _scroll.jumpTo(0);
+    final voice = _c.speechCharIndex != null;
+    final started = voice && !_voiceMode;
+    _voiceMode = voice;
+    // Voice follow picks up from wherever the text is now.
+    if (started && !changed) _seekSpeechHere();
     _syncTicker();
   }
 
@@ -114,11 +152,69 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
     _lastTick = elapsed;
     if (!_scroll.hasClients || dt <= 0) return;
     final position = _scroll.position;
+    if (_c.voiceFollowActive) {
+      // Still starting: hold still rather than run off on the clock.
+      final charIndex = _c.speechCharIndex;
+      if (charIndex == null) return;
+      final target = _offsetOf(charIndex)
+          ?.clamp(0.0, position.maxScrollExtent)
+          .toDouble();
+      if (target == null) return;
+      final gap = target - position.pixels;
+      if (gap.abs() < 0.5) {
+        if (gap != 0) _scroll.jumpTo(target);
+        return;
+      }
+      final step = gap * math.min(1.0, dt * TeleprompterOverlay.chaseRate);
+      _scroll.jumpTo(position.pixels + step);
+      return;
+    }
     final next = math.min(
       position.pixels + _c.teleprompterSpeed * dt,
       position.maxScrollExtent,
     );
     if (next > position.pixels) _scroll.jumpTo(next);
+  }
+
+  /// The laid-out text, or null before the first layout.
+  TextPainter? _layout() {
+    if (_textWidth <= 0) return null;
+    final text = _c.activeScriptText ?? '';
+    final key = (text, _style, _scaler, _textWidth);
+    if (_painter == null || key != _layoutKey) {
+      _painter?.dispose();
+      _painter = TextPainter(
+        text: TextSpan(text: text, style: _style),
+        textDirection: Directionality.of(context),
+        textScaler: _scaler,
+      )..layout(maxWidth: _textWidth);
+      _layoutKey = key;
+    }
+    return _painter;
+  }
+
+  /// The scroll offset that puts [charIndex]'s line on the reading line (the
+  /// text's top padding equals the line's height, so it is the line's top).
+  double? _offsetOf(int charIndex) {
+    final painter = _layout();
+    if (painter == null) return null;
+    final length = (_c.activeScriptText ?? '').length;
+    double caretY(int offset) =>
+        painter.getOffsetForCaret(TextPosition(offset: offset), Rect.zero).dy;
+    // The caret sits a little below its line's top (line height leading);
+    // the same on every line, so measured against the first.
+    return caretY(charIndex.clamp(0, length)) - caretY(0);
+  }
+
+  /// Tells voice follow which word is on the reading line now.
+  void _seekSpeechHere() {
+    if (_c.speechCharIndex == null || !_scroll.hasClients) return;
+    final painter = _layout();
+    if (painter == null) return;
+    final position = painter.getPositionForOffset(
+      Offset(0, _scroll.position.pixels + 1),
+    );
+    _c.seekSpeech(position.offset);
   }
 
   bool _onScroll(ScrollNotification notification) {
@@ -130,6 +226,7 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
       _syncTicker();
     } else if (notification is ScrollEndNotification && _dragging) {
       _dragging = false;
+      _seekSpeechHere();
       _resume?.cancel();
       _resume = Timer(widget.resumeDelay, () {
         _resume = null;
@@ -141,52 +238,99 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
 
   void _restart() {
     if (_scroll.hasClients) _scroll.jumpTo(0);
+    if (_c.speechCharIndex != null) _c.seekSpeech(0);
   }
 
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final c = _c;
-    final height =
-        MediaQuery.sizeOf(context).height * TeleprompterOverlay.heightFactor;
-    return Container(
+    final textStyle = TextStyle(
+      color: Colors.white,
+      fontSize: c.teleprompterFontSize,
+      height: 1.3,
+      fontWeight: FontWeight.w700,
+      shadows: const [Shadow(blurRadius: 6, color: Colors.black87)],
+    );
+    _style = DefaultTextStyle.of(context).style.merge(textStyle);
+    _scaler = MediaQuery.textScalerOf(context);
+    return LayoutBuilder(
       key: const Key('teleprompter-panel'),
-      height: height,
-      decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          Expanded(
-            child: NotificationListener<ScrollNotification>(
-              onNotification: _onScroll,
-              child: SingleChildScrollView(
-                key: const Key('teleprompter-scroll'),
-                controller: _scroll,
-                physics: const ClampingScrollPhysics(),
-                // The first line starts at the panel's bottom edge and
-                // scrolls up into view.
-                padding: EdgeInsets.fromLTRB(16, height, 16, 16),
-                child: Text(
-                  c.activeScriptText ?? '',
-                  key: const Key('teleprompter-text'),
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: c.teleprompterFontSize,
-                    height: 1.4,
-                    fontWeight: FontWeight.w600,
-                    shadows: const [Shadow(blurRadius: 4)],
+      builder: (context, constraints) {
+        final height = constraints.maxHeight;
+        final lineTop = TeleprompterOverlay.readingLineTop(height);
+        _textWidth = math.max(
+          0,
+          constraints.maxWidth -
+              TeleprompterOverlay.textLeft -
+              TeleprompterOverlay.textRight,
+        );
+        return Stack(
+          children: [
+            Positioned.fill(
+              // Lines already read fade out above the reading line.
+              child: ShaderMask(
+                blendMode: BlendMode.dstIn,
+                shaderCallback: (rect) => LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: const [Colors.white24, Colors.white],
+                  stops: [0, (lineTop / rect.height).clamp(0.0, 1.0)],
+                ).createShader(rect),
+                child: NotificationListener<ScrollNotification>(
+                  onNotification: _onScroll,
+                  child: SingleChildScrollView(
+                    key: const Key('teleprompter-scroll'),
+                    controller: _scroll,
+                    physics: const ClampingScrollPhysics(),
+                    // The first line starts on the reading line; the room
+                    // below lets the last one scroll up to it.
+                    padding: EdgeInsets.fromLTRB(
+                      TeleprompterOverlay.textLeft,
+                      lineTop,
+                      TeleprompterOverlay.textRight,
+                      height,
+                    ),
+                    child: Text(
+                      c.activeScriptText ?? '',
+                      key: const Key('teleprompter-text'),
+                      style: textStyle,
+                    ),
                   ),
                 ),
               ),
             ),
-          ),
-          if (_showSliders) _sliders(l),
-          _controls(l),
-        ],
-      ),
+            Positioned(
+              key: const Key('teleprompter-reading-line'),
+              top: lineTop - 4,
+              left: TeleprompterOverlay.textLeft,
+              right: TeleprompterOverlay.textRight,
+              height: 2,
+              child: IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: Brand.pink.withValues(alpha: 0.85),
+                    borderRadius: BorderRadius.circular(1),
+                  ),
+                ),
+              ),
+            ),
+            Positioned(
+              right: 8,
+              top: 0,
+              bottom: 0,
+              child: Center(child: _controls(l)),
+            ),
+            if (_showSliders)
+              Positioned(
+                right: TeleprompterOverlay.textRight - 8,
+                top: 0,
+                bottom: 0,
+                child: Center(child: _sliders(l)),
+              ),
+          ],
+        );
+      },
     );
   }
 
@@ -198,17 +342,23 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
       required String tooltip,
       required VoidCallback? onPressed,
       bool active = false,
-    }) => IconButton(
-      key: key,
-      tooltip: tooltip,
-      onPressed: onPressed,
-      visualDensity: VisualDensity.compact,
-      color: active ? Theme.of(context).colorScheme.primary : Colors.white,
-      disabledColor: Colors.white30,
-      icon: Icon(icon),
+    }) => Padding(
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      child: IconButton(
+        key: key,
+        tooltip: tooltip,
+        onPressed: onPressed,
+        isSelected: active,
+        style: IconButton.styleFrom(
+          backgroundColor: Colors.black38,
+          foregroundColor: active ? Brand.pink : Colors.white,
+          disabledForegroundColor: Colors.white30,
+        ),
+        icon: Icon(icon),
+      ),
     );
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+    return Column(
+      mainAxisSize: MainAxisSize.min,
       children: [
         button(
           key: const Key('teleprompter-play'),
@@ -224,6 +374,14 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
           tooltip: l.teleprompterRestart,
           onPressed: _restart,
         ),
+        if (c.voiceFollowAvailable)
+          button(
+            key: const Key('teleprompter-voice'),
+            icon: c.voiceFollowPreferred ? Icons.mic : Icons.mic_off,
+            tooltip: l.teleprompterVoiceFollow,
+            active: c.voiceFollowPreferred,
+            onPressed: c.toggleVoiceFollow,
+          ),
         button(
           key: const Key('teleprompter-tune'),
           icon: Icons.tune,
@@ -252,13 +410,14 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
       required double max,
       required Future<void> Function(double, {bool done}) onChanged,
     }) => Row(
+      mainAxisSize: MainAxisSize.min,
       children: [
-        const SizedBox(width: 12),
         Tooltip(
           message: label,
           child: Icon(icon, size: 20, color: Colors.white70),
         ),
-        Expanded(
+        SizedBox(
+          width: 180,
           child: Slider(
             key: key,
             value: value.clamp(min, max).toDouble(),
@@ -271,28 +430,37 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
         ),
       ],
     );
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        row(
-          key: const Key('teleprompter-speed'),
-          icon: Icons.speed,
-          label: l.teleprompterSpeed,
-          value: c.teleprompterSpeed,
-          min: RecorderController.minTeleprompterSpeed,
-          max: RecorderController.maxTeleprompterSpeed,
-          onChanged: c.setTeleprompterSpeed,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: Colors.black54,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            row(
+              key: const Key('teleprompter-speed'),
+              icon: Icons.speed,
+              label: l.teleprompterSpeed,
+              value: c.teleprompterSpeed,
+              min: RecorderController.minTeleprompterSpeed,
+              max: RecorderController.maxTeleprompterSpeed,
+              onChanged: c.setTeleprompterSpeed,
+            ),
+            row(
+              key: const Key('teleprompter-font'),
+              icon: Icons.format_size,
+              label: l.teleprompterFontSize,
+              value: c.teleprompterFontSize,
+              min: RecorderController.minTeleprompterFontSize,
+              max: RecorderController.maxTeleprompterFontSize,
+              onChanged: c.setTeleprompterFontSize,
+            ),
+          ],
         ),
-        row(
-          key: const Key('teleprompter-font'),
-          icon: Icons.format_size,
-          label: l.teleprompterFontSize,
-          value: c.teleprompterFontSize,
-          min: RecorderController.minTeleprompterFontSize,
-          max: RecorderController.maxTeleprompterFontSize,
-          onChanged: c.setTeleprompterFontSize,
-        ),
-      ],
+      ),
     );
   }
 }

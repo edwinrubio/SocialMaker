@@ -957,6 +957,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No script chosen yet. Paste one or create a new one.'**
   String get teleprompterNoScript;
+
+  /// No description provided for @teleprompterVoiceFollow.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow my voice'**
+  String get teleprompterVoiceFollow;
 }
 
 class _AppLocalizationsDelegate

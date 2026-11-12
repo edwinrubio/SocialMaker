@@ -171,6 +171,22 @@ final class CameraPipeline: NSObject, FlutterTexture,
   /// The microphone's own queue: reconfiguring the session on `queue` (e.g.
   /// switching cameras) must not hold up audio, or samples get dropped.
   private let audioQueue = DispatchQueue(label: "bg_camera.audio")
+  /// Live speech recognition fed with every microphone sample while set
+  /// (voice follow). Set on main, read from `audioQueue`.
+  var speech: SpeechFollower? {
+    get {
+      speechLock.lock()
+      defer { speechLock.unlock() }
+      return _speech
+    }
+    set {
+      speechLock.lock()
+      _speech = newValue
+      speechLock.unlock()
+    }
+  }
+  private var _speech: SpeechFollower?
+  private let speechLock = NSLock()
   private var pendingStart = false
 
   /// Looks for a hand in the main camera while on (see `setHandTracking`).
@@ -547,6 +563,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
     // By type: `audioOutput` itself is replaced on `queue`.
     if output is AVCaptureAudioDataOutput {
       writer?.appendAudio(sampleBuffer)
+      speech?.append(sampleBuffer)
       return
     }
     guard let cameraBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
@@ -598,7 +615,10 @@ final class CameraPipeline: NSObject, FlutterTexture,
             if self.dual { self.latestPip = buffer }
             self.process(buffer, at: time)
           },
-          onAudio: { [weak self] sample in self?.writer?.appendAudio(sample) })
+          onAudio: { [weak self] sample in
+            self?.writer?.appendAudio(sample)
+            self?.speech?.append(sample)
+          })
       else { throw CameraError.noDevice }
       simulatorFeed = feed
 

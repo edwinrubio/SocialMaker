@@ -474,12 +474,19 @@ void main() {
       await showScript(tester);
       expect(find.byType(TeleprompterOverlay), findsOneWidget);
       expect(find.text('Hello there'), findsOneWidget);
-      // Below the fragment bar and the torch, in the top part.
+      // Over the whole preview; the reading line clears the fragment bar
+      // and the torch, and the script's buttons sit on the right edge.
+      final screen = tester.getRect(find.byType(Scaffold));
       final panel = tester.getRect(find.byKey(const Key('teleprompter-panel')));
+      expect(panel.size, screen.size);
+      final line = tester.getRect(
+        find.byKey(const Key('teleprompter-reading-line')),
+      );
       final torch = tester.getRect(find.byKey(const Key('torch')));
-      expect(panel.top, greaterThanOrEqualTo(56));
-      expect(panel.bottom, lessThan(tester.view.physicalSize.height / 3 / 2));
-      expect(torch.top, lessThan(panel.top + 16));
+      expect(line.top, greaterThan(torch.bottom));
+      expect(line.top, lessThan(screen.height / 4));
+      final play = tester.getRect(find.byKey(const Key('teleprompter-play')));
+      expect(play.right, greaterThan(screen.right - 64));
 
       // Recording starts the scroll; stopping pauses it.
       await controller.startSegment();

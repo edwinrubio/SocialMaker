@@ -142,5 +142,6 @@
   "teleprompterPlay": "Reproduzir",
   "teleprompterPause": "Pausar",
   "teleprompterRestart": "Voltar ao início",
-  "teleprompterNoScript": "Nenhum roteiro escolhido ainda. Cole um ou crie um novo."
+  "teleprompterNoScript": "Nenhum roteiro escolhido ainda. Cole um ou crie um novo.",
+  "teleprompterVoiceFollow": "Seguir minha voz"
 }

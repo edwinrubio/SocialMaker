@@ -516,4 +516,7 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get teleprompterNoScript =>
       'Nenhum roteiro escolhido ainda. Cole um ou crie um novo.';
+
+  @override
+  String get teleprompterVoiceFollow => 'Seguir minha voz';
 }

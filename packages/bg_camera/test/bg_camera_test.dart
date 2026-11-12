@@ -191,4 +191,66 @@ void main() {
       ],
     });
   });
+
+  test('setVoiceFollow sends the switch and the locale', () async {
+    final camera = BgCamera();
+    await camera.setVoiceFollow(true, locale: 'es-CO');
+    await camera.setVoiceFollow(false);
+    expect(calls.map((c) => c.method), ['setVoiceFollow', 'setVoiceFollow']);
+    expect(calls[0].arguments, {'enabled': true, 'locale': 'es-CO'});
+    expect(calls[1].arguments, {'enabled': false, 'locale': 'en'});
+  });
+
+  test('setVoiceFollow surfaces native errors', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          throw PlatformException(code: 'speech_unsupported');
+        });
+    await expectLater(
+      BgCamera().setVoiceFollow(true, locale: 'xx'),
+      throwsA(
+        isA<PlatformException>().having(
+          (e) => e.code,
+          'code',
+          'speech_unsupported',
+        ),
+      ),
+    );
+  });
+
+  test('speechUpdates parses words and resets', () async {
+    const speech = EventChannel('test/speech');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockStreamHandler(
+          speech,
+          MockStreamHandler.inline(
+            onListen: (arguments, sink) {
+              sink.success({
+                'words': ['Hola', 'a'],
+                'reset': true,
+              });
+              sink.success({
+                'words': ['Hola', 'a', 'todos', 7],
+                'reset': false,
+              });
+              sink.success({'words': null});
+              sink.endOfStream();
+            },
+          ),
+        );
+    addTearDown(
+      () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockStreamHandler(speech, null),
+    );
+
+    final updates = await BgCamera(speechChannel: speech)
+        .speechUpdates()
+        .toList();
+    expect(updates.map((u) => u.words), [
+      ['Hola', 'a'],
+      ['Hola', 'a', 'todos'],
+      <String>[],
+    ]);
+    expect(updates.map((u) => u.reset), [true, false, false]);
+  });
 }

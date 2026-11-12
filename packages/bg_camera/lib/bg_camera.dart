@@ -180,6 +180,22 @@ class CapturedPhoto {
   String toString() => 'CapturedPhoto($path, thumbnail: $thumbnailPath)';
 }
 
+/// What the on-device speech recognizer has heard so far; see
+/// [BgCamera.speechUpdates].
+class SpeechUpdate {
+  const SpeechUpdate({required this.words, this.reset = false});
+
+  /// The words of the current recognition session, oldest first. Later
+  /// updates can rewrite earlier words as the recognizer refines its guess.
+  final List<String> words;
+
+  /// True when a new recognition session started and [words] begins again.
+  final bool reset;
+
+  @override
+  String toString() => 'SpeechUpdate(${words.length} words, reset: $reset)';
+}
+
 /// Camera that segments the person and composites them over a background
 /// natively, so both the preview and the recorded segments already have the
 /// background replaced.
@@ -189,11 +205,15 @@ class BgCamera {
   BgCamera({
     @visibleForTesting MethodChannel? channel,
     @visibleForTesting EventChannel? handsChannel,
+    @visibleForTesting EventChannel? speechChannel,
   }) : _channel = channel ?? const MethodChannel('bg_camera'),
-       _handsChannel = handsChannel ?? const EventChannel('bg_camera/hands');
+       _handsChannel = handsChannel ?? const EventChannel('bg_camera/hands'),
+       _speechChannel =
+           speechChannel ?? const EventChannel('bg_camera/speech');
 
   final MethodChannel _channel;
   final EventChannel _handsChannel;
+  final EventChannel _speechChannel;
 
   /// Asks for camera and microphone access; true when both are granted.
   Future<bool> requestPermissions() async =>
@@ -333,6 +353,37 @@ class BgCamera {
               (event[i + 1] as num).toDouble(),
             ),
         ];
+      });
+
+  /// Starts or stops live on-device speech recognition on the microphone
+  /// feed (nothing ever leaves the phone). [locale] is a BCP-47 tag such as
+  /// 'es' or 'en-US'. Fails with `speech_unsupported` when the device cannot
+  /// recognize on-device in that language, `speech_denied` when the user
+  /// refused the speech permission, `speech_unavailable` when the recognizer
+  /// is momentarily out of service (worth retrying later), and
+  /// `speech_cancelled` when a newer call superseded this one (harmless).
+  Future<void> setVoiceFollow(bool enabled, {String locale = 'en'}) =>
+      _channel.invokeMethod<void>('setVoiceFollow', {
+        'enabled': enabled,
+        'locale': locale,
+      });
+
+  /// While voice follow is on: the words heard so far in the current
+  /// recognition session, oldest first. The recognizer refines its guess, so
+  /// a new list can rewrite earlier words, and [SpeechUpdate.reset] marks a
+  /// fresh session (the recognizer restarts itself every so often).
+  Stream<SpeechUpdate> speechUpdates() =>
+      _speechChannel.receiveBroadcastStream().map((event) {
+        final map = event is Map ? event : const {};
+        final words = map['words'];
+        return SpeechUpdate(
+          words: [
+            if (words is List)
+              for (final w in words)
+                if (w is String) w,
+          ],
+          reset: map['reset'] == true,
+        );
       });
 
   Future<void> startSegment() => _channel.invokeMethod<void>('startSegment');

@@ -515,4 +515,7 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get teleprompterNoScript =>
       'Aún no hay guion elegido. Pega uno o crea uno nuevo.';
+
+  @override
+  String get teleprompterVoiceFollow => 'Seguir mi voz';
 }

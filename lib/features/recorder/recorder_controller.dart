@@ -12,6 +12,7 @@ import '../gestures/gesture_debouncer.dart';
 import '../gestures/hand_gesture.dart';
 import '../settings/settings_store.dart';
 import '../teleprompter/script.dart';
+import '../teleprompter/speech_matcher.dart';
 
 /// What went wrong last; the screen shows it in the user's language.
 enum RecorderError {
@@ -104,6 +105,7 @@ class RecorderController extends ChangeNotifier {
 
   /// '' for the quick script (or nothing), else a saved script's id.
   static const teleprompterScriptIdKey = 'teleprompter-script-id';
+  static const voiceFollowKey = 'teleprompter-voice-follow';
 
   static const minTeleprompterSpeed = 10.0;
   static const maxTeleprompterSpeed = 120.0;
@@ -235,6 +237,37 @@ class RecorderController extends ChangeNotifier {
   bool teleprompterPlaying = false;
 
   bool _teleprompterRestored = false;
+
+  /// The script follows the spoken words instead of a fixed speed while it
+  /// plays; remembered, on by default.
+  bool voiceFollowPreferred = true;
+
+  /// False once this device turned out unable to recognize speech on-device
+  /// (or the user refused it); the timed scroll takes over. Not remembered.
+  bool voiceFollowAvailable = true;
+
+  /// The language spoken to the recognizer, as a BCP-47 tag; the screen sets
+  /// it from the app's locale.
+  String voiceLocale = 'en';
+
+  /// Where the reader is in [activeScriptText] (the char that belongs at the
+  /// reading line) while voice follow runs; null when it does not.
+  int? speechCharIndex;
+
+  /// Voice follow was asked to run (it may still be starting).
+  bool _voiceOn = false;
+
+  /// Voice follow steers the script, or is about to: the timed scroll holds
+  /// off meanwhile.
+  bool get voiceFollowActive => _voiceOn;
+
+  /// Bumped on every start and stop so a late start can tell it is stale.
+  int _voiceGeneration = 0;
+  SpeechMatcher? _matcher;
+  StreamSubscription<SpeechUpdate>? _speech;
+
+  /// Words heard in the current recognition session, for a rebuilt matcher.
+  int _heardWords = 0;
 
   /// The text of the selected script, or null when there is none.
   String? get activeScriptText {
@@ -1102,6 +1135,7 @@ class RecorderController extends ChangeNotifier {
         await settings.read(teleprompterFontSizeKey) ?? '',
       );
       if (fontSize != null) teleprompterFontSize = _clampFontSize(fontSize);
+      voiceFollowPreferred = await settings.read(voiceFollowKey) != 'false';
       final dir = await _scriptsDirProvider();
       final file = File('${dir.path}/$scriptsFileName');
       if (file.existsSync()) {
@@ -1165,6 +1199,132 @@ class RecorderController extends ChangeNotifier {
   void toggleTeleprompterPlaying() {
     teleprompterPlaying = !teleprompterPlaying;
     notifyListeners();
+  }
+
+  /// Turns following the voice on or off and remembers it.
+  Future<void> toggleVoiceFollow() async {
+    voiceFollowPreferred = !voiceFollowPreferred;
+    notifyListeners();
+    await settings.write(voiceFollowKey, '$voiceFollowPreferred');
+  }
+
+  /// Tells voice follow the reader moved to [charIndex] by hand (a drag, the
+  /// restart button, or the text at the reading line when it starts).
+  void seekSpeech(int charIndex) {
+    final matcher = _matcher;
+    if (matcher == null) return;
+    matcher.seek(charIndex);
+    speechCharIndex = matcher.charIndex;
+    notifyListeners();
+  }
+
+  bool get _wantsVoiceFollow =>
+      !_disposed &&
+      teleprompterPlaying &&
+      teleprompterVisible &&
+      voiceFollowPreferred &&
+      voiceFollowAvailable &&
+      !_voiceFailedThisPlay;
+
+  /// The last start failed for a reason that may pass; voice follow is tried
+  /// again on the next play.
+  bool _voiceFailedThisPlay = false;
+
+  /// [selectedScriptId] when [_matcher] was built.
+  String? _matcherScriptId;
+
+  /// Starts or stops voice follow to match the teleprompter's state, and
+  /// keeps the matcher on the script shown. Runs on every notification, so
+  /// every way the state changes is covered.
+  void _syncVoiceFollow() {
+    if (!teleprompterPlaying) _voiceFailedThisPlay = false;
+    final want = _wantsVoiceFollow;
+    if (want && !_voiceOn) {
+      _voiceOn = true;
+      unawaited(_startVoiceFollow(++_voiceGeneration));
+    } else if (!want && _voiceOn) {
+      _stopVoiceFollow();
+    } else if (want && _matcher != null) {
+      final text = activeScriptText ?? '';
+      final old = _matcher!;
+      if (old.text != text) {
+        // Without replaying what was already heard. The saved script being
+        // edited keeps its place (as the overlay keeps its scroll); another
+        // script, or a new quick paste, starts over.
+        final id = selectedScriptId;
+        final matcher = SpeechMatcher(text, heardWords: _heardWords);
+        if (id == _matcherScriptId && id != null && id.isNotEmpty) {
+          matcher.seek(old.charIndex ?? 0);
+        }
+        _matcher = matcher;
+        _matcherScriptId = id;
+        speechCharIndex = matcher.charIndex;
+      }
+    }
+  }
+
+  Future<void> _startVoiceFollow(int generation) async {
+    try {
+      await camera.setVoiceFollow(true, locale: voiceLocale);
+    } on PlatformException catch (e) {
+      if (generation != _voiceGeneration) return;
+      debugPrint('voice follow failed: ${e.code} ${e.message}');
+      _voiceFailed(sticky: _stickyVoiceErrors.contains(e.code));
+      return;
+    } on MissingPluginException {
+      if (generation != _voiceGeneration) return;
+      _voiceFailed(sticky: true);
+      return;
+    }
+    if (generation != _voiceGeneration || _disposed) return;
+    _heardWords = 0;
+    _matcher = SpeechMatcher(activeScriptText ?? '');
+    _matcherScriptId = selectedScriptId;
+    speechCharIndex = _matcher!.charIndex;
+    _speech = camera.speechUpdates().listen(
+      _onSpeech,
+      onError: (Object e) => debugPrint('speech updates failed: $e'),
+    );
+    notifyListeners();
+  }
+
+  /// Errors that will not go away while the app runs.
+  static const _stickyVoiceErrors = {'speech_unsupported', 'speech_denied'};
+
+  /// Falls back to the timed scroll: for the rest of the app session when
+  /// [sticky], else until the script plays again.
+  void _voiceFailed({required bool sticky}) {
+    if (sticky) {
+      voiceFollowAvailable = false;
+    } else {
+      _voiceFailedThisPlay = true;
+    }
+    _voiceOn = false;
+    _matcher = null;
+    speechCharIndex = null;
+    notifyListeners();
+  }
+
+  void _onSpeech(SpeechUpdate update) {
+    final matcher = _matcher;
+    if (matcher == null) return;
+    _heardWords = update.words.length;
+    if (matcher.feed(update)) {
+      speechCharIndex = matcher.charIndex;
+      notifyListeners();
+    }
+  }
+
+  void _stopVoiceFollow() {
+    _voiceOn = false;
+    _voiceGeneration++;
+    _speech?.cancel();
+    _speech = null;
+    _matcher = null;
+    speechCharIndex = null;
+    camera.setVoiceFollow(false).catchError((Object e) {
+      debugPrint('stopping voice follow failed: $e');
+    });
   }
 
   /// Shows the saved script [id] ('' for the quick one, null for none).
@@ -1236,6 +1396,7 @@ class RecorderController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _finishRecordingState();
+    if (_voiceOn) _stopVoiceFollow();
     _hands?.cancel();
     _lastGestureTimer?.cancel();
     _countdownTimer?.cancel();
@@ -1248,7 +1409,9 @@ class RecorderController extends ChangeNotifier {
   /// Async work can finish after the screen is gone.
   @override
   void notifyListeners() {
-    if (!_disposed) super.notifyListeners();
+    if (_disposed) return;
+    _syncVoiceFollow();
+    super.notifyListeners();
   }
 
   void _finishRecordingState() {

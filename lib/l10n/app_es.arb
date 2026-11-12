@@ -142,5 +142,6 @@
   "teleprompterPlay": "Reproducir",
   "teleprompterPause": "Pausar",
   "teleprompterRestart": "Volver al inicio",
-  "teleprompterNoScript": "Aún no hay guion elegido. Pega uno o crea uno nuevo."
+  "teleprompterNoScript": "Aún no hay guion elegido. Pega uno o crea uno nuevo.",
+  "teleprompterVoiceFollow": "Seguir mi voz"
 }

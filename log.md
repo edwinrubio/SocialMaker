@@ -74,3 +74,10 @@
 - Pantalla: panel Positioned sobre preview (video only), PiP por encima para seguir arrastrable; fila en hub de configuración.
 - Revisión (cavecrew): 9 hallazgos, 6 corregidos (clamp toDouble, reset por id, orden PiP, deleteScript archivo-primero, backup JSON corrupto, playing colgado); 3 aceptados (I/O síncrono archivo pequeño, debugPrint en fallo de escritura, rebuild 50ms — subtree chico, layout de Text cacheado).
 - Evidencia: flutter analyze limpio; flutter test 159/159. Pendiente verificación física iPhone.
+
+## [2026-11-11] teleprompter-v2 | pantalla completa + seguir la voz
+- Rediseño por feedback del usuario (screenshot de referencia): texto a pantalla completa sin caja, línea de lectura arriba, controles en columna lateral derecha.
+- Voice follow: SpeechFollower.swift (SFSpeechRecognizer, requiresOnDeviceRecognition siempre true — nada sale del teléfono), alimentado desde AVCaptureAudioDataOutput; sesiones recicladas cada 40s con contador de generación y backoff 1→8s; EventChannel bg_camera/speech. Android: stub speech_unsupported.
+- Dart: speech_matcher.dart (normalización, ventana 8 / 2 para palabras cortas, última palabra parcial retenida hasta confirmarse), controller con preferencia persistida 'teleprompter-voice-follow' (errores transitorios no desactivan; unsupported/denied/missing sí), overlay persigue el caret vía TextPainter cacheado.
+- Revisión (cavecrew): 7 hallazgos (1 rojo: carrera stop-durante-auth), todos corregidos por sus autores; verificado analyze limpio + 194 tests app + 14 plugin.
+- Pendiente verificación física iPhone (reconocimiento no funciona en simulador).
