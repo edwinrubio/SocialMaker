@@ -327,6 +327,7 @@ class _RecorderScreenState extends State<RecorderScreen>
                       onOpenScreenMode: _controller.isRecording
                           ? null
                           : _openPrompterScreen,
+                      autoContrast: true,
                     ),
                   ),
                 ),

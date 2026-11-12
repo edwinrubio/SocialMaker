@@ -86,20 +86,15 @@ class BeautyLiveOverlayState extends State<BeautyLiveOverlay> {
       return;
     }
     final camera = widget.controller.camera;
+    // The controller turns the native frame tap on and off (it is shared
+    // with the prompter's contrast probe); this overlay only listens.
     _subscription = (widget.frames ?? camera.previewFrames()).listen(_onFrame);
-    try {
-      await camera.setPreviewFrames(true);
-    } catch (e) {
-      debugPrint('beauty live: frames unavailable: $e');
-    }
   }
 
   @override
   void dispose() {
     _disposed = true;
     _subscription?.cancel();
-    // Fire-and-forget: the pipeline is shared and must not be disposed.
-    widget.controller.camera.setPreviewFrames(false).catchError((_) {});
     _frame?.dispose();
     super.dispose();
   }

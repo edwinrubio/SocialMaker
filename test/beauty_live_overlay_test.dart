@@ -100,7 +100,8 @@ void main() {
   ) async {
     controller.beautyPhotoParams['skin.blemishes'] = 0.5;
     final state = await pump(tester);
-    expect(camera.previewFramesCalls, [true]);
+    // The frame tap itself is the controller's job now (shared with the
+    // prompter's contrast probe); the overlay only listens.
     expect(find.byType(RawImage), findsNothing);
 
     await tester.runAsync(() => state.processFrame(frame(100)));
@@ -118,7 +119,6 @@ void main() {
     expect(detections.last.$3, greaterThan(detections.first.$3));
 
     await tester.pumpWidget(const SizedBox());
-    expect(camera.previewFramesCalls, [true, false]);
   });
 
   testWidgets('a short frame is dropped without rendering', (tester) async {

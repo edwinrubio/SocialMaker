@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:bg_camera/bg_camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../../brand.dart';
 import '../../l10n/app_localizations.dart';
 import '../recorder/recorder_controller.dart';
+import 'luminance_probe.dart';
 
 /// Colors of the prompter text and chrome; defaults match the over-camera
 /// look (white text with a dark shadow). The screen-only route swaps in its
@@ -60,6 +62,8 @@ class TeleprompterOverlay extends StatefulWidget {
     this.onOpenScripts,
     this.onOpenScreenMode,
     this.style = const TeleprompterStyle(),
+    this.autoContrast = false,
+    this.contrastFrames,
     this.resumeDelay = const Duration(seconds: 1),
   });
 
@@ -73,6 +77,13 @@ class TeleprompterOverlay extends StatefulWidget {
 
   /// Text and chrome colors.
   final TeleprompterStyle style;
+
+  /// Flips the text between light and dark against the live camera frame
+  /// (via the composited-frame tap), for maximum contrast. Over-camera only.
+  final bool autoContrast;
+
+  /// Frames for [autoContrast] in tests; the camera's tap otherwise.
+  final Stream<PreviewFrame>? contrastFrames;
 
   /// How long after a drag the automatic scroll waits to resume.
   final Duration resumeDelay;
@@ -127,6 +138,11 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
 
   RecorderController get _c => widget.controller;
 
+  // Auto contrast: the camera frame's brightness under the text.
+  final _probe = ContrastProbe();
+  StreamSubscription<PreviewFrame>? _frames;
+  Brightness _background = Brightness.dark;
+
   @override
   void initState() {
     super.initState();
@@ -134,6 +150,16 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
     _text = _c.activeScriptText;
     _voiceMode = _c.speechCharIndex != null;
     _c.addListener(_onControllerChanged);
+    if (widget.autoContrast) {
+      _frames = (widget.contrastFrames ?? _c.camera.previewFrames()).listen((
+        frame,
+      ) {
+        final background = _probe.update(frame);
+        if (background != _background && mounted) {
+          setState(() => _background = background);
+        }
+      });
+    }
     _syncTicker();
   }
 
@@ -150,6 +176,7 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
   @override
   void dispose() {
     _c.removeListener(_onControllerChanged);
+    _frames?.cancel();
     _resume?.cancel();
     _ticker.dispose();
     _scroll.dispose();
@@ -291,12 +318,19 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
     final l = AppLocalizations.of(context);
     final c = _c;
     final style = widget.style;
+    // Against a bright camera frame the text flips to dark with a light
+    // outline, and back; hysteresis in the probe keeps it from flickering.
+    final lightBackground = widget.autoContrast && _background == Brightness.light;
+    final textColor = lightBackground ? Colors.black : style.textColor;
+    final textShadow = lightBackground
+        ? const Shadow(blurRadius: 6, color: Colors.white70)
+        : style.textShadow;
     final textStyle = TextStyle(
-      color: style.textColor,
+      color: textColor,
       fontSize: c.teleprompterFontSize,
       height: 1.3,
       fontWeight: FontWeight.w700,
-      shadows: [if (style.textShadow != null) style.textShadow!],
+      shadows: [?textShadow],
     );
     _style = DefaultTextStyle.of(context).style.merge(textStyle);
     _scaler = MediaQuery.textScalerOf(context);

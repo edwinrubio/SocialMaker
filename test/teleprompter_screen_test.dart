@@ -111,6 +111,17 @@ void main() {
     expect(settings.values[RecorderController.prompterThemeKey], 'light');
   });
 
+  test('the frame tap turns on over the camera and off in screen mode', () async {
+    // The prompter over the camera wants frames for the contrast probe.
+    expect(camera.previewFramesCalls.last, isTrue);
+    controller.setPrompterScreenActive(true);
+    await Future<void>.delayed(Duration.zero);
+    expect(camera.previewFramesCalls.last, isFalse);
+    controller.setPrompterScreenActive(false);
+    await Future<void>.delayed(Duration.zero);
+    expect(camera.previewFramesCalls.last, isTrue);
+  });
+
   test('voice follow still runs with the camera suspended', () async {
     await controller.suspendCamera();
     controller.setPrompterScreenActive(true);

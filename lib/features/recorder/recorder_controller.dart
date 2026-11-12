@@ -496,6 +496,8 @@ class RecorderController extends ChangeNotifier {
         // recorded fragments; only a fresh session sweeps leftovers.
         clearLeftovers: segments.isEmpty,
       );
+      // A fresh native pipeline starts with the frame tap off.
+      _previewFramesOn = false;
       if (dualEnabled) {
         await camera.setPictureInPicture(pipRectAt(pipOrigin));
         await camera.setDualCamera(true);
@@ -1745,7 +1747,24 @@ class RecorderController extends ChangeNotifier {
   void notifyListeners() {
     if (_disposed) return;
     _syncVoiceFollow();
+    _syncPreviewFrames();
     super.notifyListeners();
+  }
+
+  /// Whether the native composited-frame tap is on. Two features consume the
+  /// frames (the beauty overlay and the prompter's contrast probe), so the
+  /// controller owns the switch instead of either of them.
+  bool _previewFramesOn = false;
+
+  void _syncPreviewFrames() {
+    final want =
+        preview != null &&
+        (dartBeautyActive || (teleprompterVisible && !prompterScreenActive));
+    if (want == _previewFramesOn) return;
+    _previewFramesOn = want;
+    camera.setPreviewFrames(want).catchError((Object e) {
+      debugPrint('preview frames unavailable: $e');
+    });
   }
 
   void _finishRecordingState() {
