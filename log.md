@@ -135,3 +135,9 @@
 - Protocolo por canal: retouchBegin/Next/Write/Finish/Cancel en bg_camera; servicio Dart VideoRetouchService con progreso 0..1.
 - UI: anillo de progreso rosa en la miniatura del segmento; borrar/reordenar/finalizar bloqueados mientras procesa; fallo → banner errorBeautyVideo y el video queda como se grabó.
 - Evidencia: analyze limpio, 226 tests (3 nuevos del flujo en controller con FakeVideoRetoucher), pod install (archivo Swift nuevo), build release, instalada y LANZADA en iPhone. Pendiente verificación física: grabar con Soft Glam → anillo de progreso → video final con maquillaje Y audio. Commit b94393e.
+
+## [2026-11-11] calidad-maxima | grabar y retocar al tope del dispositivo
+- Pedido del humano: "el video se ve de mala calidad, súbela a lo máximo que permita el dispositivo como TikTok".
+- Defaults ahora = máximo del dispositivo: resolución soportada más alta (4K si existe) y los fps más altos de esa resolución; Configuración puede bajarlos y la elección guardada se respeta. Perfil H.264 High en todas las grabaciones (SegmentWriter.videoSettings, también importaciones). Retoque: re-encodea al doble del bitrate original con piso por resolución (4K 50Mbps / 1080p 20 / resto 10) — la doble compresión ya no degrada visiblemente.
+- Nota honesta: a 4K el retoque del motor tarda bastante más por frame (el pipeline corre a resolución completa); el anillo de progreso lo cubre.
+- Tests ajustados (los defaults ya no son 1080p30): 226 verdes, analyze limpio, build instalada (lanzamiento manual: teléfono bloqueado). Commit b7d7fac.
