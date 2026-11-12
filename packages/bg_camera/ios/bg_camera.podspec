@@ -18,7 +18,12 @@ A new Flutter plugin project.
   # Face landmarks for the beauty editor (Apache 2.0).
   s.dependency 'MediaPipeTasksVision', '~> 1.0'
   s.resource_bundles = {
-    'bg_camera_models' => ['bg_camera/Sources/bg_camera/Resources/face_landmarker.task']
+    'bg_camera_models' => [
+      'bg_camera/Sources/bg_camera/Resources/face_landmarker.task',
+      # Core Image kernels for the live skin chain, precompiled with
+      # `xcrun -sdk iphoneos metal -fcikernel` (see SkinChain.ci.metal).
+      'bg_camera/Sources/bg_camera/SkinChain.ci.metallib',
+    ]
   }
   s.platform = :ios, '16.0'
 

@@ -49,21 +49,34 @@ struct BeautySettings: Equatable {
   /// [skinMask] (white over facial skin), the smoothing stays inside it —
   /// hair, eyes, lips and the background keep their texture; without one
   /// (no face, or no landmarker) the whole frame is smoothed as before.
-  func applied(to image: CIImage, skinMask: CIImage? = nil) -> CIImage {
+  /// When [chain] and [interocular] come along, the beauty_engine retouch
+  /// chain replaces the simple smoothing so the live skin matches the
+  /// photo editor.
+  func applied(
+    to image: CIImage, skinMask: CIImage? = nil, interocular: CGFloat? = nil,
+    chain: SkinChain? = nil
+  ) -> CIImage {
     guard !isIdentity else { return image }
     let extent = image.extent
     var result = image
 
     if smoothing > 0 {
-      result = smoothed(image)
-      if let skinMask {
-        result = result.applyingFilter(
-          "CIBlendWithMask",
-          parameters: [
-            kCIInputBackgroundImageKey: image,
-            kCIInputMaskImageKey: skinMask,
-          ]
-        ).cropped(to: extent)
+      if let chain, let skinMask, let interocular,
+        let retouched = chain.apply(
+          to: image, mask: skinMask, interocular: interocular, intensity: smoothing)
+      {
+        result = retouched
+      } else {
+        result = smoothed(image)
+        if let skinMask {
+          result = result.applyingFilter(
+            "CIBlendWithMask",
+            parameters: [
+              kCIInputBackgroundImageKey: image,
+              kCIInputMaskImageKey: skinMask,
+            ]
+          ).cropped(to: extent)
+        }
       }
     }
 

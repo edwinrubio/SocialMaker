@@ -748,6 +748,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
   /// smoothing stays on facial skin. Touched on `queue` only.
   private let liveFaces = LiveFaceTracker()
   private let skinMasks = SkinMaskBuilder()
+  private let skinChain = SkinChain()
 
   /// Composites one camera frame, shows it and records it. Runs on `queue`.
   private func process(_ cameraBuffer: CVPixelBuffer, at time: CMTime) {
@@ -975,7 +976,18 @@ final class CameraPipeline: NSObject, FlutterTexture,
       ? nil
       : skinMasks.mask(points: liveFaces.points, frameExtent: frame.extent)?
         .aspectFilled(to: extent)
-    let camera = _beauty.applied(to: raw, skinMask: skinMask)
+    // Eye distance in the aspect-filled frame's pixels, for the skin chain.
+    var interocular: CGFloat?
+    if skinMask != nil,
+      let io = SkinMaskBuilder.interocular(
+        points: liveFaces.points, frameSize: frame.extent.size)
+    {
+      let fillScale = max(
+        extent.width / frame.extent.width, extent.height / frame.extent.height)
+      interocular = io * fillScale
+    }
+    let camera = _beauty.applied(
+      to: raw, skinMask: skinMask, interocular: interocular, chain: skinChain)
     // The blur background samples the raw frame: smoothing it first would be
     // wasted work behind an already heavy blur.
     guard withBackground, let background = _background,

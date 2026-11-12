@@ -117,6 +117,16 @@ final class SkinMaskBuilder {
   private var cachedMask: CIImage?
   private var cachedPoints: [CGPoint]?
 
+  /// Eye distance in pixels of a frame of [size], or nil without landmarks.
+  /// Scales the live skin chain's neighbourhoods like the original shaders.
+  static func interocular(points: [CGPoint]?, frameSize: CGSize) -> CGFloat? {
+    guard let points, points.count > leftIris else { return nil }
+    let dx = (points[leftIris].x - points[rightIris].x) * frameSize.width
+    let dy = (points[leftIris].y - points[rightIris].y) * frameSize.height
+    let distance = hypot(dx, dy)
+    return distance > 0 ? distance : nil
+  }
+
   /// The mask as a CIImage covering [frameExtent], or nil without landmarks.
   /// [points] are normalized (0..1, y down) over the frame.
   func mask(points: [CGPoint]?, frameExtent: CGRect) -> CIImage? {
