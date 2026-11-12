@@ -51,7 +51,12 @@ final class SegmentWriter {
       AVVideoCodecKey: AVVideoCodecType.h264,
       AVVideoWidthKey: width,
       AVVideoHeightKey: height,
-      AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: bitRate],
+      AVVideoCompressionPropertiesKey: [
+        AVVideoAverageBitRateKey: bitRate,
+        // High profile compresses visibly better than the baseline default
+        // at the same bit rate.
+        AVVideoProfileLevelKey: AVVideoProfileLevelH264HighAutoLevel,
+      ],
     ]
   }
 

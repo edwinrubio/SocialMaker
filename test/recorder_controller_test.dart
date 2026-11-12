@@ -651,6 +651,8 @@ void main() {
 
   test('4K cannot be picked while dual mode lacks it', () async {
     camera.supported = VideoResolution.values;
+    // Not the (new) 4K default: dual must toggle on at 1080p first.
+    settings.values[RecorderController.resolutionKey] = 'p1080';
     controller = RecorderController(
       camera: camera,
       settings: settings,
@@ -694,6 +696,9 @@ void main() {
   test(
     'frame rate: saved, applied on reopen, lowered when 4K lacks it',
     () async {
+      // The default is now the device's best (60 here): start lower so the
+      // change below actually reopens the camera.
+      await controller.changeFrameRate(VideoFrameRate.fps30);
       await record(const Duration(seconds: 1));
       await controller.changeFrameRate(VideoFrameRate.fps60);
       expect(controller.segments, isEmpty);

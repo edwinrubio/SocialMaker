@@ -52,7 +52,11 @@ final class VideoRetoucher {
       reader.add(output)
 
       writer = try AVAssetWriter(outputURL: tmpURL, fileType: .mp4)
-      let bitRate = track.estimatedDataRate > 0 ? Int(track.estimatedDataRate) : 8_000_000
+      // Re-encoding compresses twice: a generous bit rate (double the
+      // original, floored per resolution) keeps the retouched file from
+      // looking worse than the plain recording.
+      let floor = width * height >= 3840 * 2160 / 2 ? 50_000_000 : height >= 1080 || width >= 1080 ? 20_000_000 : 10_000_000
+      let bitRate = max(Int(track.estimatedDataRate) * 2, floor)
       videoInput = AVAssetWriterInput(
         mediaType: .video,
         outputSettings: SegmentWriter.videoSettings(

@@ -1616,7 +1616,8 @@ class RecorderController extends ChangeNotifier {
     _ticker?.cancel();
   }
 
-  /// The saved choice if this device supports it, else the best up to 1080p.
+  /// The saved choice if this device supports it, else the device's best
+  /// (the settings sheet can always lower it).
   VideoResolution _pickResolution(String? saved) {
     final supported = supportedResolutions.isEmpty
         ? const [VideoResolution.p720]
@@ -1624,16 +1625,14 @@ class RecorderController extends ChangeNotifier {
     for (final candidate in supported) {
       if (candidate.name == saved) return candidate;
     }
-    return supported.lastWhere(
-      (r) => r.index <= VideoResolution.p1080.index,
-      orElse: () => supported.first,
-    );
+    return supported.last;
   }
 
-  /// [saved] if available at the current resolution, else the highest
-  /// rate up to it (30 fps when nothing was saved).
+  /// [saved] if available at the current resolution, else the highest rate
+  /// up to it; nothing saved picks the resolution's best.
   VideoFrameRate _pickFrameRate(String? saved) {
     final available = frameRatesFor(resolution);
+    if (saved == null) return available.last;
     final wanted = VideoFrameRate.values.firstWhere(
       (r) => r.name == saved,
       orElse: () => VideoFrameRate.fps30,
