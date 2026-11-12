@@ -531,7 +531,7 @@ class CameraPipeline(
             }
         Canvas(bitmap).drawBitmap(frame, matrix, facePaint)
         val points = tracker.track(bitmap, timestampMs)
-        renderer.setFace(points?.copyOf(), tracker.yaw)
+        renderer.setFace(points?.copyOf(), tracker.yaw, timestampMs)
     }
 
     private fun trackHand(

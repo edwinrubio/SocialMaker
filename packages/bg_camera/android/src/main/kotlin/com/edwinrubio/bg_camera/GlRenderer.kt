@@ -105,6 +105,7 @@ class GlRenderer(
     private var engineColors: Map<String, Int> = emptyMap()
     private var facePoints: FloatArray? = null
     private var faceYaw = 0f
+    private var faceAtMs = 0L
     private val engineActive get() = engineParams.isNotEmpty()
     /**
      * The beautified main frame and window. Separate targets: their sizes
@@ -283,9 +284,11 @@ class GlRenderer(
     fun setFace(
         points: FloatArray?,
         yaw: Float,
+        atMs: Long,
     ) = handler.post {
         facePoints = points
         faceYaw = yaw
+        faceAtMs = atMs
     }
 
     /** [callback] runs on the GL thread once the encoder is ready, or with the failure. */
@@ -494,7 +497,9 @@ class GlRenderer(
         // engine effects (makeup, reshape, retouch, skin chain) follow on the
         // main frame only, like iOS.
         val beauty = beauty
-        val face = facePoints
+        // Stale landmarks would leave makeup floating where the face was
+        // (the analysis stream can drop to a few fps): expire them.
+        val face = facePoints?.takeIf { android.os.SystemClock.uptimeMillis() - faceAtMs <= FACE_MAX_AGE_MS }
         val engineWork = engineActive && face != null
         var camera = CameraSource(cameraTexture, GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraMatrix)
         var pipCamera = pip?.takeIf { pipScale != null }?.let {
@@ -1009,6 +1014,9 @@ class GlRenderer(
 
         /** Slot of the front camera in dual mode. */
         const val FRONT_SLOT = 1
+
+        /** Landmarks older than this no longer paint (the face left the frame). */
+        const val FACE_MAX_AGE_MS = 600L
 
         // The composited-frame tap for the Dart live overlay.
         const val FRAME_TAP_LONG_SIDE = 768f
