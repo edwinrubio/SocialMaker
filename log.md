@@ -81,3 +81,9 @@
 - Dart: speech_matcher.dart (normalización, ventana 8 / 2 para palabras cortas, última palabra parcial retenida hasta confirmarse), controller con preferencia persistida 'teleprompter-voice-follow' (errores transitorios no desactivan; unsupported/denied/missing sí), overlay persigue el caret vía TextPainter cacheado.
 - Revisión (cavecrew): 7 hallazgos (1 rojo: carrera stop-durante-auth), todos corregidos por sus autores; verificado analyze limpio + 194 tests app + 14 plugin.
 - Pendiente verificación física iPhone (reconocimiento no funciona en simulador).
+
+## [2026-11-11] camara-congelada | diagnóstico y fix de recuperación de sesión
+- Síntoma: "abro la app y se queda bugueada en la cámara" (imagen congelada desde el arranque, botones muertos no — Dart vivo).
+- Diagnóstico por archivo en el contenedor (devicectl copy): 1 frame procesado → AVCaptureSession runtimeError -11800 subyacente 561017449 '!pri' (otra app reteniendo el micrófono con prioridad) → didStopRunning. Sin observers, la sesión moría en silencio.
+- Fix: observeSession()/restartSession() en CameraPipeline.swift — runtimeError reintenta con backoff 1→8s; interruptionEnded rearranca; observers limpiados en stop(). Verificado por el usuario: "ya funciona perfecto" tras cerrar la app que retenía el mic (la sesión revive sola).
+- Diagnósticos temporales (Diag.swift, heartbeats, contadores, prints en main.dart) eliminados tras la verificación.

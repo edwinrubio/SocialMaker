@@ -260,7 +260,64 @@ final class CameraPipeline: NSObject, FlutterTexture,
     session.commitConfiguration()
 
     textureId = textures.register(self)
+    observeSession()
     queue.async { self.session.startRunning() }
+  }
+
+  /// How many times in a row the session died without a healthy stretch;
+  /// drives the restart backoff. Touched on `queue`.
+  private var sessionRestarts = 0
+  private var sessionObservers: [NSObjectProtocol] = []
+
+  /// Brings the session back when the system takes it down: another app
+  /// holding the microphone with higher priority kills it with a runtime
+  /// error ('!pri'), and interruptions (calls, Siri) pause it. Without this
+  /// the preview freezes on the last composited frame forever.
+  private func observeSession() {
+    for observer in sessionObservers { NotificationCenter.default.removeObserver(observer) }
+    sessionObservers = [
+      NotificationCenter.default.addObserver(
+        forName: AVCaptureSession.runtimeErrorNotification, object: session, queue: nil
+      ) { [weak self] note in
+        NSLog("bg_camera: session runtime error: \(String(describing: note.userInfo))")
+        self?.restartSession()
+      },
+      NotificationCenter.default.addObserver(
+        forName: AVCaptureSession.interruptionEndedNotification, object: session, queue: nil
+      ) { [weak self] _ in
+        NSLog("bg_camera: session interruption ended")
+        guard let self else { return }
+        self.queue.async {
+          self.sessionRestarts = 0
+          if !self.session.isRunning { self.session.startRunning() }
+        }
+      },
+      NotificationCenter.default.addObserver(
+        forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: nil
+      ) { note in
+        NSLog("bg_camera: session interrupted: \(String(describing: note.userInfo))")
+      },
+    ]
+  }
+
+  /// Restarts a session the system stopped, waiting 1, 2, 4... up to 8
+  /// seconds while the cause (say, another app on the microphone) persists.
+  private func restartSession() {
+    queue.async {
+      self.sessionRestarts += 1
+      let delay = min(pow(2, Double(self.sessionRestarts - 1)), 8)
+      self.queue.asyncAfter(deadline: .now() + delay) {
+        guard !self.session.isRunning else { return }
+        NSLog("bg_camera: session restart attempt \(self.sessionRestarts)")
+        self.session.startRunning()
+        // A session that keeps dying re-enters through the runtime error
+        // notification, so one attempt per failure is enough. A survivor
+        // resets the backoff after a healthy stretch.
+        self.queue.asyncAfter(deadline: .now() + 5) {
+          if self.session.isRunning { self.sessionRestarts = 0 }
+        }
+      }
+    }
   }
 
   private func configureSession(position: AVCaptureDevice.Position) throws {
@@ -283,6 +340,8 @@ final class CameraPipeline: NSObject, FlutterTexture,
   }
 
   func stop() {
+    for observer in sessionObservers { NotificationCenter.default.removeObserver(observer) }
+    sessionObservers = []
     queue.sync {
       #if targetEnvironment(simulator)
         simulatorFeed?.stop()
