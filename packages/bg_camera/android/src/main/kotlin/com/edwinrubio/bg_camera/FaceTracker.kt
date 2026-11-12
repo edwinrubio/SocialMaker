@@ -40,7 +40,13 @@ class FaceTracker(
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private var imageLandmarker: FaceLandmarker? = null
-    private var videoLandmarker: FaceLandmarker? = null
+
+    /**
+     * One VIDEO landmarker per caller stream: VIDEO mode requires strictly
+     * increasing timestamps, and the live overlay and the segment retoucher
+     * run with unrelated clocks.
+     */
+    private val videoLandmarkers = mutableMapOf<String, FaceLandmarker>()
 
     init {
         channel.setMethodCallHandler(::onMethodCall)
@@ -60,10 +66,11 @@ class FaceTracker(
                     val width = call.argument<Int>("width")
                     val height = call.argument<Int>("height")
                     val timestampMs = call.argument<Number>("timestampMs")?.toLong()
+                    val stream = call.argument<String>("stream") ?: ""
                     if (width == null || height == null || timestampMs == null) {
                         return result.error("args", "missing width, height or timestampMs", null)
                     }
-                    fun() = detectRgba(bytes, width, height, timestampMs)
+                    fun() = detectRgba(bytes, width, height, timestampMs, stream)
                 }
                 else -> return result.notImplemented()
             }
@@ -81,8 +88,8 @@ class FaceTracker(
         imageLandmarker ?: create(RunningMode.IMAGE, faces = 5).also { imageLandmarker = it }
 
     /** VIDEO mode tracks between frames (faster and steadier than detecting every frame). */
-    private fun videoLandmarker(): FaceLandmarker =
-        videoLandmarker ?: create(RunningMode.VIDEO, faces = 3).also { videoLandmarker = it }
+    private fun videoLandmarker(stream: String): FaceLandmarker =
+        videoLandmarkers.getOrPut(stream) { create(RunningMode.VIDEO, faces = 3) }
 
     private fun create(
         mode: RunningMode,
@@ -124,12 +131,13 @@ class FaceTracker(
         width: Int,
         height: Int,
         timestampMs: Long,
+        stream: String,
     ): String {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         try {
             // ARGB_8888 is laid out in memory as RGBA bytes.
             bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(rgba))
-            val result = videoLandmarker().detectForVideo(BitmapImageBuilder(bitmap).build(), timestampMs)
+            val result = videoLandmarker(stream).detectForVideo(BitmapImageBuilder(bitmap).build(), timestampMs)
             return toJson(result, width, height)
         } finally {
             bitmap.recycle()
@@ -140,9 +148,9 @@ class FaceTracker(
         channel.setMethodCallHandler(null)
         executor.execute {
             imageLandmarker?.close()
-            videoLandmarker?.close()
             imageLandmarker = null
-            videoLandmarker = null
+            videoLandmarkers.values.forEach { it.close() }
+            videoLandmarkers.clear()
         }
         executor.shutdown()
     }

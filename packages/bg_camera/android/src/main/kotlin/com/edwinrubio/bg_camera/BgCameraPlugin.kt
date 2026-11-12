@@ -52,6 +52,13 @@ class BgCameraPlugin :
     /** Serves `beauty_studio/face_landmarker` for the beauty editor. */
     private var faceTracker: FaceTracker? = null
 
+    /** Frame-by-frame segment retouching for the Dart neural stage. */
+    private val retoucher = VideoRetoucher()
+    private lateinit var framesChannel: EventChannel
+
+    /** Listener of `bg_camera/frames`. Main thread. */
+    private var frameSink: EventChannel.EventSink? = null
+
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         context = flutterPluginBinding.applicationContext
         textures = flutterPluginBinding.textureRegistry
@@ -70,6 +77,21 @@ class BgCameraPlugin :
 
                 override fun onCancel(arguments: Any?) {
                     handSink = null
+                }
+            },
+        )
+        framesChannel = EventChannel(flutterPluginBinding.binaryMessenger, "bg_camera/frames")
+        framesChannel.setStreamHandler(
+            object : EventChannel.StreamHandler {
+                override fun onListen(
+                    arguments: Any?,
+                    events: EventChannel.EventSink,
+                ) {
+                    frameSink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    frameSink = null
                 }
             },
         )
@@ -137,6 +159,37 @@ class BgCameraPlugin :
                         (call.argument<Double>("brightness") ?: 0.0).toFloat(),
                     ),
                 )
+                result.success(null)
+            }
+            "setPreviewFrames" -> withPipeline(result) { pipeline ->
+                pipeline.setPreviewFrames(call.argument<Boolean>("enabled") ?: false)
+                result.success(null)
+            }
+            "retouchBegin" -> {
+                val path = call.argument<String>("path")
+                if (path == null) {
+                    result.error("retouch_failed", "Missing path", null)
+                } else {
+                    retoucher.begin(path) { outcome -> replyRetouch(result, outcome) }
+                }
+            }
+            "retouchNext" -> withRetouchId(call, result) { id ->
+                retoucher.next(id) { outcome -> replyRetouch(result, outcome) }
+            }
+            "retouchWrite" -> withRetouchId(call, result) { id ->
+                val image = call.argument<ByteArray>("image")
+                val ptsMs = call.argument<Number>("ptsMs")?.toLong()
+                if (image == null || ptsMs == null) {
+                    result.error("retouch_failed", "Missing image or ptsMs", null)
+                } else {
+                    retoucher.write(id, image, ptsMs) { outcome -> replyRetouch(result, outcome) }
+                }
+            }
+            "retouchFinish" -> withRetouchId(call, result) { id ->
+                retoucher.finish(id) { outcome -> replyRetouch(result, outcome) }
+            }
+            "retouchCancel" -> withRetouchId(call, result) { id ->
+                retoucher.cancel(id)
                 result.success(null)
             }
             "setEngineBeauty" -> withPipeline(result) { pipeline ->
@@ -249,8 +302,11 @@ class BgCameraPlugin :
         worker.shutdown()
         channel.setMethodCallHandler(null)
         handsChannel.setStreamHandler(null)
+        framesChannel.setStreamHandler(null)
+        frameSink = null
         speechChannel.setStreamHandler(null)
         speechSink = null
+        retoucher.release()
         faceTracker?.close()
         faceTracker = null
     }
@@ -304,6 +360,18 @@ class BgCameraPlugin :
         Recordings.clear(context)
         val pipeline = CameraPipeline(context, textures, resolution, frameRate)
         pipeline.onHand = { reading -> mainHandler.post { handSink?.success(reading) } }
+        pipeline.onPreviewFrame = { bytes, width, height, timestampMs ->
+            mainHandler.post {
+                frameSink?.success(
+                    mapOf(
+                        "image" to bytes,
+                        "width" to width,
+                        "height" to height,
+                        "timestampMs" to timestampMs,
+                    ),
+                )
+            }
+        }
         this.pipeline = pipeline
         pipeline.start(front) { error ->
             if (error != null) {
@@ -429,6 +497,30 @@ class BgCameraPlugin :
         },
         { error -> result.error(code, error.message, null) },
     )
+
+    private fun withRetouchId(
+        call: MethodCall,
+        result: Result,
+        body: (String) -> Unit,
+    ) {
+        val id = call.argument<String>("id")
+        if (id == null) {
+            result.error("retouch_failed", "Missing id", null)
+        } else {
+            body(id)
+        }
+    }
+
+    /** Retouch callbacks arrive on the session thread; reply on main. */
+    private fun replyRetouch(
+        result: Result,
+        outcome: kotlin.Result<Map<String, Any>>,
+    ) = mainHandler.post {
+        outcome.fold(
+            { map -> result.success(map) },
+            { error -> result.error("retouch_failed", error.message, null) },
+        )
+    }
 
     private fun withPipeline(result: Result, body: (CameraPipeline) -> Unit) {
         val pipeline = pipeline

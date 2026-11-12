@@ -303,6 +303,16 @@ class CameraPipeline(
         renderer.setEngineBeauty(params, colors)
     }
 
+    /** Composited-frame tap for the Dart live overlay; see [GlRenderer.setPreviewFrames]. */
+    fun setPreviewFrames(enabled: Boolean) = renderer.setPreviewFrames(enabled)
+
+    /** Receives tapped frames (BGRA, top-down) on the GL thread. */
+    var onPreviewFrame: ((ByteArray, Int, Int, Long) -> Unit)?
+        get() = renderer.onPreviewFrame
+        set(value) {
+            renderer.onPreviewFrame = value
+        }
+
     fun startSegment(callback: (kotlin.Result<Unit>) -> Unit) = renderer.startRecording(callback)
 
     fun stopSegment(callback: (kotlin.Result<RecordedSegment>) -> Unit) = renderer.stopRecording(callback)

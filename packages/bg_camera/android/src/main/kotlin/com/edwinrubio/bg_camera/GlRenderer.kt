@@ -117,6 +117,24 @@ class GlRenderer(
     private var recorder: SegmentRecorder? = null
     private var recorderSurface: EGLSurface? = null
 
+    // The composited-frame tap for the Dart live overlay: a small BGRA copy
+    // of what is on screen, throttled.
+    @Volatile var onPreviewFrame: ((ByteArray, Int, Int, Long) -> Unit)? = null
+    private var framesEnabled = false
+    private var lastFrameTapMs = 0L
+    private var frameTapTarget: RenderTarget? = null
+    private var frameTapPixels: ByteBuffer? = null
+
+    fun setPreviewFrames(enabled: Boolean) =
+        handler.post {
+            framesEnabled = enabled
+            if (!enabled) {
+                frameTapTarget?.release()
+                frameTapTarget = null
+                frameTapPixels = null
+            }
+        }
+
     // Creating encoders takes from 0.5 s to seconds, so the next recorder is
     // prepared ahead of time and pressing record only has to start it.
     private val prepareExecutor = Executors.newSingleThreadExecutor()
@@ -341,6 +359,8 @@ class GlRenderer(
             streams.forEach { it.surfaceTexture?.release() }
             releaseBackground()
             releaseBeautyTargets()
+            frameTapTarget?.release()
+            frameTapTarget = null
             engine?.release()
             egl.release()
         }
@@ -388,7 +408,57 @@ class GlRenderer(
             recorder.onFrameRendered()
         }
         egl.makePbufferCurrent()
+        if (framesEnabled) tapPreviewFrame(scene, timestampNanos)
         logFrameRate(timestampNanos)
+    }
+
+    /**
+     * Renders [scene] small (long side [FRAME_TAP_LONG_SIDE]), reads it back
+     * and hands top-down tight-row BGRA bytes to [onPreviewFrame], at most
+     * every [FRAME_TAP_INTERVAL_MS].
+     */
+    private fun tapPreviewFrame(
+        scene: Scene,
+        timestampNanos: Long,
+    ) {
+        val sink = onPreviewFrame ?: return
+        val nowMs = timestampNanos / 1_000_000L
+        if (nowMs - lastFrameTapMs < FRAME_TAP_INTERVAL_MS) return
+        lastFrameTapMs = nowMs
+        val scale = FRAME_TAP_LONG_SIDE / maxOf(width, height).toFloat()
+        val w = ((width * scale).roundToInt() / 2) * 2
+        val h = ((height * scale).roundToInt() / 2) * 2
+        val target =
+            frameTapTarget?.takeIf { it.width == w && it.height == h } ?: run {
+                frameTapTarget?.release()
+                GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
+                RenderTarget(w, h).also { frameTapTarget = it }
+            }
+        target.bind()
+        drawScene(scene, w, h)
+        val pixels =
+            frameTapPixels?.takeIf { it.capacity() == w * h * 4 }
+                ?: ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder()).also { frameTapPixels = it }
+        pixels.clear()
+        GLES20.glReadPixels(0, 0, w, h, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels)
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        // Flip bottom-up rows and swizzle RGBA -> BGRA in one walk.
+        val out = ByteArray(w * h * 4)
+        val rowBytes = w * 4
+        for (row in 0 until h) {
+            val src = (h - 1 - row) * rowBytes
+            val dst = row * rowBytes
+            pixels.position(src)
+            pixels.get(out, dst, rowBytes)
+        }
+        var i = 0
+        while (i < out.size) {
+            val r = out[i]
+            out[i] = out[i + 2]
+            out[i + 2] = r
+            i += 4
+        }
+        sink(out, w, h, nowMs)
     }
 
     /**
@@ -939,6 +1009,10 @@ class GlRenderer(
 
         /** Slot of the front camera in dual mode. */
         const val FRONT_SLOT = 1
+
+        // The composited-frame tap for the Dart live overlay.
+        const val FRAME_TAP_LONG_SIDE = 768f
+        const val FRAME_TAP_INTERVAL_MS = 66L
 
         // The blurred background is drawn tiny; its size doesn't depend on the output.
         const val BLUR_WIDTH = 180
