@@ -1,10 +1,11 @@
-import 'package:beauty_engine/beauty_engine.dart' show kPresets;
+import 'package:beauty_engine/beauty_engine.dart' show kCatalog, kPresets;
 import 'package:bg_camera/bg_camera.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../brand.dart';
 import '../../l10n/app_localizations.dart';
+import '../beauty/beauty_labels.dart';
 
 /// Chosen background: a type plus the file for image/video backgrounds.
 typedef BackgroundChoice = ({BackgroundType type, String? path});
@@ -23,6 +24,8 @@ Future<void> showFiltersSheet(
   required SliderValueCallback onBeautyBrightness,
   required String beautyLook,
   required Future<void> Function(String name) onBeautyLook,
+  required Map<String, double> beautyPhotoParams,
+  required BeautyParamCallback onBeautyPhotoParam,
   required Future<void> Function() onBeautyReset,
 }) {
   return showModalBottomSheet<void>(
@@ -41,6 +44,8 @@ Future<void> showFiltersSheet(
       onBeautyBrightness: onBeautyBrightness,
       beautyLook: beautyLook,
       onBeautyLook: onBeautyLook,
+      beautyPhotoParams: beautyPhotoParams,
+      onBeautyPhotoParam: onBeautyPhotoParam,
       onBeautyReset: onBeautyReset,
     ),
   );
@@ -48,6 +53,10 @@ Future<void> showFiltersSheet(
 
 /// Called while a slider moves, and with [done] when released.
 typedef SliderValueCallback = Future<void> Function(double value, {bool done});
+
+/// Like [SliderValueCallback], for one engine slider (photo capture).
+typedef BeautyParamCallback =
+    Future<void> Function(String key, double value, {bool done});
 
 enum _Category { backgrounds, beauty }
 
@@ -63,6 +72,8 @@ class _FiltersSheet extends StatefulWidget {
     required this.onBeautyBrightness,
     required this.beautyLook,
     required this.onBeautyLook,
+    required this.beautyPhotoParams,
+    required this.onBeautyPhotoParam,
     required this.onBeautyReset,
   });
 
@@ -76,6 +87,8 @@ class _FiltersSheet extends StatefulWidget {
   final SliderValueCallback onBeautyBrightness;
   final String beautyLook;
   final Future<void> Function(String name) onBeautyLook;
+  final Map<String, double> beautyPhotoParams;
+  final BeautyParamCallback onBeautyPhotoParam;
   final Future<void> Function() onBeautyReset;
 
   @override
@@ -88,6 +101,11 @@ class _FiltersSheetState extends State<_FiltersSheet> {
   late double _beautySmoothing = widget.beautySmoothing;
   late double _beautyBrightness = widget.beautyBrightness;
   late String _beautyLook = widget.beautyLook;
+  late final Map<String, double> _photoParams = Map.of(
+    widget.beautyPhotoParams,
+  );
+  String _group = kCatalog.first.key;
+  late String _selectedKey = kCatalog.first.items.first.key;
   var _category = _Category.backgrounds;
   bool _applying = false;
 
@@ -225,13 +243,15 @@ class _FiltersSheetState extends State<_FiltersSheet> {
           onPressed:
               _beautySmoothing == 0 &&
                   _beautyBrightness == 0 &&
-                  _beautyLook.isEmpty
+                  _beautyLook.isEmpty &&
+                  _photoParams.isEmpty
               ? null
               : () {
                   setState(() {
                     _beautySmoothing = 0;
                     _beautyBrightness = 0;
                     _beautyLook = '';
+                    _photoParams.clear();
                   });
                   widget.onBeautyReset();
                 },
@@ -263,14 +283,57 @@ class _FiltersSheetState extends State<_FiltersSheet> {
       onChangeEnd: (value) => widget.onBeautyBrightness(value, done: true),
     ),
     const SizedBox(height: 12),
-    Text(l.beautyTabLooks, style: Theme.of(context).textTheme.titleSmall),
-    const SizedBox(height: 4),
     Text(
       l.beautyLookHint,
       style: Theme.of(
         context,
       ).textTheme.bodySmall?.copyWith(color: Colors.white60),
     ),
+    const SizedBox(height: 8),
+    SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final group in kCatalog) ...[
+            ChoiceChip(
+              key: Key('beauty-group-${group.key}'),
+              label: Text(beautyGroupLabel(l, group.key)),
+              selected: _group == group.key,
+              onSelected: (_) => setState(() {
+                _group = group.key;
+                _selectedKey = group.items.first.key;
+              }),
+            ),
+            if (group != kCatalog.last) const SizedBox(width: 8),
+          ],
+        ],
+      ),
+    ),
+    const SizedBox(height: 8),
+    SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          for (final spec
+              in kCatalog.firstWhere((g) => g.key == _group).items) ...[
+            ChoiceChip(
+              key: Key('beauty-param-${spec.key}'),
+              label: Text(beautySliderLabel(l, spec.key)),
+              selected: _selectedKey == spec.key,
+              // A dot marks sliders already in use.
+              avatar: (_photoParams[spec.key] ?? 0).abs() > 1e-3
+                  ? const Icon(Icons.circle, size: 8, color: Brand.pink)
+                  : null,
+              onSelected: (_) => setState(() => _selectedKey = spec.key),
+            ),
+            const SizedBox(width: 8),
+          ],
+        ],
+      ),
+    ),
+    _paramSlider(l),
+    const SizedBox(height: 12),
+    Text(l.beautyTabLooks, style: Theme.of(context).textTheme.titleSmall),
     const SizedBox(height: 8),
     SingleChildScrollView(
       scrollDirection: Axis.horizontal,
@@ -296,18 +359,51 @@ class _FiltersSheetState extends State<_FiltersSheet> {
     ),
   ];
 
+  /// The slider for the engine key picked in the chips; signed keys
+  /// (reshape both ways) center at 0.
+  Widget _paramSlider(AppLocalizations l) {
+    final spec = kCatalog
+        .firstWhere((g) => g.key == _group)
+        .items
+        .firstWhere((s) => s.key == _selectedKey);
+    final value = (_photoParams[spec.key] ?? 0).clamp(spec.min, spec.max);
+    final label = beautySliderLabel(l, spec.key);
+    return Slider(
+      key: const Key('beauty-param-slider'),
+      value: value.toDouble(),
+      min: spec.min,
+      max: spec.max,
+      activeColor: Brand.pink,
+      semanticFormatterCallback: (v) =>
+          l.beautyAmount(label, (v * 100).round()),
+      onChanged: (v) {
+        setState(() {
+          if (v.abs() < 1e-3) {
+            _photoParams.remove(spec.key);
+          } else {
+            _photoParams[spec.key] = v;
+          }
+          // Manual values are custom: no look chip stays selected.
+          _beautyLook = '';
+        });
+        widget.onBeautyPhotoParam(spec.key, v);
+      },
+      onChangeEnd: (v) => widget.onBeautyPhotoParam(spec.key, v, done: true),
+    );
+  }
+
   void _chooseLook(String name) {
-    setState(() => _beautyLook = name);
+    setState(() {
+      _beautyLook = name;
+      _photoParams.clear();
+      final preset = kPresets.where((p) => p.name == name).firstOrNull;
+      if (preset != null) _photoParams.addAll(preset.values);
+    });
     widget.onBeautyLook(name);
   }
 
-  static String _lookLabel(AppLocalizations l, String name) => switch (name) {
-    'Natural' => l.beautyPresetNatural,
-    'Soft Glam' => l.beautyPresetSoftGlam,
-    'Gentleman' => l.beautyPresetGentleman,
-    'Foxy Eyes' => l.beautyPresetFoxyEyes,
-    _ => name,
-  };
+  static String _lookLabel(AppLocalizations l, String name) =>
+      beautyPresetLabel(l, name);
 }
 
 /// One labelled beauty intensity, 0 (off) to 1.

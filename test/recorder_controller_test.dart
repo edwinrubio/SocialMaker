@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:beauty_engine/beauty_engine.dart' show BeautyPreset;
+import 'package:beauty_engine/beauty_engine.dart' show BeautyParams, Fx, Mk;
 import 'package:bg_camera/bg_camera.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
@@ -25,12 +25,16 @@ class MemorySettingsStore implements SettingsStore {
 }
 
 class FakeLookProcessor extends PhotoLookProcessor {
-  final applied = <(String, String)>[];
+  final applied = <(String, BeautyParams, Map<String, Color>)>[];
   Completer<bool>? gate;
 
   @override
-  Future<bool> apply(String path, BeautyPreset preset) async {
-    applied.add((path, preset.name));
+  Future<bool> apply(
+    String path,
+    BeautyParams params, {
+    Map<String, Color> colors = const {},
+  }) async {
+    applied.add((path, params, colors));
     return await (gate?.future ?? Future.value(true));
   }
 }
@@ -2041,16 +2045,67 @@ void main() {
       await c.setBeautyLook('Natural');
       expect(settings.values[RecorderController.beautyLookKey], 'Natural');
       expect(c.beautyActive, isTrue);
+      expect(c.beautyPhotoParams[Fx.smooth], greaterThan(0));
 
       looks.gate = Completer<bool>();
       await c.takePhoto();
       final path = c.photos.single.path;
-      expect(looks.applied, [(path, 'Natural')]);
+      expect(looks.applied, hasLength(1));
+      expect(looks.applied.single.$1, path);
+      expect(
+        looks.applied.single.$2.value(Fx.smooth, BeautyParams.allFaces),
+        greaterThan(0),
+      );
       expect(c.photoLookPending(path), isTrue);
 
       looks.gate!.complete(true);
       await Future<void>.delayed(Duration.zero);
       expect(c.photoLookPending(path), isFalse);
+    });
+
+    test('a custom slider applies without a look and clears the chip', () async {
+      await c.setBeautyLook('Foxy Eyes');
+      await c.takePhoto();
+      expect(
+        looks.applied.single.$3,
+        isNotEmpty,
+        reason: 'Foxy Eyes carries makeup colors',
+      );
+      expect(
+        looks.applied.single.$2.value(Mk.eyeliner, BeautyParams.allFaces),
+        greaterThan(0),
+      );
+      looks.applied.clear();
+      c.clearPhotos();
+
+      await c.setBeautyPhotoParam(Fx.teeth, 0.7, done: true);
+      expect(c.beautyLook, isEmpty);
+      expect(
+        settings.values[RecorderController.beautyPhotoParamsKey],
+        contains(Fx.teeth),
+      );
+
+      await c.takePhoto();
+      final call = looks.applied.single;
+      expect(call.$2.value(Fx.teeth, BeautyParams.allFaces), 0.7);
+      // Custom values lose the look's makeup colors.
+      expect(call.$3, isEmpty);
+    });
+
+    test('corrupt stored params fall back to empty', () async {
+      settings.values[RecorderController.beautyPhotoParamsKey] = 'not json';
+      final next = RecorderController(
+        camera: camera,
+        settings: settings,
+        lookProcessor: looks,
+        photosDirProvider: () async => photosDir,
+        backgroundsDirProvider: () async => backgroundsDir,
+        scriptsDirProvider: () async => scriptsDir,
+        lifecycleState: () => lifecycle,
+      );
+      await next.initialize();
+      expect(next.beautyPhotoParams, isEmpty);
+      next.dispose();
     });
 
     test('no look, no processing', () async {
@@ -2073,7 +2128,9 @@ void main() {
       await c.setBeautyLook('Natural');
       await c.resetBeauty();
       expect(c.beautyLook, isEmpty);
+      expect(c.beautyPhotoParams, isEmpty);
       expect(settings.values[RecorderController.beautyLookKey], isEmpty);
+      expect(settings.values[RecorderController.beautyPhotoParamsKey], '{}');
       await c.takePhoto();
       expect(looks.applied, isEmpty);
     });

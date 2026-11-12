@@ -8,12 +8,14 @@ void main() {
   late List<(double, bool)> smoothing;
   late List<(double, bool)> brightness;
   late List<String> looks;
+  late List<(String, double, bool)> params;
   late int resets;
 
   setUp(() {
     smoothing = [];
     brightness = [];
     looks = [];
+    params = [];
     resets = 0;
   });
 
@@ -22,6 +24,7 @@ void main() {
     double beautySmoothing = 0,
     double beautyBrightness = 0,
     String beautyLook = '',
+    Map<String, double> beautyPhotoParams = const {},
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -45,6 +48,9 @@ void main() {
                     brightness.add((value, done)),
                 beautyLook: beautyLook,
                 onBeautyLook: (name) async => looks.add(name),
+                beautyPhotoParams: beautyPhotoParams,
+                onBeautyPhotoParam: (key, value, {done = false}) async =>
+                    params.add((key, value, done)),
                 onBeautyReset: () async => resets++,
               ),
               child: const Text('open'),
@@ -70,7 +76,8 @@ void main() {
     await tester.tap(find.widgetWithText(ChoiceChip, 'Beauty'));
     await tester.pumpAndSettle();
     expect(find.text('Blur'), findsNothing);
-    expect(find.text('Smooth'), findsOneWidget);
+    // The live slider and the retouch chip both say "Smooth".
+    expect(find.text('Smooth'), findsWidgets);
     expect(find.text('Brighten'), findsOneWidget);
 
     await tester.tap(find.widgetWithText(ChoiceChip, 'Backgrounds'));
@@ -133,6 +140,54 @@ void main() {
     await tester.tap(find.byKey(const Key('beauty-look-none')));
     await tester.pumpAndSettle();
     expect(looks, ['Soft Glam', '']);
+  });
+
+  testWidgets('the catalog groups expose their sliders for photos', (
+    tester,
+  ) async {
+    await openSheet(tester);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Beauty'));
+    await tester.pumpAndSettle();
+
+    // Retouch is the default group; its first key is selected.
+    expect(find.byKey(const Key('beauty-group-retouch')), findsOneWidget);
+    expect(find.byKey(const Key('beauty-param-skin.smooth')), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('beauty-group-face')));
+    await tester.tap(find.byKey(const Key('beauty-group-face')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('beauty-param-shape.slim')), findsOneWidget);
+
+    await tester.ensureVisible(find.byKey(const Key('beauty-param-slider')));
+    await tester.drag(
+      find.byKey(const Key('beauty-param-slider')),
+      const Offset(80, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(params, isNotEmpty);
+    expect(params.last.$1, 'shape.slim');
+    expect(params.last.$3, isTrue, reason: 'release reports done');
+    expect(params.last.$2, greaterThan(0));
+  });
+
+  testWidgets('picking a look seeds the slider values', (tester) async {
+    await openSheet(tester);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Beauty'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const Key('beauty-look-Natural')));
+    await tester.tap(find.byKey(const Key('beauty-look-Natural')));
+    await tester.pumpAndSettle();
+    expect(looks, ['Natural']);
+
+    // Natural sets skin.smooth: the retouch slider shows it.
+    await tester.ensureVisible(find.byKey(const Key('beauty-group-retouch')));
+    await tester.tap(find.byKey(const Key('beauty-group-retouch')));
+    await tester.pumpAndSettle();
+    final slider = tester.widget<Slider>(
+      find.byKey(const Key('beauty-param-slider')),
+    );
+    expect(slider.value, greaterThan(0));
   });
 
   testWidgets('an active look alone enables reset and reset clears it', (

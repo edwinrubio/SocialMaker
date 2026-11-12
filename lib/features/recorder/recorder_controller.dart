@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:beauty_engine/beauty_engine.dart' show BeautyParams;
 import 'package:bg_camera/bg_camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -97,6 +99,7 @@ class RecorderController extends ChangeNotifier {
   static const beautySmoothingKey = 'beauty-smoothing';
   static const beautyBrightnessKey = 'beauty-brightness';
   static const beautyLookKey = 'beauty-look';
+  static const beautyPhotoParamsKey = 'beauty-photo-params';
   static const pipOriginKey = 'pip-origin';
   static const frameRateKey = 'frame-rate';
   static const captureModeKey = 'capture-mode';
@@ -139,6 +142,13 @@ class RecorderController extends ChangeNotifier {
   /// native skin chain driven by [beautySmoothing].
   String beautyLook = '';
 
+  /// Engine slider values (key → intensity) applied to every captured
+  /// photo. Picking a look seeds it with the preset's values; moving a
+  /// slider afterwards keeps the values but clears [beautyLook] (custom),
+  /// which also drops the look's makeup colors back to the engine's
+  /// defaults.
+  Map<String, double> beautyPhotoParams = {};
+
   /// Runs the look over just-captured photos; tests inject it.
   final PhotoLookProcessor lookProcessor;
 
@@ -148,7 +158,10 @@ class RecorderController extends ChangeNotifier {
   bool photoLookPending(String path) => _pendingLooks.contains(path);
 
   bool get beautyActive =>
-      beautySmoothing > 0 || beautyBrightness > 0 || beautyLook.isNotEmpty;
+      beautySmoothing > 0 ||
+      beautyBrightness > 0 ||
+      beautyLook.isNotEmpty ||
+      beautyPhotoParams.isNotEmpty;
 
   /// Both cameras at once: the other one in a window at [pipOrigin]
   /// (top-left corner, fractions of the frame).
@@ -391,6 +404,9 @@ class RecorderController extends ChangeNotifier {
             double.tryParse(await settings.read(beautyBrightnessKey) ?? '') ??
             beautyBrightness;
         beautyLook = await settings.read(beautyLookKey) ?? beautyLook;
+        beautyPhotoParams = _decodePhotoParams(
+          await settings.read(beautyPhotoParamsKey),
+        );
         dualSupported = await camera.dualCameraSupported();
         dualResolutions = await camera.dualCameraResolutions();
         final saved = (await settings.read(pipOriginKey))?.split(',');
@@ -776,11 +792,50 @@ class RecorderController extends ChangeNotifier {
   }
 
   /// Picks the beauty look applied to captured photos ('' for none) and
-  /// remembers it.
+  /// remembers it, seeding the photo sliders with the preset's values.
   Future<void> setBeautyLook(String name) async {
     beautyLook = name;
+    final preset = PhotoLookProcessor.presetNamed(name);
+    beautyPhotoParams = preset == null ? {} : Map.of(preset.values);
     notifyListeners();
     await settings.write(beautyLookKey, name);
+    await settings.write(beautyPhotoParamsKey, jsonEncode(beautyPhotoParams));
+  }
+
+  /// Sets one engine slider for captured photos. Any manual change makes
+  /// the values custom (no look chip selected). Persists on [done], like
+  /// the live sliders.
+  Future<void> setBeautyPhotoParam(
+    String key,
+    double value, {
+    bool done = false,
+  }) async {
+    if (value.abs() < 1e-3) {
+      beautyPhotoParams.remove(key);
+    } else {
+      beautyPhotoParams[key] = value;
+    }
+    beautyLook = '';
+    notifyListeners();
+    if (done) {
+      await settings.write(beautyLookKey, '');
+      await settings.write(beautyPhotoParamsKey, jsonEncode(beautyPhotoParams));
+    }
+  }
+
+  /// The stored slider map, or empty when missing or corrupt.
+  static Map<String, double> _decodePhotoParams(String? raw) {
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return {};
+      return {
+        for (final e in decoded.entries)
+          if (e.value is num) e.key: (e.value as num).toDouble(),
+      };
+    } catch (_) {
+      return {};
+    }
   }
 
   /// Turns beauty off and remembers it.
@@ -788,10 +843,12 @@ class RecorderController extends ChangeNotifier {
     beautySmoothing = 0;
     beautyBrightness = 0;
     beautyLook = '';
+    beautyPhotoParams = {};
     await _applyBeauty();
     await settings.write(beautySmoothingKey, '0.0');
     await settings.write(beautyBrightnessKey, '0.0');
     await settings.write(beautyLookKey, '');
+    await settings.write(beautyPhotoParamsKey, '{}');
   }
 
   Future<void> _applyBeauty() => camera.setBeauty(
@@ -998,15 +1055,24 @@ class RecorderController extends ChangeNotifier {
     }
   }
 
-  /// Runs the chosen look over [photo] in place. A failure leaves the
-  /// photo as the camera wrote it, never the shutter blocked.
+  /// Runs the chosen beauty values over [photo] in place. A failure leaves
+  /// the photo as the camera wrote it, never the shutter blocked.
   Future<void> _applyLook(CapturedPhoto photo) async {
-    final preset = PhotoLookProcessor.presetNamed(beautyLook);
-    if (preset == null) return;
+    if (beautyPhotoParams.isEmpty) return;
+    var params = BeautyParams();
+    beautyPhotoParams.forEach((key, value) {
+      params = params.set(key, value);
+    });
+    // The makeup colors only exist on the look that seeded the values.
+    final colors = PhotoLookProcessor.presetNamed(beautyLook)?.colors;
     _pendingLooks.add(photo.path);
     notifyListeners();
     try {
-      if (await lookProcessor.apply(photo.path, preset)) {
+      if (await lookProcessor.apply(
+        photo.path,
+        params,
+        colors: colors ?? const {},
+      )) {
         await PhotoRevisions.instance.markEdited(photo);
       }
     } catch (e) {

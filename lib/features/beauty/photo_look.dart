@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:ui' as ui;
+import 'dart:ui' show Color;
 
 import 'package:beauty_engine/beauty_engine.dart';
 import 'package:bg_camera/bg_camera.dart';
@@ -7,9 +8,10 @@ import 'package:flutter/foundation.dart';
 
 import 'beauty_shared.dart';
 
-/// Applies a beauty look (a beauty_engine preset) to a captured photo in
-/// place, right after the shutter: detect faces, run the full pipeline with
-/// the preset's values, rewrite the JPEG and its thumbnail.
+/// Applies the chosen beauty values (any beauty_engine sliders, usually
+/// seeded from a look) to a captured photo in place, right after the
+/// shutter: detect faces, run the full pipeline, rewrite the JPEG and its
+/// thumbnail.
 class PhotoLookProcessor {
   PhotoLookProcessor({this.detectFaces, this.updatePhoto, this.loadPipeline});
 
@@ -35,18 +37,23 @@ class PhotoLookProcessor {
     return null;
   }
 
-  /// Rewrites the photo at [path] with [preset] applied and returns true;
-  /// false when the photo has no faces (nothing to retouch). Throws when
-  /// reading, rendering or writing fails.
-  Future<bool> apply(String path, BeautyPreset preset) async {
+  /// Rewrites the photo at [path] with [params] applied (plus the makeup
+  /// [colors] when they come from a look) and returns true; false when the
+  /// photo has no faces (nothing to retouch). Throws when reading,
+  /// rendering or writing fails.
+  Future<bool> apply(
+    String path,
+    BeautyParams params, {
+    Map<String, Color> colors = const {},
+  }) async {
     final bytes = await File(path).readAsBytes();
     final raw = await (detectFaces ?? BgCamera().detectFaces)(bytes);
     final faces = mainFaces(parseFaces(raw));
     if (faces.isEmpty) return false;
 
     var pipeline = await (loadPipeline ?? sharedBeautyPipeline)();
-    if (preset.colors.isNotEmpty) {
-      pipeline = pipeline.withMakeupColors(preset.colors);
+    if (colors.isNotEmpty) {
+      pipeline = pipeline.withMakeupColors(colors);
     }
     final (image, scale) = await decodeCapped(bytes, kBeautySaveMax);
     final Uint8List png;
@@ -54,7 +61,7 @@ class PhotoLookProcessor {
       final out = await pipeline.applyAsync(
         image,
         scaleFaces(faces, scale),
-        preset.apply(BeautyParams()),
+        params,
       );
       try {
         final data = await out.toByteData(format: ui.ImageByteFormat.png);

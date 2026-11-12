@@ -80,6 +80,8 @@ class _RecorderScreenState extends State<RecorderScreen>
     onBeautyBrightness: _controller.setBeautyBrightness,
     beautyLook: _controller.beautyLook,
     onBeautyLook: _controller.setBeautyLook,
+    beautyPhotoParams: _controller.beautyPhotoParams,
+    onBeautyPhotoParam: _controller.setBeautyPhotoParam,
     onBeautyReset: _controller.resetBeauty,
   );
 
