@@ -212,6 +212,17 @@
       "criterio": "En iPhone físico: texto corre solo al grabar, arrastre reposiciona, ajustes y guiones persisten tras relanzar, guion rápido se descarta.",
       "bloqueo": null,
       "actualizado": "2026-11-11"
+    },
+    {
+      "id": "editor-belleza",
+      "nombre": "Editor de belleza de fotos",
+      "descripcion": "Editor con el set completo de beauty_studio sobre fotos capturadas: retoque de piel (7 sliders), reshape (32), maquillaje (7 capas), looks de un toque y granos (IA). Motor en packages/beauty_engine (shaders Flutter + landmarks MediaPipe nativos en bg_camera). Guardar sobrescribe foto+miniatura (≤2160, sin EXIF). iOS mínimo 16 + CocoaPods.",
+      "estado": "en-revision",
+      "responsable": "Ejecutor-Flutter",
+      "criterio": "En iPhone físico: foto → Belleza → sliders de cada pestaña + looks + IA visibles en preview, long-press compara, guardar actualiza tira/preview y persiste tras relanzar.",
+      "bloqueo": null,
+      "nota": "blemish.onnx entrenado con FFHQ (CC BY-NC-SA, no comercial). Usuario aceptó el riesgo 2026-11-11. Reentrenar con datos licenciados antes de monetizar (train_blemish.py upstream).",
+      "actualizado": "2026-11-11"
     }
   ]
 }

@@ -87,3 +87,10 @@
 - Diagnóstico por archivo en el contenedor (devicectl copy): 1 frame procesado → AVCaptureSession runtimeError -11800 subyacente 561017449 '!pri' (otra app reteniendo el micrófono con prioridad) → didStopRunning. Sin observers, la sesión moría en silencio.
 - Fix: observeSession()/restartSession() en CameraPipeline.swift — runtimeError reintenta con backoff 1→8s; interruptionEnded rearranca; observers limpiados en stop(). Verificado por el usuario: "ya funciona perfecto" tras cerrar la app que retenía el mic (la sesión revive sola).
 - Diagnósticos temporales (Diag.swift, heartbeats, contadores, prints en main.dart) eliminados tras la verificación.
+
+## [2026-11-11] editor-belleza | integración beauty_studio fase 1
+- Motor portado a packages/beauty_engine (35 tests upstream verdes); landmarker MediaPipe nativo en bg_camera (canal beauty_studio/face_landmarker intacto) + updatePhoto (JPEG atómico + thumb regen; rename(2) en iOS).
+- Build iOS: SPM → CocoaPods estático, mínimo iOS 16 (onnxruntime/MediaPipe). Verificación de regresión física pendiente de confirmación del usuario tras b328f1a.
+- Editor lib/features/beauty: tabs retoque/rostro/rasgos/maquillaje/looks, preview ≤1280 debounced, renders serializados, guardar ≤2160 in situ con revision counter para refrescar tira/preview.
+- Revisión (cavecrew): 11 riesgos + 4 preguntas → 5 fixes aplicados (dispose vs render en vuelo, preset resetea selección de cara, save espera render, post-write separado del resultado, tests de fallo/escala), 1 hallazgo del revisor era incorrecto (ImmutableBuffer lo posee el codec — verificado en sky_engine) y el resto aceptado con justificación.
+- Evidencia: analyze limpio; 209 tests raíz + 18 bg_camera + 35 beauty_engine. Pendiente verificación física iPhone.
