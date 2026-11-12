@@ -223,15 +223,21 @@ final class CameraPipeline: NSObject, FlutterTexture,
   private var lastPreviewFrameMs = 0
   private var previewFrameBuffer: CVPixelBuffer?
 
-  /// Engine makeup sliders rendered natively per frame (preview, recording
-  /// and photos alike). Touched on `queue`.
-  private var _makeup: [String: Double] = [:]
+  /// Engine beauty sliders rendered natively per frame (preview, recording
+  /// and photos alike): makeup, reshape, retouch extras and the engine's
+  /// skin smoothing. Touched on `queue`.
+  private var _engineParams: [String: Double] = [:]
   private var _makeupColors: [String: UInt32] = [:]
   func setEngineBeauty(params: [String: Double], colors: [String: UInt32]) {
     queue.async {
-      self._makeup = params
+      self._engineParams = params
       self._makeupColors = colors
     }
+  }
+
+  private var engineFaceWork: Bool {
+    MakeupPainter.active(_engineParams) || ReshapeWarper.active(_engineParams)
+      || RetouchEffects.active(_engineParams) || (_engineParams["skin.smooth"] ?? 0) > 1e-3
   }
 
   private var _beauty = BeautySettings.identity
@@ -778,11 +784,13 @@ final class CameraPipeline: NSObject, FlutterTexture,
   private let skinMasks = SkinMaskBuilder()
   private let skinChain = SkinChain()
   private let makeupPainter = MakeupPainter()
+  private let retouchEffects = RetouchEffects()
+  private let reshapeWarper = ReshapeWarper()
 
   /// Composites one camera frame, shows it and records it. Runs on `queue`.
   private func process(_ cameraBuffer: CVPixelBuffer, at time: CMTime) {
     if handTracking { hands.track(cameraBuffer, on: queue) }
-    if _beauty.smoothing > 0 || MakeupPainter.active(_makeup), time.isNumeric {
+    if _beauty.smoothing > 0 || engineFaceWork, time.isNumeric {
       _ = liveFaces.track(cameraBuffer, atMs: Int(time.seconds * 1000))
     }
     guard let frame = composite(cameraBuffer) else { return }
@@ -1055,26 +1063,51 @@ final class CameraPipeline: NSObject, FlutterTexture,
     // follows the same aspect-fill as the camera so it stays on the face;
     // the picture-in-picture window shows the other camera, whose face has
     // no landmarks, so it keeps the unmasked smoothing.
-    let skinMask = isWindow
+    let points = isWindow ? nil : liveFaces.points
+    let engine = _engineParams
+    let skinMask = points == nil
       ? nil
-      : skinMasks.mask(points: liveFaces.points, frameExtent: frame.extent)?
+      : skinMasks.mask(points: points, frameExtent: frame.extent)?
         .aspectFilled(to: extent)
-    // Eye distance in the aspect-filled frame's pixels, for the skin chain.
+    // Eye distance in the aspect-filled frame's pixels; it scales every
+    // landmark-driven effect.
+    let fillScale = max(
+      extent.width / frame.extent.width, extent.height / frame.extent.height)
     var interocular: CGFloat?
     if skinMask != nil,
-      let io = SkinMaskBuilder.interocular(
-        points: liveFaces.points, frameSize: frame.extent.size)
+      let io = SkinMaskBuilder.interocular(points: points, frameSize: frame.extent.size)
     {
-      let fillScale = max(
-        extent.width / frame.extent.width, extent.height / frame.extent.height)
       interocular = io * fillScale
     }
-    var camera = _beauty.applied(
+    // The engine's own smoothing slider rides the same native skin chain.
+    let beauty = BeautySettings(
+      smoothing: max(_beauty.smoothing, engine["skin.smooth"] ?? 0),
+      brightness: _beauty.brightness)
+    var camera = beauty.applied(
       to: raw, skinMask: skinMask, interocular: interocular, chain: skinChain)
-    if !isWindow, MakeupPainter.active(_makeup) {
-      camera = makeupPainter.apply(
-        to: camera, params: _makeup, colors: _makeupColors,
-        points: liveFaces.points, frameExtent: frame.extent)
+    if let points {
+      if RetouchEffects.active(engine), let interocular {
+        camera = retouchEffects.apply(
+          to: camera, params: engine, points: points, frameExtent: frame.extent,
+          interocular: interocular)
+      }
+      if MakeupPainter.active(engine) {
+        camera = makeupPainter.apply(
+          to: camera, params: engine, colors: _makeupColors,
+          points: points, frameExtent: frame.extent)
+      }
+      if ReshapeWarper.active(engine) {
+        // Landmarks into the aspect-filled image's y-down pixels.
+        let dx = extent.midX - frame.extent.width * fillScale / 2
+        let dy = (extent.height - frame.extent.height * fillScale) / 2
+        let pixelPoints = points.map {
+          CGPoint(
+            x: $0.x * frame.extent.width * fillScale + dx,
+            y: $0.y * frame.extent.height * fillScale + dy)
+        }
+        camera = reshapeWarper.apply(
+          to: camera, params: engine, points: pixelPoints, yaw: liveFaces.yaw)
+      }
     }
     // The blur background samples the raw frame: smoothing it first would be
     // wasted work behind an already heavy blur.

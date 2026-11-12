@@ -2111,60 +2111,52 @@ void main() {
 
     tearDown(() => c.dispose());
 
-    test('the chosen look runs over each captured photo', () async {
-      await c.setBeautyLook('Natural');
-      expect(settings.values[RecorderController.beautyLookKey], 'Natural');
+    test('a look renders natively and skips the Dart photo pass', () async {
+      await c.setBeautyLook('Foxy Eyes');
+      expect(settings.values[RecorderController.beautyLookKey], 'Foxy Eyes');
       expect(c.beautyActive, isTrue);
-      expect(c.beautyPhotoParams[Fx.smooth], greaterThan(0));
+      // The whole preset went to the camera, with the look's colors.
+      final call = camera.engineBeautyCalls.last;
+      expect(call.$1[Mk.eyeliner], greaterThan(0));
+      expect(call.$2, isNotEmpty);
 
+      await c.takePhoto();
+      expect(looks.applied, isEmpty, reason: 'nothing left for Dart');
+      expect(c.photoLookPending(c.photos.single.path), isFalse);
+    });
+
+    test('the AI blemish slider still runs the Dart photo pass', () async {
+      await c.setBeautyPhotoParam('skin.blemishes', 0.6, done: true);
       looks.gate = Completer<bool>();
       await c.takePhoto();
       final path = c.photos.single.path;
       expect(looks.applied, hasLength(1));
-      expect(looks.applied.single.$1, path);
       expect(
-        looks.applied.single.$2.value(Fx.smooth, BeautyParams.allFaces),
-        greaterThan(0),
+        looks.applied.single.$2.value('skin.blemishes', BeautyParams.allFaces),
+        0.6,
       );
       expect(c.photoLookPending(path), isTrue);
-
       looks.gate!.complete(true);
       await Future<void>.delayed(Duration.zero);
       expect(c.photoLookPending(path), isFalse);
     });
 
-    test('a custom slider applies without a look and clears the chip', () async {
+    test('a custom slider clears the look chip and goes native', () async {
       await c.setBeautyLook('Foxy Eyes');
-      await c.takePhoto();
-      expect(
-        looks.applied.single.$3,
-        isNotEmpty,
-        reason: 'Foxy Eyes carries makeup colors',
-      );
-      // Makeup renders natively now: the Dart pass must NOT repeat it.
-      expect(
-        looks.applied.single.$2.value(Mk.eyeliner, BeautyParams.allFaces),
-        0,
-      );
-      expect(
-        looks.applied.single.$2.value('eye.slant', BeautyParams.allFaces),
-        greaterThan(0),
-      );
-      looks.applied.clear();
-      c.clearPhotos();
-
       await c.setBeautyPhotoParam(Fx.teeth, 0.7, done: true);
       expect(c.beautyLook, isEmpty);
       expect(
         settings.values[RecorderController.beautyPhotoParamsKey],
         contains(Fx.teeth),
       );
+      // Teeth whitening renders natively; custom values lose the look's
+      // makeup colors.
+      final call = camera.engineBeautyCalls.last;
+      expect(call.$1[Fx.teeth], 0.7);
+      expect(call.$2, isEmpty);
 
       await c.takePhoto();
-      final call = looks.applied.single;
-      expect(call.$2.value(Fx.teeth, BeautyParams.allFaces), 0.7);
-      // Custom values lose the look's makeup colors.
-      expect(call.$3, isEmpty);
+      expect(looks.applied, isEmpty);
     });
 
     test('corrupt stored params fall back to empty', () async {
@@ -2190,7 +2182,7 @@ void main() {
     });
 
     test('a failed look keeps the photo and clears the spinner', () async {
-      await c.setBeautyLook('Soft Glam');
+      await c.setBeautyPhotoParam('skin.blemishes', 0.5, done: true);
       looks.gate = Completer<bool>();
       await c.takePhoto();
       looks.gate!.completeError(StateError('render failed'));
@@ -2214,7 +2206,8 @@ void main() {
       );
       await v.initialize();
       await v.setCaptureMode(CaptureMode.video);
-      await v.setBeautyLook('Natural');
+      // Only the AI stage still needs the Dart pass over the file.
+      await v.setBeautyPhotoParam('skin.blemishes', 0.5, done: true);
 
       retoucher.gate = Completer<String?>();
       await v.startSegment();
@@ -2251,7 +2244,7 @@ void main() {
       );
       await v.initialize();
       await v.setCaptureMode(CaptureMode.video);
-      await v.setBeautyPhotoParam('shape.slim', 0.6, done: true);
+      await v.setBeautyPhotoParam('skin.blemishes', 0.6, done: true);
 
       v.retouchRetryDelay = Duration.zero;
       retoucher.gate = Completer<String?>();

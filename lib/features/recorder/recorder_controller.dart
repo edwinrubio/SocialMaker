@@ -1165,8 +1165,10 @@ class RecorderController extends ChangeNotifier {
   }
 
   /// Keys the native pipeline renders live into preview, recordings and
-  /// photos; the Dart engine must NOT apply them again.
-  static bool _nativeBeautyKey(String key) => key.startsWith('makeup.');
+  /// photos; the Dart engine must NOT apply them again. Everything is
+  /// native now (makeup, reshape, retouch, smoothing) except the neural
+  /// blemish stage, which only runs on stills.
+  static bool _nativeBeautyKey(String key) => key != 'skin.blemishes';
 
   /// The engine slider values the DART side still applies (capture-time
   /// photos, segment retouch, live overlay): everything the native pipeline

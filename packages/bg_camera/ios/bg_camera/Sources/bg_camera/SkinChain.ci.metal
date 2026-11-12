@@ -87,6 +87,155 @@ extern "C" float4 ringBlur(
   return float4(sum / wsum, 1.0);
 }
 
+// GPU liquify (port of warp.frag): evaluates the resolved warp ops per
+// pixel (inverse mapping) and samples the source. Ops are grouped in
+// chains (one per slider): inside a chain ops apply in sequence; chains
+// add their displacement scaled by the slider value. The ops arrive in a
+// 2-row RGBAf data image: row 0 = (type, weight, radius, chainValue),
+// row 1 = (s.x, s.y, e.x, e.y) in y-DOWN pixels; `height` converts the
+// destination's y-up coordinates.
+static float2 warpApplyOp(float2 x, float4 a, float4 b) {
+  float2 s = b.xy, e = b.zw;
+  float w = a.y, r = a.z;
+  if (a.x < 0.5) {  // stretch
+    float f = clamp(1.0 - distance(x, s) / r, 0.0, 1.0);
+    return x - (e - s) * (f * w);
+  } else if (a.x < 1.5) {  // enlarge
+    float f = clamp(1.0 - distance(x, e) / (1.2 * r), 0.0, 1.0);
+    return e + (x - e) * (1.0 - w * f);
+  }
+  float d = distance(x, e);  // narrow
+  float k = clamp(1.0 - w * (1.0 - (d / r) * (d / r)), 1e-4f, 1.0);
+  return e + (x - e) / k;
+}
+
+extern "C" float4 warpFace(
+    coreimage::sampler src, coreimage::sampler ops, float count, float height,
+    float4 area, coreimage::destination dest) {
+  float2 pos = dest.coord();
+  float2 x = float2(pos.x, height - pos.y);  // y-down, like the landmarks
+  float2 size = area.zw - area.xy;
+  float2 u = (x - area.xy) / size;
+  float edge = min(min(u.x, 1.0 - u.x), min(u.y, 1.0 - u.y));
+  if (edge <= 0.0) { return src.sample(src.transform(pos)); }
+  float2 total = float2(0.0);
+  float2 y = x;
+  float value = 0.0;
+  int n = int(count);
+  for (int i = 0; i < n; i++) {
+    float4 a = ops.sample(ops.transform(float2(float(i) + 0.5, 1.5)));
+    float4 b = ops.sample(ops.transform(float2(float(i) + 0.5, 0.5)));
+    if (a.w != 0.0) {  // new chain: flush the previous one
+      total += (y - x) * value;
+      y = x;
+      value = a.w;
+    }
+    y = warpApplyOp(y, a, b);
+  }
+  total += (y - x) * value;
+  float pin = smoothstep(0.0, 0.12, edge);
+  float2 s = x + total * pin;
+  return src.sample(src.transform(float2(s.x, height - s.y)));
+}
+
+// Teeth whitening (port of teeth.frag): inside the teeth mask, remove
+// yellow saturation and add a bit of value; reds and the dark mouth
+// cavity stay.
+static float3 rgb2hsv(float3 c) {
+  float4 K = float4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+  float4 p = mix(float4(c.bg, K.wz), float4(c.gb, K.xy), step(c.b, c.g));
+  float4 q = mix(float4(p.xyw, c.r), float4(c.r, p.yzx), step(p.x, c.r));
+  float d = q.x - min(q.w, q.y);
+  return float3(abs(q.z + (q.w - q.y) / (6.0 * d + 1e-10f)), d / (q.x + 1e-10f), q.x);
+}
+
+static float3 hsv2rgb(float3 c) {
+  float3 p = abs(fract(c.xxx + float3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+  return c.z * mix(float3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
+}
+
+extern "C" float4 teethWhiten(
+    coreimage::sample_t s, coreimage::sample_t m, float intensity) {
+  float3 c = s.rgb;
+  float mask = m.r * intensity;
+  if (mask < 0.001) { return float4(c, 1.0); }
+  float3 hsv = rgb2hsv(c);
+  float hueDeg = hsv.x * 360.0;
+  float yellow = smoothstep(15.0, 30.0, hueDeg) * (1.0 - smoothstep(70.0, 90.0, hueDeg));
+  float bright = smoothstep(0.25, 0.45, hsv.z);
+  float w = clamp(mask * 1.4, 0.0, 1.0) * bright;
+  hsv.y *= 1.0 - 0.85 * yellow * w;
+  hsv.z = min(1.0, hsv.z * (1.0 + 0.10 * w));
+  return float4(hsv2rgb(hsv), 1.0);
+}
+
+// Bright eye + shadow lightening (port of details.frag). Mask channels:
+// R = eyes x bright, G = folds x smile_lines, B = under-eye x dark_circles.
+static float3 detailsLiftCurve(float3 x) { return x + 0.28 * x * (1.0 - x); }
+
+extern "C" float4 detailsLift(
+    coreimage::sampler src, coreimage::sampler low, coreimage::sampler mask,
+    float eyeStep, coreimage::destination dest) {
+  float2 pos = dest.coord();
+  float3 c = src.sample(src.transform(pos)).rgb;
+  float4 m = mask.sample(mask.transform(pos));
+  float3 outc = c;
+
+  if (m.r > 0.001) {
+    float3 box = float3(0.0);
+    for (int y = -2; y <= 2; y++) {
+      for (int x2 = -2; x2 <= 2; x2++) {
+        box += src.sample(src.transform(pos + float2(float(x2), float(y)) * eyeStep)).rgb;
+      }
+    }
+    box /= 25.0;
+    float3 sharp = max(c, box + 3.0 * (c - box));
+    outc = mix(outc, clamp(sharp, 0.0, 1.0), m.r * 0.5);
+  }
+
+  float shadow = max(m.g, m.b);
+  if (shadow > 0.001) {
+    float3 lowc = low.sample(low.transform(pos)).rgb;
+    float3 near = 0.25
+      * (src.sample(src.transform(pos + float2(1.0, 0.0))).rgb
+        + src.sample(src.transform(pos - float2(1.0, 0.0))).rgb
+        + src.sample(src.transform(pos + float2(0.0, 1.0))).rgb
+        + src.sample(src.transform(pos - float2(0.0, 1.0))).rgb);
+    float3 filled = detailsLiftCurve(max(lowc, c)) + (c - near);
+    filled = max(filled, c);
+    outc = mix(outc, clamp(filled, 0.0, 1.0), clamp(1.25 * shadow, 0.0, 1.0));
+  }
+  return float4(outc, 1.0);
+}
+
+// Clarity (port of clarity.frag): luma unsharp mask with log compression
+// and a noise gate, weaker on facial skin (mask G) so it doesn't undo the
+// smoothing.
+extern "C" float4 claritySharpen(
+    coreimage::sampler src, coreimage::sampler face, float intensity, float step,
+    coreimage::destination dest) {
+  float2 pos = dest.coord();
+  float3 c = src.sample(src.transform(pos)).rgb;
+  float g = c.g;
+  float b = 0.16
+      * (src.sample(src.transform(pos + float2(-step, -step))).g
+        + src.sample(src.transform(pos + float2(step, -step))).g
+        + src.sample(src.transform(pos + float2(-step, step))).g
+        + src.sample(src.transform(pos + float2(step, step))).g)
+    + 0.08
+      * (src.sample(src.transform(pos + float2(-step, 0.0))).g
+        + src.sample(src.transform(pos + float2(step, 0.0))).g
+        + src.sample(src.transform(pos + float2(0.0, -step))).g
+        + src.sample(src.transform(pos + float2(0.0, step))).g)
+    + 0.04 * g;
+  float d = g - b;
+  float gain = 2.5 * log(1.0 + 85.0 * abs(d)) / 85.0 * sign(d);
+  float detail = abs(d) < 2.5 / 255.0 ? 0.3 * gain : gain;
+  float3 sharp = clamp(c + 1.35 * detail, 0.0, 1.0);
+  float faceWeight = face.sample(face.transform(pos)).g;
+  return float4(mix(c, sharp, intensity * (1.0 - 0.4 * faceWeight)), 1.0);
+}
+
 // Frequency separation: keep fine texture, flatten mid frequencies, protect
 // edges. The live camera has a single slider, so the per-face uAmount
 // texture of the original becomes a scalar intensity.

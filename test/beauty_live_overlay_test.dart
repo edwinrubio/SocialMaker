@@ -98,7 +98,7 @@ void main() {
   testWidgets('renders processed frames and keeps timestamps increasing', (
     tester,
   ) async {
-    controller.beautyPhotoParams['skin.clarity'] = 0.5;
+    controller.beautyPhotoParams['skin.blemishes'] = 0.5;
     final state = await pump(tester);
     expect(camera.previewFramesCalls, [true]);
     expect(find.byType(RawImage), findsNothing);
@@ -108,7 +108,7 @@ void main() {
     expect(find.byType(RawImage), findsOneWidget);
     expect(pipeline.rendered, hasLength(1));
     expect(
-      pipeline.rendered.single.value('skin.clarity', BeautyParams.allFaces),
+      pipeline.rendered.single.value('skin.blemishes', BeautyParams.allFaces),
       0.5,
     );
     expect(detections.single.$1, 4);

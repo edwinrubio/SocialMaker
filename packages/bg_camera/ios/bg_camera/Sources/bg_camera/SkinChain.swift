@@ -100,7 +100,7 @@ final class SkinChain {
     }
   }
 
-  private static func libraryData() -> Data? {
+  static func libraryData() -> Data? {
     for bundle in [Bundle(for: SkinChain.self), Bundle.main] {
       if let url = bundle.url(forResource: "bg_camera_models", withExtension: "bundle"),
         let models = Bundle(url: url),

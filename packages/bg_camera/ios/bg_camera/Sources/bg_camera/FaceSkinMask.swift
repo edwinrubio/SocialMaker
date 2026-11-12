@@ -20,6 +20,10 @@ import Foundation
     /// nil when no face was seen.
     private(set) var points: [CGPoint]?
 
+    /// Head yaw in degrees (+ = face pointing to image-right), 0 without a
+    /// transformation matrix; the reshape warp fades with it.
+    private(set) var yaw: CGFloat = 0
+
     /// Latest landmarks for [buffer]. Detects every other call.
     func track(_ buffer: CVPixelBuffer, atMs timestampMs: Int) -> [CGPoint]? {
       frameCount += 1
@@ -33,8 +37,30 @@ import Foundation
           videoFrame: image, timestampInMilliseconds: timestampMs)
         let face = result.faceLandmarks.first
         points = face.map { $0.map { CGPoint(x: CGFloat($0.x), y: CGFloat($0.y)) } }
+        // Yaw in degrees from the transformation's forward axis (third
+        // rotation column), like beauty_engine's headYaw.
+        if let m = result.facialTransformationMatrixes.first {
+          var fx = CGFloat(m.value(atRow: 0, column: 2))
+          let fy = CGFloat(m.value(atRow: 1, column: 2))
+          var fz = CGFloat(m.value(atRow: 2, column: 2))
+          let norm = sqrt(fx * fx + fy * fy + fz * fz)
+          if norm > 0 {
+            fx /= norm
+            fz /= norm
+            if fz < 0 {
+              fx = -fx
+              fz = -fz
+            }
+            yaw = atan2(fx, fz) * 180 / .pi
+          } else {
+            yaw = 0
+          }
+        } else {
+          yaw = 0
+        }
       } catch {
         points = nil
+        yaw = 0
       }
       return points
     }
@@ -50,9 +76,9 @@ import Foundation
       options.baseOptions.modelAssetPath = path
       options.runningMode = .video
       options.numFaces = 1
-      // Neither blendshapes nor the matrix are needed for the skin mask.
       options.outputFaceBlendshapes = false
-      options.outputFacialTransformationMatrixes = false
+      // The matrix gives the head yaw, which fades the reshape warp.
+      options.outputFacialTransformationMatrixes = true
       do {
         let created = try FaceLandmarker(options: options)
         landmarker = created
@@ -82,6 +108,7 @@ import Foundation
   /// beauty filter stays unmasked, as before.
   final class LiveFaceTracker {
     var points: [CGPoint]? { nil }
+    var yaw: CGFloat { 0 }
     func track(_ buffer: CVPixelBuffer, atMs timestampMs: Int) -> [CGPoint]? { nil }
   }
 #endif
