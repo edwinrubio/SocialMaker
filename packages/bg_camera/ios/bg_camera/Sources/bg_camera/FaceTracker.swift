@@ -19,7 +19,10 @@
     private let channel: FlutterMethodChannel
     private let queue = DispatchQueue(label: "bg_camera.face_landmarker")
     private var imageLandmarker: FaceLandmarker?
-    private var videoLandmarker: FaceLandmarker?
+    /// One VIDEO-mode landmarker per caller ("stream" argument): each needs
+    /// its own monotonically increasing timestamps, and the live overlay and
+    /// a segment retouch run at the same time with unrelated clocks.
+    private var videoLandmarkers: [String: FaceLandmarker] = [:]
 
     init(messenger: FlutterBinaryMessenger) {
       channel = FlutterMethodChannel(name: Self.channelName, binaryMessenger: messenger)
@@ -32,7 +35,7 @@
       channel.setMethodCallHandler(nil)
       queue.async {
         self.imageLandmarker = nil
-        self.videoLandmarker = nil
+        self.videoLandmarkers = [:]
       }
     }
 
@@ -57,7 +60,8 @@
               data.data,
               width: args["width"] as? Int ?? 0,
               height: args["height"] as? Int ?? 0,
-              timestampMs: (args["timestampMs"] as? NSNumber)?.intValue ?? 0)
+              timestampMs: (args["timestampMs"] as? NSNumber)?.intValue ?? 0,
+              stream: args["stream"] as? String ?? "")
           }
           DispatchQueue.main.async { result(json) }
         } catch {
@@ -76,10 +80,10 @@
     }
 
     /// VIDEO mode tracks between frames (faster and steadier than detecting every frame).
-    private func makeVideoLandmarker() throws -> FaceLandmarker {
-      if let videoLandmarker { return videoLandmarker }
+    private func makeVideoLandmarker(stream: String) throws -> FaceLandmarker {
+      if let landmarker = videoLandmarkers[stream] { return landmarker }
       let created = try Self.create(mode: .video, faces: 3)
-      videoLandmarker = created
+      videoLandmarkers[stream] = created
       return created
     }
 
@@ -120,7 +124,9 @@
     }
 
     /// Upright RGBA camera frame (already rotated and mirrored on the Dart side).
-    private func detectRgba(_ rgba: Data, width: Int, height: Int, timestampMs: Int) throws -> String {
+    private func detectRgba(
+      _ rgba: Data, width: Int, height: Int, timestampMs: Int, stream: String
+    ) throws -> String {
       guard width > 0, height > 0, rgba.count >= width * height * 4,
         let provider = CGDataProvider(data: rgba as CFData),
         let cg = CGImage(
@@ -132,7 +138,7 @@
         throw Self.error(3, "bad RGBA frame")
       }
       let image = try MPImage(uiImage: UIImage(cgImage: cg))
-      let result = try makeVideoLandmarker().detect(
+      let result = try makeVideoLandmarker(stream: stream).detect(
         videoFrame: image, timestampInMilliseconds: timestampMs)
       return try Self.json(result, width: Double(width), height: Double(height))
     }

@@ -375,6 +375,7 @@ class _RecorderScreenState extends State<RecorderScreen>
       RecorderError.photoFailed => l.errorPhoto,
       RecorderError.beautyNoFace => l.errorBeautyNoFace,
       RecorderError.beautyFailed => l.errorBeautyFailed,
+      RecorderError.beautyVideoFailed => l.errorBeautyVideo,
     };
   }
 
@@ -490,8 +491,11 @@ class _RecorderScreenState extends State<RecorderScreen>
                     segments: c.segments,
                     selectedIndex: c.selectedIndex,
                     replacingIndex: c.replaceTarget,
+                    progressOf: c.segmentRetouchProgress,
                     onTap: idle && !c.importing ? _openSegment : (_) {},
-                    onReorder: idle && !c.importing ? c.moveSegment : null,
+                    onReorder: idle && !c.importing && !c.retouchBusy
+                        ? c.moveSegment
+                        : null,
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -559,7 +563,11 @@ class _RecorderScreenState extends State<RecorderScreen>
                   icon: Icons.check_circle,
                   tooltip: l.finishTooltip,
                   color: Brand.pink,
-                  onPressed: hasSegments && idle && video ? _finish : null,
+                  // Not while a segment is being retouched: the export
+                  // would read the file mid-write.
+                  onPressed: hasSegments && idle && video && !c.retouchBusy
+                      ? _finish
+                      : null,
                 ),
               ),
               _ControlButton(

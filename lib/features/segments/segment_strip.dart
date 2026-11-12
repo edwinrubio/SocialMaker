@@ -16,11 +16,16 @@ class SegmentStrip extends StatelessWidget {
     required this.onTap,
     this.onReorder,
     this.replacingIndex,
+    this.progressOf,
   });
 
   final List<RecordedSegment> segments;
   final int? selectedIndex;
   final ValueChanged<int> onTap;
+
+  /// 0..1 while the beauty effects are being rendered into that segment's
+  /// file (a progress ring covers its number), or null when idle.
+  final double? Function(String path)? progressOf;
 
   /// Gets the fragment's old and new index; null while fragments can't
   /// move (e.g. recording).
@@ -56,6 +61,7 @@ class SegmentStrip extends StatelessWidget {
             number: index + 1,
             selected: index == selectedIndex,
             replacing: index == replacingIndex,
+            progress: progressOf?.call(segments[index].path),
             onTap: () => onTap(index),
           ),
         ),
@@ -70,6 +76,7 @@ class _Thumbnail extends StatelessWidget {
     required this.number,
     required this.selected,
     required this.replacing,
+    required this.progress,
     required this.onTap,
   });
 
@@ -77,6 +84,7 @@ class _Thumbnail extends StatelessWidget {
   final int number;
   final bool selected;
   final bool replacing;
+  final double? progress;
   final VoidCallback onTap;
 
   @override
@@ -117,7 +125,17 @@ class _Thumbnail extends StatelessWidget {
                 if (selected) const ColoredBox(color: Color(0x55FE2C55)),
                 if (replacing) const ColoredBox(color: Color(0x55FF8A3D)),
                 Center(
-                  child: replacing
+                  child: progress != null
+                      ? SizedBox.square(
+                          dimension: 18,
+                          child: CircularProgressIndicator(
+                            value: progress,
+                            strokeWidth: 2.5,
+                            color: Brand.pink,
+                            backgroundColor: Colors.white24,
+                          ),
+                        )
+                      : replacing
                       ? const Icon(Icons.autorenew, size: 22)
                       : Text(
                           '$number',

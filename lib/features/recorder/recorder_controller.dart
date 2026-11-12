@@ -6,10 +6,12 @@ import 'package:beauty_engine/beauty_engine.dart' show BeautyParams;
 import 'package:bg_camera/bg_camera.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
+import 'package:flutter/widgets.dart'
+    show AppLifecycleState, FileImage, WidgetsBinding;
 import 'package:path_provider/path_provider.dart';
 
 import '../beauty/photo_look.dart';
+import '../beauty/video_retouch.dart';
 import '../gestures/gesture_action.dart';
 import '../gestures/gesture_debouncer.dart';
 import '../gestures/hand_gesture.dart';
@@ -41,6 +43,9 @@ enum RecorderError {
 
   /// The beauty effects could not be applied to the captured photo.
   beautyFailed,
+
+  /// The beauty effects could not be rendered into the recorded video.
+  beautyVideoFailed,
 }
 
 /// What the shutter makes: video fragments, or single photos of the
@@ -54,6 +59,7 @@ class RecorderController extends ChangeNotifier {
     BgCamera? camera,
     SettingsStore? settings,
     PhotoLookProcessor? lookProcessor,
+    VideoRetouchService? videoRetoucher,
     this.maxDuration = const Duration(minutes: 10),
     Future<Directory> Function()? photosDirProvider,
     Future<Directory> Function()? backgroundsDirProvider,
@@ -62,6 +68,7 @@ class RecorderController extends ChangeNotifier {
   }) : camera = camera ?? BgCamera(),
        settings = settings ?? PrefsSettingsStore(),
        lookProcessor = lookProcessor ?? PhotoLookProcessor(),
+       videoRetoucher = videoRetoucher ?? VideoRetouchService(),
        _photosDirProvider = photosDirProvider ?? _defaultPhotosDir,
        _backgroundsDirProvider =
            backgroundsDirProvider ?? _defaultBackgroundsDir,
@@ -157,6 +164,15 @@ class RecorderController extends ChangeNotifier {
 
   /// Runs the look over just-captured photos; tests inject it.
   final PhotoLookProcessor lookProcessor;
+
+  /// Re-renders recorded segments with the engine effects; tests inject it.
+  final VideoRetouchService videoRetoucher;
+
+  /// Retouch progress (0..1) by segment path while one is being
+  /// re-rendered; the file still holds the plain recording meanwhile.
+  final Map<String, double> _retouching = {};
+  double? segmentRetouchProgress(String path) => _retouching[path];
+  bool get retouchBusy => _retouching.isNotEmpty;
 
   /// Paths of photos whose look is still being applied (spinner on the
   /// strip; the file still has the unretouched pixels meanwhile).
@@ -525,12 +541,53 @@ class RecorderController extends ChangeNotifier {
         _segments.add(segment);
       }
       error = null;
+      // Fire-and-forget: the engine effects render into the file while the
+      // camera keeps working; the strip shows the progress.
+      if (beautyPhotoParams.isNotEmpty) unawaited(_retouchSegment(segment));
     } on PlatformException catch (e) {
       // Usually a release before the first frame arrived: nothing recorded.
       debugPrint('stopSegment failed: ${e.message}');
       error = RecorderError.stopFailed;
     }
     notifyListeners();
+  }
+
+  /// Re-renders [segment] in place with the current engine values (audio
+  /// and timestamps untouched). Failure keeps the plain recording and says
+  /// so; the segment can't be deleted or exported while it runs.
+  Future<void> _retouchSegment(RecordedSegment segment) async {
+    final params = engineBeautyParams();
+    final colors = lookColors;
+    _retouching[segment.path] = 0;
+    notifyListeners();
+    try {
+      final thumbnail = await videoRetoucher.retouch(
+        segment,
+        params,
+        colors: colors,
+        onProgress: (progress) {
+          _retouching[segment.path] = progress;
+          notifyListeners();
+        },
+      );
+      final index = _segments.indexWhere((s) => s.path == segment.path);
+      if (index >= 0) {
+        _segments[index] = RecordedSegment(
+          path: segment.path,
+          duration: segment.duration,
+          thumbnailPath: thumbnail ?? segment.thumbnailPath,
+        );
+      }
+      // Same thumbnail path, new pixels: drop the cached decode.
+      final thumb = thumbnail ?? segment.thumbnailPath;
+      if (thumb != null) await FileImage(File(thumb)).evict();
+    } catch (e) {
+      debugPrint('video retouch failed: $e');
+      error = RecorderError.beautyVideoFailed;
+    } finally {
+      _retouching.remove(segment.path);
+      notifyListeners();
+    }
   }
 
   /// Selects the fragment at [index], or clears the selection if it was selected.
@@ -540,6 +597,9 @@ class RecorderController extends ChangeNotifier {
   }
 
   void removeSegmentAt(int index) {
+    if (index < 0 || index >= _segments.length) return;
+    // Mid-retouch the native writer holds the file: leave it alone.
+    if (_retouching.containsKey(_segments[index].path)) return;
     replaceTarget = null;
     _deleteSegmentFiles(_segments.removeAt(index));
     final selected = selectedIndex;

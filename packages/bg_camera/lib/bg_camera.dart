@@ -213,6 +213,39 @@ class PreviewFrame {
   final int timestampMs;
 }
 
+/// An open frame-by-frame retouch of a recorded segment; see
+/// [BgCamera.retouchBegin].
+class RetouchSession {
+  const RetouchSession({
+    required this.id,
+    required this.width,
+    required this.height,
+    required this.frameCount,
+  });
+
+  final String id;
+  final int width;
+  final int height;
+
+  /// Estimated (duration x frame rate), for progress only.
+  final int frameCount;
+}
+
+/// One decoded frame of a retouch session, tight-row RGBA.
+class RetouchFrame {
+  const RetouchFrame({
+    required this.bytes,
+    required this.width,
+    required this.height,
+    required this.ptsMs,
+  });
+
+  final Uint8List bytes;
+  final int width;
+  final int height;
+  final int ptsMs;
+}
+
 /// Camera that segments the person and composites them over a background
 /// natively, so both the preview and the recorded segments already have the
 /// background replaced.
@@ -447,6 +480,72 @@ class BgCamera {
           timestampMs: map['timestampMs'] is int ? map['timestampMs'] as int : 0,
         );
       });
+
+  /// Opens the segment at [path] for frame-by-frame retouching. Pull frames
+  /// with [retouchNext], push them back with [retouchWrite], close with
+  /// [retouchFinish] (which keeps the original audio untouched).
+  Future<RetouchSession> retouchBegin(String path) async {
+    final info = await _invokeMap('retouchBegin', {'path': path});
+    return RetouchSession(
+      id: info['id'] as String,
+      width: info['width'] as int,
+      height: info['height'] as int,
+      frameCount: info['frameCount'] as int,
+    );
+  }
+
+  /// The next decoded frame of the retouch [session], or null after the
+  /// last one. Pixels are tight-row RGBA.
+  Future<RetouchFrame?> retouchNext(RetouchSession session) async {
+    final info = await _invokeMap('retouchNext', {'id': session.id});
+    if (info['done'] == true) return null;
+    return RetouchFrame(
+      bytes: info['image'] as Uint8List,
+      width: info['width'] as int,
+      height: info['height'] as int,
+      ptsMs: info['ptsMs'] as int,
+    );
+  }
+
+  /// Appends the processed RGBA frame with its original timestamp.
+  Future<void> retouchWrite(
+    RetouchSession session,
+    Uint8List rgba,
+    int ptsMs,
+  ) => _channel.invokeMethod<void>('retouchWrite', {
+    'id': session.id,
+    'image': rgba,
+    'ptsMs': ptsMs,
+  });
+
+  /// Copies the audio, swaps the retouched file over the original and
+  /// refreshes its thumbnail; returns the new thumbnail path (if any).
+  Future<String?> retouchFinish(RetouchSession session) async {
+    final info = await _invokeMap('retouchFinish', {'id': session.id});
+    return info['thumbnailPath'] as String?;
+  }
+
+  Future<void> retouchCancel(RetouchSession session) =>
+      _channel.invokeMethod<void>('retouchCancel', {'id': session.id});
+
+  /// Runs the native face landmarker on the upright raw RGBA [rgba] frame
+  /// in VIDEO mode ([timestampMs] must increase per [stream]; each stream
+  /// gets its own tracker) and returns the same raw JSON as [detectFaces].
+  Future<String> detectFacesRgba(
+    Uint8List rgba, {
+    required int width,
+    required int height,
+    required int timestampMs,
+    String stream = '',
+  }) async =>
+      await _faceChannel.invokeMethod<String>('detectRgba', {
+        'image': rgba,
+        'width': width,
+        'height': height,
+        'timestampMs': timestampMs,
+        'stream': stream,
+      }) ??
+      '{"faces":[]}';
 
   /// Runs the native face landmarker on the encoded image [imageBytes] (PNG
   /// or JPEG) and returns its raw JSON

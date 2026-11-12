@@ -292,6 +292,12 @@ abstract class AppLocalizations {
   /// **'The beauty effects could not be applied; the photo was kept as taken.'**
   String get errorBeautyFailed;
 
+  /// No description provided for @errorBeautyVideo.
+  ///
+  /// In en, this message translates to:
+  /// **'The beauty effects could not be rendered into the video; it was kept as recorded.'**
+  String get errorBeautyVideo;
+
   /// No description provided for @errorCameraOpen.
   ///
   /// In en, this message translates to:

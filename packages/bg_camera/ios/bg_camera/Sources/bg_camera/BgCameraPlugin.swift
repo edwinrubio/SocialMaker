@@ -16,6 +16,8 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
   private let speechStream = SpeechStreamHandler()
   /// Composited preview frames for the live beauty overlay.
   private let frameStream = SinkStreamHandler()
+  /// Frame-by-frame segment retouching through the Dart beauty engine.
+  private let retoucher = VideoRetoucher()
   #if canImport(MediaPipeTasksVision)
     /// Serves `beauty_studio/face_landmarker` for the beauty editor.
     private var faceTracker: FaceTracker?
@@ -249,6 +251,42 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
           }
         }
       }
+    case "retouchBegin":
+      guard let path = args["path"] as? String else {
+        result(FlutterError(code: "retouch_failed", message: "Missing path", details: nil))
+        return
+      }
+      retoucher.begin(url: URL(fileURLWithPath: path)) { outcome in
+        DispatchQueue.main.async { self.replyMap(result, with: outcome) }
+      }
+    case "retouchNext":
+      retoucher.next(id: args["id"] as? String ?? "") { outcome in
+        DispatchQueue.main.async { self.replyMap(result, with: outcome) }
+      }
+    case "retouchWrite":
+      guard let rgba = args["image"] as? FlutterStandardTypedData else {
+        result(FlutterError(code: "retouch_failed", message: "Missing image", details: nil))
+        return
+      }
+      retoucher.write(
+        id: args["id"] as? String ?? "", rgba: rgba.data, ptsMs: args["ptsMs"] as? Int ?? 0
+      ) { outcome in
+        DispatchQueue.main.async {
+          switch outcome {
+          case .success: result(nil)
+          case .failure(let error):
+            result(
+              FlutterError(code: "retouch_failed", message: error.localizedDescription, details: nil))
+          }
+        }
+      }
+    case "retouchFinish":
+      retoucher.finish(id: args["id"] as? String ?? "") { outcome in
+        DispatchQueue.main.async { self.replyMap(result, with: outcome) }
+      }
+    case "retouchCancel":
+      retoucher.cancel(id: args["id"] as? String ?? "")
+      result(nil)
     case "dispose":
       stopVoiceFollow()
       dispose()
@@ -361,6 +399,14 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
       ])
     case .failure(let error):
       result(FlutterError(code: code, message: error.localizedDescription, details: nil))
+    }
+  }
+
+  private func replyMap(_ result: FlutterResult, with outcome: Result<[String: Any], Error>) {
+    switch outcome {
+    case .success(let map): result(map)
+    case .failure(let error):
+      result(FlutterError(code: "retouch_failed", message: error.localizedDescription, details: nil))
     }
   }
 

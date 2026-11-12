@@ -32,6 +32,7 @@
   "errorPermissions": "É preciso acesso à câmera e ao microfone.",
   "errorBeautyNoFace": "Nenhum rosto foi detectado na foto; os efeitos de beleza não foram aplicados.",
   "errorBeautyFailed": "Não foi possível aplicar os efeitos de beleza; a foto ficou como tirada.",
+  "errorBeautyVideo": "Não foi possível aplicar os efeitos de beleza ao vídeo; ele ficou como gravado.",
   "errorCameraOpen": "Não foi possível abrir a câmera ou o microfone.",
   "errorStart": "Não foi possível iniciar a gravação. Tente de novo.",
   "errorStop": "Nada foi gravado. Grave um pouco mais.",

@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:social_maker/features/beauty/photo_look.dart';
+import 'package:social_maker/features/beauty/video_retouch.dart';
 import 'package:social_maker/features/gestures/gesture_action.dart';
 import 'package:social_maker/features/gestures/hand_gesture.dart';
 import 'package:social_maker/features/recorder/recorder_controller.dart';
@@ -36,6 +37,23 @@ class FakeLookProcessor extends PhotoLookProcessor {
   }) async {
     applied.add((path, params, colors));
     return await (gate?.future ?? Future.value(true));
+  }
+}
+
+class FakeVideoRetoucher extends VideoRetouchService {
+  final retouched = <(String, BeautyParams)>[];
+  Completer<String?>? gate;
+
+  @override
+  Future<String?> retouch(
+    RecordedSegment segment,
+    BeautyParams params, {
+    Map<String, Color> colors = const {},
+    void Function(double progress)? onProgress,
+  }) async {
+    retouched.add((segment.path, params));
+    onProgress?.call(0.5);
+    return await (gate?.future ?? Future.value(null));
   }
 }
 
@@ -244,6 +262,35 @@ class FakeBgCamera implements BgCamera {
 
   final previewFramesCalls = <bool>[];
   final frames = StreamController<PreviewFrame>.broadcast();
+
+  @override
+  Future<RetouchSession> retouchBegin(String path) async =>
+      const RetouchSession(id: 'r', width: 4, height: 4, frameCount: 1);
+
+  @override
+  Future<RetouchFrame?> retouchNext(RetouchSession session) async => null;
+
+  @override
+  Future<void> retouchWrite(
+    RetouchSession session,
+    Uint8List rgba,
+    int ptsMs,
+  ) async {}
+
+  @override
+  Future<String?> retouchFinish(RetouchSession session) async => null;
+
+  @override
+  Future<void> retouchCancel(RetouchSession session) async {}
+
+  @override
+  Future<String> detectFacesRgba(
+    Uint8List rgba, {
+    required int width,
+    required int height,
+    required int timestampMs,
+    String stream = '',
+  }) async => '{"faces":[]}';
 
   @override
   Future<void> setPreviewFrames(bool enabled) async =>
@@ -2132,6 +2179,89 @@ void main() {
       await Future<void>.delayed(Duration.zero);
       expect(c.photos, hasLength(1));
       expect(c.photoLookPending(c.photos.single.path), isFalse);
+    });
+
+    test('stopping a segment with effects retouches it and gates actions',
+        () async {
+      final retoucher = FakeVideoRetoucher();
+      final v = RecorderController(
+        camera: camera,
+        settings: settings,
+        lookProcessor: looks,
+        videoRetoucher: retoucher,
+        photosDirProvider: () async => photosDir,
+        backgroundsDirProvider: () async => backgroundsDir,
+        scriptsDirProvider: () async => scriptsDir,
+        lifecycleState: () => lifecycle,
+      );
+      await v.initialize();
+      await v.setCaptureMode(CaptureMode.video);
+      await v.setBeautyLook('Natural');
+
+      retoucher.gate = Completer<String?>();
+      await v.startSegment();
+      await v.stopSegment();
+      final path = v.segments.single.path;
+      expect(retoucher.retouched.single.$1, path);
+      expect(v.segmentRetouchProgress(path), 0.5);
+      expect(v.retouchBusy, isTrue);
+
+      // Mid-retouch the segment can't be deleted.
+      v.removeSegmentAt(0);
+      expect(v.segments, hasLength(1));
+
+      retoucher.gate!.complete(null);
+      await Future<void>.delayed(Duration.zero);
+      expect(v.retouchBusy, isFalse);
+      expect(v.segmentRetouchProgress(path), isNull);
+      v.dispose();
+    });
+
+    test('a failed retouch keeps the segment and reports it', () async {
+      final retoucher = FakeVideoRetoucher();
+      final v = RecorderController(
+        camera: camera,
+        settings: settings,
+        lookProcessor: looks,
+        videoRetoucher: retoucher,
+        photosDirProvider: () async => photosDir,
+        backgroundsDirProvider: () async => backgroundsDir,
+        scriptsDirProvider: () async => scriptsDir,
+        lifecycleState: () => lifecycle,
+      );
+      await v.initialize();
+      await v.setCaptureMode(CaptureMode.video);
+      await v.setBeautyPhotoParam('makeup.lips', 0.6, done: true);
+
+      retoucher.gate = Completer<String?>();
+      await v.startSegment();
+      await v.stopSegment();
+      retoucher.gate!.completeError(StateError('encode failed'));
+      await Future<void>.delayed(Duration.zero);
+      expect(v.segments, hasLength(1));
+      expect(v.error, RecorderError.beautyVideoFailed);
+      expect(v.retouchBusy, isFalse);
+      v.dispose();
+    });
+
+    test('no effects, no retouch', () async {
+      final retoucher = FakeVideoRetoucher();
+      final v = RecorderController(
+        camera: camera,
+        settings: settings,
+        lookProcessor: looks,
+        videoRetoucher: retoucher,
+        photosDirProvider: () async => photosDir,
+        backgroundsDirProvider: () async => backgroundsDir,
+        scriptsDirProvider: () async => scriptsDir,
+        lifecycleState: () => lifecycle,
+      );
+      await v.initialize();
+      await v.setCaptureMode(CaptureMode.video);
+      await v.startSegment();
+      await v.stopSegment();
+      expect(retoucher.retouched, isEmpty);
+      v.dispose();
     });
 
     test('reset clears the look everywhere', () async {

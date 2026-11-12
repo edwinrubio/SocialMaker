@@ -126,6 +126,10 @@ class AppLocalizationsPt extends AppLocalizations {
       'Não foi possível aplicar os efeitos de beleza; a foto ficou como tirada.';
 
   @override
+  String get errorBeautyVideo =>
+      'Não foi possível aplicar os efeitos de beleza ao vídeo; ele ficou como gravado.';
+
+  @override
   String get errorCameraOpen =>
       'Não foi possível abrir a câmera ou o microfone.';
 
