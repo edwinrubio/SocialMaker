@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:isolate';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -9,16 +8,6 @@ import 'package:flutter/material.dart';
 
 import '../recorder/recorder_controller.dart';
 import 'beauty_shared.dart';
-
-/// Plain data sent to the conversion isolate (nothing else gets captured).
-class _ConvertJob {
-  _ConvertJob(this.bytes, this.width, this.height);
-
-  final Uint8List bytes;
-  final int width, height;
-
-  RgbaFrame run() => bgraToRgba(bytes, width, height, width * 4);
-}
 
 /// Live preview of the engine's beauty effects, the beauty_studio way:
 /// composited frames stream in from the native camera (background and PiP
@@ -65,7 +54,11 @@ class BeautyLiveOverlay extends StatefulWidget {
 
 class BeautyLiveOverlayState extends State<BeautyLiveOverlay> {
   final _landmarker = NativeFaceLandmarker();
-  final _tracker = FaceTracker();
+
+  /// Far more reactive than the editor's tracker: at the overlay's ~12 fps
+  /// the default One-Euro smoothing lags visibly and the makeup trails the
+  /// moving face. A little jitter beats makeup that floats off the lips.
+  final _tracker = FaceTracker(minCutoff: 3, beta: 0.3);
   StreamSubscription<PreviewFrame>? _subscription;
   BeautyPipeline? _base;
   BeautyPipeline? _pipeline;
@@ -123,9 +116,10 @@ class BeautyLiveOverlayState extends State<BeautyLiveOverlay> {
     if (frame.bytes.length < frame.width * frame.height * 4) return;
     _busy = true;
     try {
-      // A plain job object, so the isolate closure captures nothing else.
-      final job = _ConvertJob(frame.bytes, frame.width, frame.height);
-      final rgba = await Isolate.run(job.run);
+      // Inline conversion (a frame this small takes a few ms) keeps the
+      // end-to-end latency low: the landmarker wants RGBA.
+      final rgba = bgraToRgba(frame.bytes, frame.width, frame.height,
+          frame.width * 4);
 
       var ts = frame.timestampMs;
       if (ts <= _lastTimestamp) ts = _lastTimestamp + 1;
@@ -138,12 +132,14 @@ class BeautyLiveOverlayState extends State<BeautyLiveOverlay> {
       );
       final faces = _tracker.update(detected, ts / 1000);
 
-      final buffer = await ui.ImmutableBuffer.fromUint8List(rgba.bytes);
+      // The image itself decodes straight from the BGRA bytes: one copy
+      // and one color swap fewer per frame.
+      final buffer = await ui.ImmutableBuffer.fromUint8List(frame.bytes);
       final descriptor = ui.ImageDescriptor.raw(
         buffer,
-        width: rgba.width,
-        height: rgba.height,
-        pixelFormat: ui.PixelFormat.rgba8888,
+        width: frame.width,
+        height: frame.height,
+        pixelFormat: ui.PixelFormat.bgra8888,
       );
       final ui.Image src;
       try {
