@@ -65,6 +65,8 @@
   "gesturesHelpTitle": "Record with gestures",
   "gesturesHelpBody": "Show your hand to the camera and hold the sign for a moment. With the back camera, the flash blinks to confirm.",
   "errorPermissions": "Camera and microphone access is needed.",
+  "errorBeautyNoFace": "No face was detected in the photo, so the beauty effects were not applied.",
+  "errorBeautyFailed": "The beauty effects could not be applied; the photo was kept as taken.",
   "errorCameraOpen": "Couldn't open the camera or microphone.",
   "errorStart": "Couldn't start recording. Try again.",
   "errorStop": "Nothing was recorded. Hold a little longer.",

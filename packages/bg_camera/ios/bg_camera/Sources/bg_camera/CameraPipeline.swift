@@ -206,6 +206,23 @@ final class CameraPipeline: NSObject, FlutterTexture,
     set { queue.async { self._background = newValue } }
   }
 
+  /// Downscaled composited frames for Dart's live beauty overlay. The
+  /// closure runs on the main thread; `previewFrames` turns the tap on.
+  var onPreviewFrame: (([String: Any]) -> Void)?
+  private var _previewFrames = false
+  var previewFrames: Bool {
+    get { queue.sync { _previewFrames } }
+    set { queue.async { self._previewFrames = newValue } }
+  }
+  /// Longest side of the frames sent to Dart; the overlay is soft anyway
+  /// and the engine runs faster on small frames.
+  private static let previewFrameLongSide: CGFloat = 640
+  /// Minimum interval between frames sent to Dart (~12 fps): the engine
+  /// never keeps up with the camera and the channel shouldn't queue.
+  private static let previewFrameIntervalMs = 80
+  private var lastPreviewFrameMs = 0
+  private var previewFrameBuffer: CVPixelBuffer?
+
   private var _beauty = BeautySettings.identity
   /// Applied to the front camera only, before the background is replaced.
   var beauty: BeautySettings {
@@ -762,6 +779,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
     latestBuffer = frame
     latestLock.unlock()
     textures.textureFrameAvailable(textureId)
+    if _previewFrames { sendPreviewFrame(frame, at: time) }
 
     if pendingStart {
       pendingStart = false
@@ -773,6 +791,59 @@ final class CameraPipeline: NSObject, FlutterTexture,
       }
     }
     writer?.appendVideo(frame, at: time)
+  }
+
+  /// Sends [frame] (the composited output, background and PiP included) to
+  /// Dart as small tight-row BGRA bytes, throttled. Runs on `queue`.
+  private func sendPreviewFrame(_ frame: CVPixelBuffer, at time: CMTime) {
+    guard let onPreviewFrame, time.isNumeric else { return }
+    let ms = Int(time.seconds * 1000)
+    guard ms - lastPreviewFrameMs >= Self.previewFrameIntervalMs else { return }
+    lastPreviewFrameMs = ms
+
+    let fullWidth = CGFloat(CVPixelBufferGetWidth(frame))
+    let fullHeight = CGFloat(CVPixelBufferGetHeight(frame))
+    guard fullWidth > 0, fullHeight > 0 else { return }
+    let scale = min(1, Self.previewFrameLongSide / max(fullWidth, fullHeight))
+    // Even dimensions keep every downstream consumer happy.
+    let width = max(2, Int(fullWidth * scale) & ~1)
+    let height = max(2, Int(fullHeight * scale) & ~1)
+
+    if previewFrameBuffer == nil
+      || CVPixelBufferGetWidth(previewFrameBuffer!) != width
+      || CVPixelBufferGetHeight(previewFrameBuffer!) != height
+    {
+      var buffer: CVPixelBuffer?
+      CVPixelBufferCreate(
+        nil, width, height, kCVPixelFormatType_32BGRA,
+        [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
+      previewFrameBuffer = buffer
+    }
+    guard let small = previewFrameBuffer else { return }
+
+    let image = CIImage(cvPixelBuffer: frame)
+      .transformed(
+        by: CGAffineTransform(
+          scaleX: CGFloat(width) / fullWidth, y: CGFloat(height) / fullHeight))
+    ciContext.render(image, to: small)
+
+    guard CVPixelBufferLockBaseAddress(small, .readOnly) == kCVReturnSuccess else { return }
+    defer { CVPixelBufferUnlockBaseAddress(small, .readOnly) }
+    guard let base = CVPixelBufferGetBaseAddress(small) else { return }
+    let stride = CVPixelBufferGetBytesPerRow(small)
+    let rowBytes = width * 4
+    var data = Data(capacity: rowBytes * height)
+    for row in 0..<height {
+      data.append(
+        Data(bytes: base.advanced(by: row * stride), count: rowBytes))
+    }
+    let payload: [String: Any] = [
+      "image": FlutterStandardTypedData(bytes: data),
+      "width": width,
+      "height": height,
+      "timestampMs": ms,
+    ]
+    DispatchQueue.main.async { onPreviewFrame(payload) }
   }
 
   // MARK: - Private

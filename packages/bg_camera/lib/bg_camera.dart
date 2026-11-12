@@ -196,6 +196,23 @@ class SpeechUpdate {
   String toString() => 'SpeechUpdate(${words.length} words, reset: $reset)';
 }
 
+/// One downscaled composited preview frame (background and PiP included),
+/// as shown on screen; see [BgCamera.previewFrames].
+class PreviewFrame {
+  const PreviewFrame({
+    required this.bytes,
+    required this.width,
+    required this.height,
+    required this.timestampMs,
+  });
+
+  /// Tight-row BGRA pixels, [width] * [height] * 4 bytes.
+  final Uint8List bytes;
+  final int width;
+  final int height;
+  final int timestampMs;
+}
+
 /// Camera that segments the person and composites them over a background
 /// natively, so both the preview and the recorded segments already have the
 /// background replaced.
@@ -206,17 +223,21 @@ class BgCamera {
     @visibleForTesting MethodChannel? channel,
     @visibleForTesting EventChannel? handsChannel,
     @visibleForTesting EventChannel? speechChannel,
+    @visibleForTesting EventChannel? framesChannel,
     @visibleForTesting MethodChannel? faceChannel,
   }) : _channel = channel ?? const MethodChannel('bg_camera'),
        _faceChannel =
            faceChannel ?? const MethodChannel('beauty_studio/face_landmarker'),
        _handsChannel = handsChannel ?? const EventChannel('bg_camera/hands'),
+       _framesChannel =
+           framesChannel ?? const EventChannel('bg_camera/frames'),
        _speechChannel =
            speechChannel ?? const EventChannel('bg_camera/speech');
 
   final MethodChannel _channel;
   final MethodChannel _faceChannel;
   final EventChannel _handsChannel;
+  final EventChannel _framesChannel;
   final EventChannel _speechChannel;
 
   /// Asks for camera and microphone access; true when both are granted.
@@ -407,6 +428,25 @@ class BgCamera {
   /// thumbnail. Fails with an `update_failed` [PlatformException].
   Future<void> updatePhoto(String path, Uint8List png) =>
       _channel.invokeMethod<void>('updatePhoto', {'path': path, 'png': png});
+
+  /// Turns the composited preview frame tap on or off; the frames arrive on
+  /// [previewFrames].
+  Future<void> setPreviewFrames(bool enabled) =>
+      _channel.invokeMethod<void>('setPreviewFrames', {'enabled': enabled});
+
+  /// Downscaled composited frames (as shown on screen: background and PiP
+  /// included), ~12 fps, while [setPreviewFrames] is on. For the live
+  /// beauty overlay.
+  Stream<PreviewFrame> previewFrames() =>
+      _framesChannel.receiveBroadcastStream().map((event) {
+        final map = event is Map ? event : const {};
+        return PreviewFrame(
+          bytes: map['image'] is Uint8List ? map['image'] as Uint8List : Uint8List(0),
+          width: map['width'] is int ? map['width'] as int : 0,
+          height: map['height'] is int ? map['height'] as int : 0,
+          timestampMs: map['timestampMs'] is int ? map['timestampMs'] as int : 0,
+        );
+      });
 
   /// Runs the native face landmarker on the encoded image [imageBytes] (PNG
   /// or JPEG) and returns its raw JSON

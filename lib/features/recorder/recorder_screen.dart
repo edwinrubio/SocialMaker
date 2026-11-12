@@ -13,6 +13,7 @@ import '../photo/photo_strip.dart';
 import '../settings/settings_sheet.dart';
 import '../segments/segment_strip.dart';
 import '../segments/segment_viewer.dart';
+import '../beauty/beauty_live_overlay.dart';
 import '../beauty/beauty_panel.dart';
 import '../teleprompter/teleprompter_overlay.dart';
 import '../teleprompter/teleprompter_sheet.dart';
@@ -283,6 +284,12 @@ class _RecorderScreenState extends State<RecorderScreen>
                   error: _errorText(context),
                   onRetry: _controller.initialize,
                 ),
+              // Live render of the engine effects over the native preview
+              // (visual only; photos and recordings keep their own paths).
+              // Keyed by nothing: it mounts when the first engine value is
+              // set and unmounts when beauty resets.
+              if (preview != null && _controller.beautyPhotoParams.isNotEmpty)
+                BeautyLiveOverlay(controller: _controller),
               // Video only, so it never shares the screen with the countdown.
               if (_controller.teleprompterVisible)
                 // The whole preview; its reading line clears the fragment bar
@@ -366,6 +373,8 @@ class _RecorderScreenState extends State<RecorderScreen>
       ),
       RecorderError.dualFailed => l.errorDualFailed,
       RecorderError.photoFailed => l.errorPhoto,
+      RecorderError.beautyNoFace => l.errorBeautyNoFace,
+      RecorderError.beautyFailed => l.errorBeautyFailed,
     };
   }
 

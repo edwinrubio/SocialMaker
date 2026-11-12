@@ -118,6 +118,14 @@ class AppLocalizationsPt extends AppLocalizations {
   String get errorPermissions => 'É preciso acesso à câmera e ao microfone.';
 
   @override
+  String get errorBeautyNoFace =>
+      'Nenhum rosto foi detectado na foto; os efeitos de beleza não foram aplicados.';
+
+  @override
+  String get errorBeautyFailed =>
+      'Não foi possível aplicar os efeitos de beleza; a foto ficou como tirada.';
+
+  @override
   String get errorCameraOpen =>
       'Não foi possível abrir a câmera ou o microfone.';
 

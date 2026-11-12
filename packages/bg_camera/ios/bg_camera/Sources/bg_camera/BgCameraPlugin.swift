@@ -14,6 +14,8 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
   /// permission prompt answered late cannot start a follower nobody wants.
   private var voiceFollowRequest = 0
   private let speechStream = SpeechStreamHandler()
+  /// Composited preview frames for the live beauty overlay.
+  private let frameStream = SinkStreamHandler()
   #if canImport(MediaPipeTasksVision)
     /// Serves `beauty_studio/face_landmarker` for the beauty editor.
     private var faceTracker: FaceTracker?
@@ -32,6 +34,8 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     instance.speechStream.onCancel = { [weak instance] in instance?.stopVoiceFollow() }
     FlutterEventChannel(name: "bg_camera/speech", binaryMessenger: registrar.messenger())
       .setStreamHandler(instance.speechStream)
+    FlutterEventChannel(name: "bg_camera/frames", binaryMessenger: registrar.messenger())
+      .setStreamHandler(instance.frameStream)
     #if canImport(MediaPipeTasksVision)
       instance.faceTracker = FaceTracker(messenger: registrar.messenger())
     #endif
@@ -156,6 +160,11 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
         $0.setTorch(args["on"] as? Bool ?? false)
         result(nil)
       }
+    case "setPreviewFrames":
+      withPipeline(result) {
+        $0.previewFrames = args["enabled"] as? Bool ?? false
+        result(nil)
+      }
     case "setHandTracking":
       withPipeline(result) {
         $0.setHandTracking(args["enabled"] as? Bool ?? false)
@@ -264,6 +273,9 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     pipeline.onHand = { [weak self] reading in
       // NSNull, not a nil Optional: the codec reads it as null.
       self?.handSink?(reading ?? NSNull())
+    }
+    pipeline.onPreviewFrame = { [weak self] payload in
+      self?.frameStream.sink?(payload)
     }
     pipeline.speech = speech
     self.pipeline = pipeline
@@ -409,6 +421,23 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     pipeline?.speech = nil
     speech?.stop()
     speech = nil
+  }
+}
+
+/// Plain sink holder for an event channel.
+private final class SinkStreamHandler: NSObject, FlutterStreamHandler {
+  var sink: FlutterEventSink?
+
+  func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink)
+    -> FlutterError?
+  {
+    sink = events
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    sink = nil
+    return nil
   }
 }
 

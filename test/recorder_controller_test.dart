@@ -242,6 +242,16 @@ class FakeBgCamera implements BgCamera {
   @override
   Stream<List<Offset>?> handLandmarks() => hands.stream;
 
+  final previewFramesCalls = <bool>[];
+  final frames = StreamController<PreviewFrame>.broadcast();
+
+  @override
+  Future<void> setPreviewFrames(bool enabled) async =>
+      previewFramesCalls.add(enabled);
+
+  @override
+  Stream<PreviewFrame> previewFrames() => frames.stream;
+
   final voiceFollowCalls = <(bool, String)>[];
   final speech = StreamController<SpeechUpdate>.broadcast();
 

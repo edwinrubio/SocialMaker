@@ -35,6 +35,12 @@ enum RecorderError {
 
   /// The camera had no frame to save yet, or writing it failed.
   photoFailed,
+
+  /// The beauty effects found no face in the captured photo.
+  beautyNoFace,
+
+  /// The beauty effects could not be applied to the captured photo.
+  beautyFailed,
 }
 
 /// What the shutter makes: video fragments, or single photos of the
@@ -1055,28 +1061,37 @@ class RecorderController extends ChangeNotifier {
     }
   }
 
-  /// Runs the chosen beauty values over [photo] in place. A failure leaves
-  /// the photo as the camera wrote it, never the shutter blocked.
-  Future<void> _applyLook(CapturedPhoto photo) async {
-    if (beautyPhotoParams.isEmpty) return;
+  /// The engine slider values as [BeautyParams]; empty when none are set.
+  BeautyParams engineBeautyParams() {
     var params = BeautyParams();
     beautyPhotoParams.forEach((key, value) {
       params = params.set(key, value);
     });
-    // The makeup colors only exist on the look that seeded the values.
-    final colors = PhotoLookProcessor.presetNamed(beautyLook)?.colors;
+    return params;
+  }
+
+  /// The makeup colors only exist on the look that seeded the values;
+  /// custom values use the engine's defaults.
+  Map<String, Color> get lookColors =>
+      PhotoLookProcessor.presetNamed(beautyLook)?.colors ?? const {};
+
+  /// Runs the chosen beauty values over [photo] in place. A failure leaves
+  /// the photo as the camera wrote it, never the shutter blocked, and the
+  /// user sees why nothing changed.
+  Future<void> _applyLook(CapturedPhoto photo) async {
+    if (beautyPhotoParams.isEmpty) return;
+    final params = engineBeautyParams();
     _pendingLooks.add(photo.path);
     notifyListeners();
     try {
-      if (await lookProcessor.apply(
-        photo.path,
-        params,
-        colors: colors ?? const {},
-      )) {
+      if (await lookProcessor.apply(photo.path, params, colors: lookColors)) {
         await PhotoRevisions.instance.markEdited(photo);
+      } else {
+        error = RecorderError.beautyNoFace;
       }
     } catch (e, stack) {
       PhotoLookProcessor.trace('FAILED: $e\n$stack');
+      error = RecorderError.beautyFailed;
     } finally {
       _pendingLooks.remove(photo.path);
       notifyListeners();

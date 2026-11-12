@@ -280,6 +280,18 @@ abstract class AppLocalizations {
   /// **'Camera and microphone access is needed.'**
   String get errorPermissions;
 
+  /// No description provided for @errorBeautyNoFace.
+  ///
+  /// In en, this message translates to:
+  /// **'No face was detected in the photo, so the beauty effects were not applied.'**
+  String get errorBeautyNoFace;
+
+  /// No description provided for @errorBeautyFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'The beauty effects could not be applied; the photo was kept as taken.'**
+  String get errorBeautyFailed;
+
   /// No description provided for @errorCameraOpen.
   ///
   /// In en, this message translates to:

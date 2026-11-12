@@ -2,6 +2,7 @@
 library;
 
 export 'src/beauty_pipeline.dart';
+export 'src/camera/frame_convert.dart';
 export 'src/core/intensity.dart';
 export 'src/core/masks.dart';
 export 'src/core/one_euro.dart';
