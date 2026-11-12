@@ -455,4 +455,59 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get gestureDoesNone => 'Does nothing (change it in Settings)';
+
+  @override
+  String get teleprompter => 'Teleprompter';
+
+  @override
+  String get teleprompterHint =>
+      'Read a script on screen while you record a video.';
+
+  @override
+  String get teleprompterEnable => 'Show teleprompter';
+
+  @override
+  String get teleprompterScripts => 'Scripts';
+
+  @override
+  String get teleprompterNewScript => 'New script';
+
+  @override
+  String get teleprompterQuickPaste => 'Quick paste';
+
+  @override
+  String get teleprompterQuickHint => 'Temporary — erased when the app closes';
+
+  @override
+  String get teleprompterScriptName => 'Name';
+
+  @override
+  String get teleprompterScriptText => 'Script';
+
+  @override
+  String get teleprompterSave => 'Save';
+
+  @override
+  String teleprompterDeleteConfirm(String name) {
+    return 'Delete \"$name\"?';
+  }
+
+  @override
+  String get teleprompterSpeed => 'Speed';
+
+  @override
+  String get teleprompterFontSize => 'Text size';
+
+  @override
+  String get teleprompterPlay => 'Play';
+
+  @override
+  String get teleprompterPause => 'Pause';
+
+  @override
+  String get teleprompterRestart => 'Back to the top';
+
+  @override
+  String get teleprompterNoScript =>
+      'No script chosen yet. Paste one or create a new one.';
 }

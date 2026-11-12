@@ -461,4 +461,59 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get gestureDoesNone => 'Não faz nada (mude em Configurações)';
+
+  @override
+  String get teleprompter => 'Teleprompter';
+
+  @override
+  String get teleprompterHint =>
+      'Leia um roteiro na tela enquanto grava um vídeo.';
+
+  @override
+  String get teleprompterEnable => 'Mostrar teleprompter';
+
+  @override
+  String get teleprompterScripts => 'Roteiros';
+
+  @override
+  String get teleprompterNewScript => 'Novo roteiro';
+
+  @override
+  String get teleprompterQuickPaste => 'Colar rápido';
+
+  @override
+  String get teleprompterQuickHint => 'Temporário — apagado ao fechar o app';
+
+  @override
+  String get teleprompterScriptName => 'Nome';
+
+  @override
+  String get teleprompterScriptText => 'Roteiro';
+
+  @override
+  String get teleprompterSave => 'Salvar';
+
+  @override
+  String teleprompterDeleteConfirm(String name) {
+    return 'Apagar \"$name\"?';
+  }
+
+  @override
+  String get teleprompterSpeed => 'Velocidade';
+
+  @override
+  String get teleprompterFontSize => 'Tamanho do texto';
+
+  @override
+  String get teleprompterPlay => 'Reproduzir';
+
+  @override
+  String get teleprompterPause => 'Pausar';
+
+  @override
+  String get teleprompterRestart => 'Voltar ao início';
+
+  @override
+  String get teleprompterNoScript =>
+      'Nenhum roteiro escolhido ainda. Cole um ou crie um novo.';
 }

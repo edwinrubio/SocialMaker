@@ -1,0 +1,366 @@
+import 'package:flutter/material.dart';
+
+import '../../l10n/app_localizations.dart';
+import '../recorder/recorder_controller.dart';
+import 'script.dart';
+
+/// Turns the teleprompter on or off and picks what it shows: a quick pasted
+/// text (kept only until the app closes) or one of the saved scripts, which
+/// can also be created, edited and deleted here.
+Future<void> showTeleprompterSheet(
+  BuildContext context,
+  RecorderController controller,
+) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: const Color(0xEE161616),
+    showDragHandle: true,
+    builder: (_) => _TeleprompterSheet(controller: controller),
+  );
+}
+
+/// What the script editor resolves to.
+typedef ScriptDraft = ({String name, String text});
+
+/// Edits a script's name and text; with [quick], only the text (a quick
+/// script has no name). Resolves to the result, or null if cancelled.
+Future<ScriptDraft?> showScriptEditor(
+  BuildContext context, {
+  String name = '',
+  String text = '',
+  bool quick = false,
+}) {
+  return showModalBottomSheet<ScriptDraft>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: const Color(0xFF161616),
+    showDragHandle: true,
+    builder: (_) => _ScriptEditor(name: name, text: text, quick: quick),
+  );
+}
+
+class _TeleprompterSheet extends StatelessWidget {
+  const _TeleprompterSheet({required this.controller});
+
+  final RecorderController controller;
+
+  /// Choosing a script also turns the teleprompter on: that is what the
+  /// user is here for.
+  Future<void> _enable() async {
+    if (!controller.teleprompterEnabled) {
+      await controller.setTeleprompterEnabled(true);
+    }
+  }
+
+  Future<void> _editQuick(BuildContext context) async {
+    final draft = await showScriptEditor(
+      context,
+      text: controller.quickScriptText ?? '',
+      quick: true,
+    );
+    if (draft == null) return;
+    await controller.setQuickScript(draft.text);
+    await _enable();
+  }
+
+  Future<void> _edit(BuildContext context, [Script? script]) async {
+    final draft = await showScriptEditor(
+      context,
+      name: script?.name ?? '',
+      text: script?.text ?? '',
+    );
+    if (draft == null) return;
+    await controller.saveScript(
+      id: script?.id,
+      name: draft.name,
+      text: draft.text,
+    );
+    await _enable();
+  }
+
+  Future<void> _select(Script script) async {
+    await controller.selectScript(script.id);
+    await _enable();
+  }
+
+  Future<void> _delete(BuildContext context, Script script) async {
+    final l = AppLocalizations.of(context);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l.teleprompterDeleteConfirm(script.name)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(l.cancel),
+          ),
+          FilledButton(
+            key: const Key('confirm-delete-script'),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(l.delete),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) await controller.deleteScript(script.id);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    final hint = theme.textTheme.bodySmall?.copyWith(color: Colors.white60);
+    final selectedColor = theme.colorScheme.primary;
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        final c = controller;
+        final selected = c.selectedScriptId;
+        return ConstrainedBox(
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(context).height * 0.8,
+          ),
+          child: SafeArea(
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(l.teleprompter, style: theme.textTheme.titleLarge),
+                  const SizedBox(height: 4),
+                  Text(l.teleprompterHint, style: hint),
+                  SwitchListTile(
+                    key: const Key('teleprompter-enabled'),
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(l.teleprompterEnable),
+                    value: c.teleprompterEnabled,
+                    onChanged: c.setTeleprompterEnabled,
+                  ),
+                  if (c.activeScriptText == null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: Text(l.teleprompterNoScript, style: hint),
+                    ),
+                  ListTile(
+                    key: const Key('teleprompter-quick'),
+                    contentPadding: EdgeInsets.zero,
+                    selected: selected == '',
+                    selectedColor: selectedColor,
+                    leading: const Icon(Icons.hourglass_empty),
+                    title: Text(l.teleprompterQuickPaste),
+                    subtitle: Text(
+                      l.teleprompterQuickHint,
+                      style: hint?.copyWith(fontStyle: FontStyle.italic),
+                    ),
+                    trailing: selected == ''
+                        ? Icon(Icons.check, color: selectedColor)
+                        : const Icon(Icons.content_paste),
+                    onTap: () => _editQuick(context),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    l.teleprompterScripts,
+                    style: theme.textTheme.titleSmall,
+                  ),
+                  for (final script in c.scripts)
+                    ListTile(
+                      key: Key('script-${script.id}'),
+                      contentPadding: EdgeInsets.zero,
+                      selected: selected == script.id,
+                      selectedColor: selectedColor,
+                      leading: Icon(
+                        selected == script.id
+                            ? Icons.radio_button_checked
+                            : Icons.radio_button_unchecked,
+                      ),
+                      title: Text(script.name),
+                      subtitle: Text(
+                        script.text,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: hint,
+                      ),
+                      onTap: () => _select(script),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          IconButton(
+                            key: Key('edit-script-${script.id}'),
+                            tooltip: l.editText,
+                            icon: const Icon(Icons.edit_outlined),
+                            onPressed: () => _edit(context, script),
+                          ),
+                          IconButton(
+                            key: Key('delete-script-${script.id}'),
+                            tooltip: l.delete,
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: () => _delete(context, script),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ListTile(
+                    key: const Key('teleprompter-new'),
+                    contentPadding: EdgeInsets.zero,
+                    leading: const Icon(Icons.add),
+                    title: Text(l.teleprompterNewScript),
+                    onTap: () => _edit(context),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _ScriptEditor extends StatefulWidget {
+  const _ScriptEditor({
+    required this.name,
+    required this.text,
+    required this.quick,
+  });
+
+  final String name;
+  final String text;
+  final bool quick;
+
+  @override
+  State<_ScriptEditor> createState() => _ScriptEditorState();
+}
+
+class _ScriptEditorState extends State<_ScriptEditor> {
+  late final _name = TextEditingController(text: widget.name);
+  late final _text = TextEditingController(text: widget.text);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _text.dispose();
+    super.dispose();
+  }
+
+  /// A script saved without a name is called by its first line.
+  static String _nameFrom(String text) {
+    final line = text.trim().split('\n').first.trim();
+    return line.length <= 30 ? line : '${line.substring(0, 30)}…';
+  }
+
+  void _save() {
+    final text = _text.text.trim();
+    if (text.isEmpty) return;
+    final name = _name.text.trim();
+    Navigator.pop<ScriptDraft>(context, (
+      name: widget.quick || name.isNotEmpty ? name : _nameFrom(text),
+      text: text,
+    ));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final theme = Theme.of(context);
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+        ),
+        child: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    if (widget.quick) ...[
+                      const Icon(Icons.hourglass_empty, size: 20),
+                      const SizedBox(width: 8),
+                    ],
+                    Expanded(
+                      child: Text(
+                        widget.quick
+                            ? l.teleprompterQuickPaste
+                            : l.teleprompterScriptText,
+                        style: theme.textTheme.titleLarge,
+                      ),
+                    ),
+                  ],
+                ),
+                if (widget.quick)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      l.teleprompterQuickHint,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: Colors.white60,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                if (!widget.quick) ...[
+                  TextField(
+                    key: const Key('script-name'),
+                    controller: _name,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                      labelText: l.teleprompterScriptName,
+                      filled: true,
+                      border: const OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                Flexible(
+                  child: TextField(
+                    key: const Key('script-text'),
+                    controller: _text,
+                    autofocus: widget.quick,
+                    minLines: 6,
+                    maxLines: null,
+                    keyboardType: TextInputType.multiline,
+                    textCapitalization: TextCapitalization.sentences,
+                    decoration: InputDecoration(
+                      labelText: l.teleprompterScriptText,
+                      alignLabelWithHint: true,
+                      filled: true,
+                      border: const OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      key: const Key('script-cancel'),
+                      onPressed: () => Navigator.pop(context),
+                      child: Text(l.cancel),
+                    ),
+                    const SizedBox(width: 8),
+                    ListenableBuilder(
+                      listenable: _text,
+                      builder: (context, _) => FilledButton(
+                        key: const Key('script-save'),
+                        onPressed: _text.text.trim().isEmpty ? null : _save,
+                        child: Text(l.teleprompterSave),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}

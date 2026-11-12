@@ -460,4 +460,59 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get gestureDoesNone => 'No hace nada (cámbialo en Configuración)';
+
+  @override
+  String get teleprompter => 'Teleprompter';
+
+  @override
+  String get teleprompterHint =>
+      'Lee un guion en pantalla mientras grabas video.';
+
+  @override
+  String get teleprompterEnable => 'Mostrar teleprompter';
+
+  @override
+  String get teleprompterScripts => 'Guiones';
+
+  @override
+  String get teleprompterNewScript => 'Nuevo guion';
+
+  @override
+  String get teleprompterQuickPaste => 'Pegar rápido';
+
+  @override
+  String get teleprompterQuickHint => 'Temporal — se borra al cerrar la app';
+
+  @override
+  String get teleprompterScriptName => 'Nombre';
+
+  @override
+  String get teleprompterScriptText => 'Guion';
+
+  @override
+  String get teleprompterSave => 'Guardar';
+
+  @override
+  String teleprompterDeleteConfirm(String name) {
+    return '¿Borrar «$name»?';
+  }
+
+  @override
+  String get teleprompterSpeed => 'Velocidad';
+
+  @override
+  String get teleprompterFontSize => 'Tamaño de letra';
+
+  @override
+  String get teleprompterPlay => 'Reproducir';
+
+  @override
+  String get teleprompterPause => 'Pausar';
+
+  @override
+  String get teleprompterRestart => 'Volver al inicio';
+
+  @override
+  String get teleprompterNoScript =>
+      'Aún no hay guion elegido. Pega uno o crea uno nuevo.';
 }

@@ -855,6 +855,108 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Does nothing (change it in Settings)'**
   String get gestureDoesNone;
+
+  /// No description provided for @teleprompter.
+  ///
+  /// In en, this message translates to:
+  /// **'Teleprompter'**
+  String get teleprompter;
+
+  /// No description provided for @teleprompterHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Read a script on screen while you record a video.'**
+  String get teleprompterHint;
+
+  /// No description provided for @teleprompterEnable.
+  ///
+  /// In en, this message translates to:
+  /// **'Show teleprompter'**
+  String get teleprompterEnable;
+
+  /// No description provided for @teleprompterScripts.
+  ///
+  /// In en, this message translates to:
+  /// **'Scripts'**
+  String get teleprompterScripts;
+
+  /// No description provided for @teleprompterNewScript.
+  ///
+  /// In en, this message translates to:
+  /// **'New script'**
+  String get teleprompterNewScript;
+
+  /// No description provided for @teleprompterQuickPaste.
+  ///
+  /// In en, this message translates to:
+  /// **'Quick paste'**
+  String get teleprompterQuickPaste;
+
+  /// No description provided for @teleprompterQuickHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Temporary — erased when the app closes'**
+  String get teleprompterQuickHint;
+
+  /// No description provided for @teleprompterScriptName.
+  ///
+  /// In en, this message translates to:
+  /// **'Name'**
+  String get teleprompterScriptName;
+
+  /// No description provided for @teleprompterScriptText.
+  ///
+  /// In en, this message translates to:
+  /// **'Script'**
+  String get teleprompterScriptText;
+
+  /// No description provided for @teleprompterSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save'**
+  String get teleprompterSave;
+
+  /// No description provided for @teleprompterDeleteConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete \"{name}\"?'**
+  String teleprompterDeleteConfirm(String name);
+
+  /// No description provided for @teleprompterSpeed.
+  ///
+  /// In en, this message translates to:
+  /// **'Speed'**
+  String get teleprompterSpeed;
+
+  /// No description provided for @teleprompterFontSize.
+  ///
+  /// In en, this message translates to:
+  /// **'Text size'**
+  String get teleprompterFontSize;
+
+  /// No description provided for @teleprompterPlay.
+  ///
+  /// In en, this message translates to:
+  /// **'Play'**
+  String get teleprompterPlay;
+
+  /// No description provided for @teleprompterPause.
+  ///
+  /// In en, this message translates to:
+  /// **'Pause'**
+  String get teleprompterPause;
+
+  /// No description provided for @teleprompterRestart.
+  ///
+  /// In en, this message translates to:
+  /// **'Back to the top'**
+  String get teleprompterRestart;
+
+  /// No description provided for @teleprompterNoScript.
+  ///
+  /// In en, this message translates to:
+  /// **'No script chosen yet. Paste one or create a new one.'**
+  String get teleprompterNoScript;
 }
 
 class _AppLocalizationsDelegate

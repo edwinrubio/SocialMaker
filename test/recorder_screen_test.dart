@@ -12,6 +12,7 @@ import 'package:social_maker/features/recorder/recorder_screen.dart';
 import 'package:social_maker/features/recorder/segment_bar.dart';
 import 'package:social_maker/features/recorder/shutter_button.dart';
 import 'package:social_maker/features/segments/segment_strip.dart';
+import 'package:social_maker/features/teleprompter/teleprompter_overlay.dart';
 import 'package:social_maker/l10n/app_localizations.dart';
 
 import 'recorder_controller_test.dart';
@@ -20,20 +21,24 @@ void main() {
   late FakeBgCamera camera;
   late RecorderController controller;
   late Directory photosDir;
+  late Directory scriptsDir;
 
   setUp(() {
     camera = FakeBgCamera()..hasTorch = true;
     final settings = MemorySettingsStore()..values['gestures-help-seen'] = '1';
     photosDir = Directory.systemTemp.createTempSync('recorder_screen_photos');
+    scriptsDir = Directory.systemTemp.createTempSync('recorder_screen_scripts');
     controller = RecorderController(
       camera: camera,
       settings: settings,
       photosDirProvider: () async => photosDir,
+      scriptsDirProvider: () async => scriptsDir,
     );
   });
 
   tearDown(() {
     if (photosDir.existsSync()) photosDir.deleteSync(recursive: true);
+    if (scriptsDir.existsSync()) scriptsDir.deleteSync(recursive: true);
   });
 
   Finder photoTile(int number) => find.descendant(
@@ -111,6 +116,7 @@ void main() {
       camera: camera,
       settings: settings,
       photosDirProvider: () async => photosDir,
+      scriptsDirProvider: () async => scriptsDir,
     );
     await pumpScreen(tester);
     await tester.tap(find.byKey(const Key('settings')));
@@ -450,5 +456,82 @@ void main() {
     await tester.pumpAndSettle();
     await controller.handleGesture(HandGesture.openPalm);
     expect(controller.isRecording, isFalse);
+  });
+
+  group('teleprompter', () {
+    Future<void> showScript(WidgetTester tester) async {
+      await controller.setQuickScript('Hello there');
+      await controller.setTeleprompterEnabled(true);
+      await tester.pump();
+    }
+
+    testWidgets('shows over the camera in video mode with a script', (
+      tester,
+    ) async {
+      await pumpScreen(tester);
+      expect(find.byType(TeleprompterOverlay), findsNothing);
+
+      await showScript(tester);
+      expect(find.byType(TeleprompterOverlay), findsOneWidget);
+      expect(find.text('Hello there'), findsOneWidget);
+      // Below the fragment bar and the torch, in the top part.
+      final panel = tester.getRect(find.byKey(const Key('teleprompter-panel')));
+      final torch = tester.getRect(find.byKey(const Key('torch')));
+      expect(panel.top, greaterThanOrEqualTo(56));
+      expect(panel.bottom, lessThan(tester.view.physicalSize.height / 3 / 2));
+      expect(torch.top, lessThan(panel.top + 16));
+
+      // Recording starts the scroll; stopping pauses it.
+      await controller.startSegment();
+      await tester.pump();
+      expect(controller.teleprompterPlaying, isTrue);
+      await controller.stopSegment();
+      await tester.pump();
+      expect(controller.teleprompterPlaying, isFalse);
+    });
+
+    testWidgets('hidden in photo mode', (tester) async {
+      await pumpScreen(tester);
+      await showScript(tester);
+      await tester.tap(find.byKey(const Key('mode-photo')));
+      await tester.pumpAndSettle();
+      expect(find.byType(TeleprompterOverlay), findsNothing);
+
+      await tester.tap(find.byKey(const Key('mode-video')));
+      await tester.pumpAndSettle();
+      expect(find.byType(TeleprompterOverlay), findsOneWidget);
+    });
+
+    testWidgets('the settings row opens the picker, in video mode only', (
+      tester,
+    ) async {
+      await pumpScreen(tester);
+      await tester.tap(find.byKey(const Key('settings')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('open-teleprompter')));
+      await tester.pumpAndSettle();
+      expect(find.text('Resolución del video'), findsNothing);
+      expect(find.byKey(const Key('teleprompter-quick')), findsOneWidget);
+      expect(find.text('Temporal — se borra al cerrar la app'), findsOneWidget);
+      expect(controller.gesturesSuspended, isTrue, reason: 'while open');
+
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(controller.gesturesSuspended, isFalse);
+
+      await tester.tap(find.byKey(const Key('mode-photo')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('settings')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('open-teleprompter')), findsNothing);
+    });
+
+    testWidgets('the panel opens the picker too', (tester) async {
+      await pumpScreen(tester);
+      await showScript(tester);
+      await tester.tap(find.byKey(const Key('teleprompter-scripts')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('teleprompter-quick')), findsOneWidget);
+    });
   });
 }

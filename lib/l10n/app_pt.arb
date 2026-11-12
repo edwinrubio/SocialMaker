@@ -125,5 +125,22 @@
   "gestureActionNone": "Nada",
   "gestureDoesCapture": "Começa ou para um trecho; no modo foto, contagem de 3 segundos",
   "gestureDoesStop": "Termina o trecho ou cancela a contagem regressiva",
-  "gestureDoesNone": "Não faz nada (mude em Configurações)"
+  "gestureDoesNone": "Não faz nada (mude em Configurações)",
+  "teleprompter": "Teleprompter",
+  "teleprompterHint": "Leia um roteiro na tela enquanto grava um vídeo.",
+  "teleprompterEnable": "Mostrar teleprompter",
+  "teleprompterScripts": "Roteiros",
+  "teleprompterNewScript": "Novo roteiro",
+  "teleprompterQuickPaste": "Colar rápido",
+  "teleprompterQuickHint": "Temporário — apagado ao fechar o app",
+  "teleprompterScriptName": "Nome",
+  "teleprompterScriptText": "Roteiro",
+  "teleprompterSave": "Salvar",
+  "teleprompterDeleteConfirm": "Apagar \"{name}\"?",
+  "teleprompterSpeed": "Velocidade",
+  "teleprompterFontSize": "Tamanho do texto",
+  "teleprompterPlay": "Reproduzir",
+  "teleprompterPause": "Pausar",
+  "teleprompterRestart": "Voltar ao início",
+  "teleprompterNoScript": "Nenhum roteiro escolhido ainda. Cole um ou crie um novo."
 }

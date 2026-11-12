@@ -13,6 +13,8 @@ import '../photo/photo_strip.dart';
 import '../settings/settings_sheet.dart';
 import '../segments/segment_strip.dart';
 import '../segments/segment_viewer.dart';
+import '../teleprompter/teleprompter_overlay.dart';
+import '../teleprompter/teleprompter_sheet.dart';
 import 'pip_overlay.dart';
 import 'record_button.dart';
 import 'recorder_controller.dart';
@@ -71,6 +73,15 @@ class _RecorderScreenState extends State<RecorderScreen>
     onBeautyBrightness: _controller.setBeautyBrightness,
     onBeautyReset: _controller.resetBeauty,
   );
+
+  /// The teleprompter switch and script picker. Hand signs are ignored
+  /// while it is open (the user may be typing).
+  Future<void> _openTeleprompter() async {
+    _controller.gesturesSuspended = true;
+    await showTeleprompterSheet(context, _controller);
+    if (!mounted) return;
+    _controller.gesturesSuspended = false;
+  }
 
   /// Shows the fragment full screen (highlighted in the strip meanwhile);
   /// the user keeps, trims, replaces or deletes it there.
@@ -161,6 +172,10 @@ class _RecorderScreenState extends State<RecorderScreen>
       onGestureAction: c.setGestureAction,
       onOpenFilters: _openFilters,
       filtersActive: c.backgroundType != BackgroundType.none || c.beautyActive,
+      onOpenTeleprompter: c.captureMode == CaptureMode.video
+          ? _openTeleprompter
+          : null,
+      teleprompterActive: c.teleprompterVisible,
       gesturesEnabled: c.gesturesEnabled,
       onGesturesEnabled: _setGestures,
     );
@@ -252,6 +267,28 @@ class _RecorderScreenState extends State<RecorderScreen>
                   error: _errorText(context),
                   onRetry: _controller.initialize,
                 ),
+              // Video only, so it never shares the screen with the countdown.
+              if (_controller.teleprompterVisible)
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: SafeArea(
+                    bottom: false,
+                    child: Padding(
+                      // Clears the fragment bar and the torch button.
+                      padding: const EdgeInsets.fromLTRB(16, 56, 16, 0),
+                      child: TeleprompterOverlay(
+                        controller: _controller,
+                        onOpenScripts: _controller.isRecording
+                            ? null
+                            : _openTeleprompter,
+                      ),
+                    ),
+                  ),
+                ),
+              // Above the teleprompter panel, so the window stays draggable
+              // when the two overlap.
               if (preview != null && _controller.dualEnabled)
                 PipOverlay(
                   frameSize: Size(
@@ -476,10 +513,7 @@ class _RecorderScreenState extends State<RecorderScreen>
                   onZoom: c.setZoom,
                 )
               else
-                ShutterButton(
-                  enabled: c.canTakePhoto,
-                  onCapture: c.takePhoto,
-                ),
+                ShutterButton(enabled: c.canTakePhoto, onCapture: c.takePhoto),
               videoOnly(
                 _ControlButton(
                   icon: Icons.check_circle,

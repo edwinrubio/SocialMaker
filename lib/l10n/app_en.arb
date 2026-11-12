@@ -271,5 +271,29 @@
   "gestureActionNone": "Nothing",
   "gestureDoesCapture": "Starts or stops a clip; in photo mode, a 3-second countdown",
   "gestureDoesStop": "Stops the clip, or cancels the countdown",
-  "gestureDoesNone": "Does nothing (change it in Settings)"
+  "gestureDoesNone": "Does nothing (change it in Settings)",
+  "teleprompter": "Teleprompter",
+  "teleprompterHint": "Read a script on screen while you record a video.",
+  "teleprompterEnable": "Show teleprompter",
+  "teleprompterScripts": "Scripts",
+  "teleprompterNewScript": "New script",
+  "teleprompterQuickPaste": "Quick paste",
+  "teleprompterQuickHint": "Temporary — erased when the app closes",
+  "teleprompterScriptName": "Name",
+  "teleprompterScriptText": "Script",
+  "teleprompterSave": "Save",
+  "teleprompterDeleteConfirm": "Delete \"{name}\"?",
+  "@teleprompterDeleteConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "teleprompterSpeed": "Speed",
+  "teleprompterFontSize": "Text size",
+  "teleprompterPlay": "Play",
+  "teleprompterPause": "Pause",
+  "teleprompterRestart": "Back to the top",
+  "teleprompterNoScript": "No script chosen yet. Paste one or create a new one."
 }

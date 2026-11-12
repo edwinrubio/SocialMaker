@@ -10,6 +10,7 @@ import 'package:social_maker/features/gestures/gesture_action.dart';
 import 'package:social_maker/features/gestures/hand_gesture.dart';
 import 'package:social_maker/features/recorder/recorder_controller.dart';
 import 'package:social_maker/features/settings/settings_store.dart';
+import 'package:social_maker/features/teleprompter/script.dart';
 
 class MemorySettingsStore implements SettingsStore {
   final values = <String, String>{};
@@ -229,6 +230,7 @@ void main() {
   late RecorderController controller;
   late Directory photosDir;
   late Directory backgroundsDir;
+  late Directory scriptsDir;
 
   /// What the app's lifecycle reports; null (startup) counts as in front.
   AppLifecycleState? lifecycle;
@@ -241,12 +243,16 @@ void main() {
     backgroundsDir = Directory(
       '${Directory.systemTemp.createTempSync('recorder_bg_test').path}/bg',
     );
+    scriptsDir = Directory(
+      '${Directory.systemTemp.createTempSync('recorder_scripts_test').path}/s',
+    );
     controller = RecorderController(
       camera: camera,
       settings: settings,
       maxDuration: const Duration(seconds: 10),
       photosDirProvider: () async => photosDir,
       backgroundsDirProvider: () async => backgroundsDir,
+      scriptsDirProvider: () async => scriptsDir,
       lifecycleState: () => lifecycle,
     );
     await controller.initialize();
@@ -255,6 +261,7 @@ void main() {
   tearDown(() {
     if (photosDir.existsSync()) photosDir.deleteSync(recursive: true);
     backgroundsDir.parent.deleteSync(recursive: true);
+    scriptsDir.parent.deleteSync(recursive: true);
   });
 
   Future<void> record(Duration duration) async {
@@ -1509,6 +1516,257 @@ void main() {
       expect(c.gestureActions[HandGesture.openPalm], GestureAction.none);
     });
   });
+
+  group('teleprompter', () {
+    /// The next launch of the app, on the same settings and scripts folder.
+    Future<RecorderController> relaunch() async {
+      final c = RecorderController(
+        camera: FakeBgCamera(),
+        settings: settings,
+        photosDirProvider: () async => photosDir,
+        backgroundsDirProvider: () async => backgroundsDir,
+        scriptsDirProvider: () async => scriptsDir,
+        lifecycleState: () => lifecycle,
+      );
+      await c.initialize();
+      addTearDown(c.dispose);
+      return c;
+    }
+
+    File scriptsFile() =>
+        File('${scriptsDir.path}/${RecorderController.scriptsFileName}');
+
+    test('starts off, with default speed and size and no script', () {
+      expect(controller.teleprompterEnabled, isFalse);
+      expect(controller.teleprompterSpeed, 40);
+      expect(controller.teleprompterFontSize, 22);
+      expect(controller.scripts, isEmpty);
+      expect(controller.selectedScriptId, isNull);
+      expect(controller.teleprompterVisible, isFalse);
+    });
+
+    test('restores the four saved settings and the scripts file', () async {
+      scriptsDir.createSync(recursive: true);
+      scriptsFile().writeAsStringSync(
+        encodeScripts(const [Script(id: 'a', name: 'A', text: 'Hello')]),
+      );
+      settings.values
+        ..[RecorderController.teleprompterEnabledKey] = 'true'
+        ..[RecorderController.teleprompterSpeedKey] = '75.5'
+        ..[RecorderController.teleprompterFontSizeKey] = '30.0'
+        ..[RecorderController.teleprompterScriptIdKey] = 'a';
+
+      final c = await relaunch();
+      expect(c.teleprompterEnabled, isTrue);
+      expect(c.teleprompterSpeed, 75.5);
+      expect(c.teleprompterFontSize, 30);
+      expect(c.scripts.single.name, 'A');
+      expect(c.selectedScriptId, 'a');
+      expect(c.activeScriptText, 'Hello');
+      expect(c.teleprompterVisible, isTrue);
+    });
+
+    test('out-of-range or corrupt saved values are kept sane', () async {
+      scriptsDir.createSync(recursive: true);
+      scriptsFile().writeAsStringSync('{broken');
+      settings.values
+        ..[RecorderController.teleprompterSpeedKey] = '999'
+        ..[RecorderController.teleprompterFontSizeKey] = 'big'
+        ..[RecorderController.teleprompterScriptIdKey] = 'gone';
+
+      final c = await relaunch();
+      expect(c.teleprompterSpeed, RecorderController.maxTeleprompterSpeed);
+      expect(c.teleprompterFontSize, 22);
+      expect(c.scripts, isEmpty);
+      expect(c.selectedScriptId, isNull, reason: 'orphan selection dropped');
+      expect(c.preview, isNotNull);
+    });
+
+    test('a corrupt scripts file is set aside, not overwritten', () async {
+      scriptsDir.createSync(recursive: true);
+      scriptsFile().writeAsStringSync('{broken');
+
+      final c = await relaunch();
+      expect(c.scripts, isEmpty);
+      expect(scriptsFile().existsSync(), isFalse);
+      expect(
+        File('${scriptsFile().path}.bak').readAsStringSync(),
+        '{broken',
+        reason: 'the unreadable library is kept for recovery',
+      );
+
+      await c.saveScript(name: 'New', text: 'Fresh');
+      expect(decodeScripts(scriptsFile().readAsStringSync()), hasLength(1));
+      expect(File('${scriptsFile().path}.bak').existsSync(), isTrue);
+    });
+
+    test('switching capture mode stops the scrolling', () async {
+      await controller.setQuickScript('Line');
+      controller.toggleTeleprompterPlaying();
+      expect(controller.teleprompterPlaying, isTrue);
+
+      await controller.setCaptureMode(CaptureMode.photo);
+      expect(controller.teleprompterPlaying, isFalse);
+    });
+
+    test('a failing scripts folder does not block the camera', () async {
+      settings.values[RecorderController.teleprompterEnabledKey] = 'true';
+      final c = RecorderController(
+        camera: FakeBgCamera(),
+        settings: settings,
+        photosDirProvider: () async => photosDir,
+        backgroundsDirProvider: () async => backgroundsDir,
+        scriptsDirProvider: () async => throw const FileSystemException('no'),
+      );
+      await c.initialize();
+      addTearDown(c.dispose);
+      expect(c.preview, isNotNull);
+      expect(c.error, isNull);
+      expect(c.teleprompterEnabled, isTrue);
+      expect(c.scripts, isEmpty);
+    });
+
+    test('speed and size apply live and are remembered on release', () async {
+      await controller.setTeleprompterSpeed(60);
+      await controller.setTeleprompterFontSize(28);
+      expect(controller.teleprompterSpeed, 60);
+      expect(controller.teleprompterFontSize, 28);
+      expect(
+        settings.values.containsKey(RecorderController.teleprompterSpeedKey),
+        isFalse,
+      );
+      expect(
+        settings.values.containsKey(RecorderController.teleprompterFontSizeKey),
+        isFalse,
+      );
+
+      await controller.setTeleprompterSpeed(65, done: true);
+      await controller.setTeleprompterFontSize(500, done: true);
+      expect(settings.values[RecorderController.teleprompterSpeedKey], '65.0');
+      expect(
+        settings.values[RecorderController.teleprompterFontSizeKey],
+        '36.0',
+        reason: 'clamped',
+      );
+    });
+
+    test('enabled is remembered at once', () async {
+      await controller.setTeleprompterEnabled(true);
+      expect(
+        settings.values[RecorderController.teleprompterEnabledKey],
+        'true',
+      );
+      expect((await relaunch()).teleprompterEnabled, isTrue);
+    });
+
+    test(
+      'saved scripts are written to the file and survive a relaunch',
+      () async {
+        final first = await controller.saveScript(name: 'One', text: 'First');
+        final second = await controller.saveScript(name: 'Two', text: 'Second');
+        expect(controller.selectedScriptId, second.id, reason: 'auto-selected');
+        expect(decodeScripts(scriptsFile().readAsStringSync()), [
+          first,
+          second,
+        ]);
+
+        // Editing keeps the place in the list.
+        await controller.saveScript(id: first.id, name: 'Uno', text: 'Primero');
+        expect([for (final s in controller.scripts) s.name], ['Uno', 'Two']);
+        expect(controller.selectedScriptId, first.id);
+
+        final c = await relaunch();
+        expect([for (final s in c.scripts) s.name], ['Uno', 'Two']);
+        expect(c.selectedScriptId, first.id);
+        expect(c.activeScriptText, 'Primero');
+      },
+    );
+
+    test(
+      'deleting a script rewrites the file and clears its selection',
+      () async {
+        final first = await controller.saveScript(name: 'One', text: 'First');
+        final second = await controller.saveScript(name: 'Two', text: 'Second');
+
+        await controller.deleteScript(first.id);
+        expect(controller.selectedScriptId, second.id, reason: 'not the one');
+        await controller.deleteScript(second.id);
+        expect(controller.selectedScriptId, isNull);
+        expect(controller.activeScriptText, isNull);
+        expect(decodeScripts(scriptsFile().readAsStringSync()), isEmpty);
+
+        final c = await relaunch();
+        expect(c.scripts, isEmpty);
+        expect(c.selectedScriptId, isNull);
+      },
+    );
+
+    test('the quick script is shown but never saved', () async {
+      await controller.saveScript(name: 'Kept', text: 'Kept text');
+      await controller.setQuickScript('Just for now');
+      expect(controller.selectedScriptId, '');
+      expect(controller.activeScriptText, 'Just for now');
+      expect(scriptsFile().readAsStringSync(), isNot(contains('Just for now')));
+      expect(
+        settings.values.values.any((v) => v.contains('Just for now')),
+        isFalse,
+      );
+
+      final c = await relaunch();
+      expect(c.quickScriptText, isNull);
+      expect(c.selectedScriptId, isNull, reason: 'the quick one is gone');
+      expect(c.scripts.single.name, 'Kept');
+    });
+
+    test('recording starts the scroll and stopping pauses it', () async {
+      expect(controller.teleprompterPlaying, isFalse);
+      await controller.startSegment();
+      expect(controller.teleprompterPlaying, isTrue);
+      await controller.stopSegment();
+      expect(controller.teleprompterPlaying, isFalse);
+
+      controller.toggleTeleprompterPlaying();
+      expect(controller.teleprompterPlaying, isTrue, reason: 'manual play');
+      controller.toggleTeleprompterPlaying();
+      expect(controller.teleprompterPlaying, isFalse);
+    });
+
+    test('a failed start pauses the scroll again', () async {
+      final failing = _FailingStart();
+      final c = RecorderController(
+        camera: failing,
+        settings: settings,
+        photosDirProvider: () async => photosDir,
+        scriptsDirProvider: () async => scriptsDir,
+      );
+      await c.initialize();
+      addTearDown(c.dispose);
+      await c.startSegment();
+      expect(c.teleprompterPlaying, isFalse);
+    });
+
+    test('shown only when on, in video mode, with a script', () async {
+      await controller.setQuickScript('Text');
+      expect(controller.teleprompterVisible, isFalse, reason: 'disabled');
+
+      await controller.setTeleprompterEnabled(true);
+      expect(controller.teleprompterVisible, isTrue);
+
+      await controller.setCaptureMode(CaptureMode.photo);
+      expect(controller.teleprompterVisible, isFalse, reason: 'photo mode');
+
+      await controller.setCaptureMode(CaptureMode.video);
+      await controller.selectScript(null);
+      expect(controller.teleprompterVisible, isFalse, reason: 'no script');
+    });
+  });
+}
+
+/// The camera refuses to start recording.
+class _FailingStart extends FakeBgCamera {
+  @override
+  Future<void> startSegment() async =>
+      throw PlatformException(code: 'start_failed');
 }
 
 /// An open hand, palm to the camera, fingers up (y down).

@@ -125,5 +125,22 @@
   "gestureActionNone": "Nada",
   "gestureDoesCapture": "Empieza o para un fragmento; en modo foto, cuenta de 3 segundos",
   "gestureDoesStop": "Termina el fragmento o cancela la cuenta regresiva",
-  "gestureDoesNone": "No hace nada (cámbialo en Configuración)"
+  "gestureDoesNone": "No hace nada (cámbialo en Configuración)",
+  "teleprompter": "Teleprompter",
+  "teleprompterHint": "Lee un guion en pantalla mientras grabas video.",
+  "teleprompterEnable": "Mostrar teleprompter",
+  "teleprompterScripts": "Guiones",
+  "teleprompterNewScript": "Nuevo guion",
+  "teleprompterQuickPaste": "Pegar rápido",
+  "teleprompterQuickHint": "Temporal — se borra al cerrar la app",
+  "teleprompterScriptName": "Nombre",
+  "teleprompterScriptText": "Guion",
+  "teleprompterSave": "Guardar",
+  "teleprompterDeleteConfirm": "¿Borrar «{name}»?",
+  "teleprompterSpeed": "Velocidad",
+  "teleprompterFontSize": "Tamaño de letra",
+  "teleprompterPlay": "Reproducir",
+  "teleprompterPause": "Pausar",
+  "teleprompterRestart": "Volver al inicio",
+  "teleprompterNoScript": "Aún no hay guion elegido. Pega uno o crea uno nuevo."
 }

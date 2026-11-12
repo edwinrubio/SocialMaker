@@ -1,0 +1,190 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:social_maker/features/recorder/recorder_controller.dart';
+import 'package:social_maker/features/teleprompter/teleprompter_sheet.dart';
+import 'package:social_maker/l10n/app_localizations.dart';
+
+import 'recorder_controller_test.dart';
+
+void main() {
+  late RecorderController controller;
+  late Directory scriptsDir;
+
+  setUp(() async {
+    scriptsDir = Directory.systemTemp.createTempSync('teleprompter_sheet');
+    controller = RecorderController(
+      camera: FakeBgCamera(),
+      settings: MemorySettingsStore(),
+      photosDirProvider: () async => scriptsDir,
+      scriptsDirProvider: () async => scriptsDir,
+    );
+    await controller.initialize();
+  });
+
+  tearDown(() {
+    controller.dispose();
+    if (scriptsDir.existsSync()) scriptsDir.deleteSync(recursive: true);
+  });
+
+  Future<void> openSheet(WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1179, 2556);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('en'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showTeleprompterSheet(context, controller),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    await tester.pumpAndSettle();
+  }
+
+  /// Taps save once the button has caught up with the text entered.
+  Future<void> save(WidgetTester tester) async {
+    await tester.pump();
+    await tester.tap(find.byKey(const Key('script-save')));
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('quick paste is marked temporary and has no name', (
+    tester,
+  ) async {
+    await openSheet(tester);
+    final quick = find.byKey(const Key('teleprompter-quick'));
+    expect(
+      find.descendant(of: quick, matching: find.byIcon(Icons.hourglass_empty)),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: quick,
+        matching: find.text('Temporary — erased when the app closes'),
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(quick);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('script-name')), findsNothing);
+    expect(find.text('Temporary — erased when the app closes'), findsWidgets);
+    await tester.enterText(find.byKey(const Key('script-text')), 'Say hi');
+    await save(tester);
+
+    expect(controller.quickScriptText, 'Say hi');
+    expect(controller.selectedScriptId, '');
+    expect(controller.scripts, isEmpty);
+    expect(controller.teleprompterEnabled, isTrue, reason: 'turned on');
+    expect(controller.teleprompterVisible, isTrue);
+  });
+
+  testWidgets('a script cannot be saved empty; cancel changes nothing', (
+    tester,
+  ) async {
+    await openSheet(tester);
+    await tester.tap(find.byKey(const Key('teleprompter-new')));
+    await tester.pumpAndSettle();
+    final saveButton = find.byKey(const Key('script-save'));
+    expect(tester.widget<FilledButton>(saveButton).onPressed, isNull);
+
+    await tester.enterText(find.byKey(const Key('script-text')), '   ');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(saveButton).onPressed, isNull);
+
+    await tester.enterText(find.byKey(const Key('script-text')), 'Text');
+    await tester.pump();
+    expect(tester.widget<FilledButton>(saveButton).onPressed, isNotNull);
+
+    await tester.tap(find.byKey(const Key('script-cancel')));
+    await tester.pumpAndSettle();
+    expect(controller.scripts, isEmpty);
+    expect(controller.teleprompterEnabled, isFalse);
+  });
+
+  testWidgets('creates, edits, selects and deletes scripts', (tester) async {
+    await openSheet(tester);
+
+    // Create two.
+    await tester.tap(find.byKey(const Key('teleprompter-new')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('script-name')), 'Intro');
+    await tester.enterText(find.byKey(const Key('script-text')), 'Hello all');
+    await save(tester);
+    await tester.tap(find.byKey(const Key('teleprompter-new')));
+    await tester.pumpAndSettle();
+    // No name: called by its first line.
+    await tester.enterText(
+      find.byKey(const Key('script-text')),
+      'Second take\nmore',
+    );
+    await save(tester);
+
+    expect(
+      [for (final s in controller.scripts) s.name],
+      ['Intro', 'Second take'],
+    );
+    final [intro, second] = controller.scripts;
+    expect(controller.selectedScriptId, second.id);
+    expect(find.text('Intro'), findsOneWidget);
+    expect(find.text('Second take'), findsOneWidget);
+
+    // Select the first.
+    await tester.tap(find.byKey(Key('script-${intro.id}')));
+    await tester.pumpAndSettle();
+    expect(controller.selectedScriptId, intro.id);
+    expect(controller.activeScriptText, 'Hello all');
+
+    // Edit it.
+    await tester.tap(find.byKey(Key('edit-script-${intro.id}')));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(TextField, 'Hello all'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('script-name')), 'Opening');
+    await save(tester);
+    expect(controller.scripts.first.name, 'Opening');
+    expect(controller.scripts.first.id, intro.id);
+    expect(find.text('Opening'), findsOneWidget);
+
+    // Delete asks first; cancel keeps it.
+    await tester.tap(find.byKey(Key('delete-script-${intro.id}')));
+    await tester.pumpAndSettle();
+    expect(find.text('Delete "Opening"?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(controller.scripts, hasLength(2));
+
+    await tester.tap(find.byKey(Key('delete-script-${intro.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirm-delete-script')));
+    await tester.pumpAndSettle();
+    expect(controller.scripts.single.id, second.id);
+    expect(controller.selectedScriptId, isNull);
+    expect(find.text('Opening'), findsNothing);
+    expect(
+      find.text('No script chosen yet. Paste one or create a new one.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('the switch turns the teleprompter on and off', (tester) async {
+    await openSheet(tester);
+    final toggle = find.byKey(const Key('teleprompter-enabled'));
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(controller.teleprompterEnabled, isTrue);
+    expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(controller.teleprompterEnabled, isFalse);
+  });
+}

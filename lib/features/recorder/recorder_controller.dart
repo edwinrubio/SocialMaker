@@ -11,6 +11,7 @@ import '../gestures/gesture_action.dart';
 import '../gestures/gesture_debouncer.dart';
 import '../gestures/hand_gesture.dart';
 import '../settings/settings_store.dart';
+import '../teleprompter/script.dart';
 
 /// What went wrong last; the screen shows it in the user's language.
 enum RecorderError {
@@ -44,12 +45,14 @@ class RecorderController extends ChangeNotifier {
     this.maxDuration = const Duration(minutes: 10),
     Future<Directory> Function()? photosDirProvider,
     Future<Directory> Function()? backgroundsDirProvider,
+    Future<Directory> Function()? scriptsDirProvider,
     AppLifecycleState? Function()? lifecycleState,
   }) : camera = camera ?? BgCamera(),
        settings = settings ?? PrefsSettingsStore(),
        _photosDirProvider = photosDirProvider ?? _defaultPhotosDir,
        _backgroundsDirProvider =
            backgroundsDirProvider ?? _defaultBackgroundsDir,
+       _scriptsDirProvider = scriptsDirProvider ?? _defaultScriptsDir,
        _lifecycleState =
            lifecycleState ?? (() => WidgetsBinding.instance.lifecycleState);
 
@@ -73,9 +76,16 @@ class RecorderController extends ChangeNotifier {
   /// there on the next launch (the picker's copy is temporary).
   final Future<Directory> Function() _backgroundsDirProvider;
 
-  static Future<Directory> _defaultBackgroundsDir() async => Directory(
-    '${(await getApplicationSupportDirectory()).path}/backgrounds',
-  );
+  static Future<Directory> _defaultBackgroundsDir() async =>
+      Directory('${(await getApplicationSupportDirectory()).path}/backgrounds');
+
+  /// Where the saved teleprompter scripts live, as one [scriptsFileName].
+  final Future<Directory> Function() _scriptsDirProvider;
+
+  static Future<Directory> _defaultScriptsDir() async =>
+      Directory('${(await getApplicationSupportDirectory()).path}/scripts');
+
+  static const scriptsFileName = 'scripts.json';
 
   static const resolutionKey = 'resolution';
   static const blurStrengthKey = 'blur-strength';
@@ -88,6 +98,17 @@ class RecorderController extends ChangeNotifier {
   static const gesturesEnabledKey = 'gestures-enabled';
   static const backgroundTypeKey = 'background-type';
   static const backgroundPathKey = 'background-path';
+  static const teleprompterEnabledKey = 'teleprompter-enabled';
+  static const teleprompterSpeedKey = 'teleprompter-speed';
+  static const teleprompterFontSizeKey = 'teleprompter-font-size';
+
+  /// '' for the quick script (or nothing), else a saved script's id.
+  static const teleprompterScriptIdKey = 'teleprompter-script-id';
+
+  static const minTeleprompterSpeed = 10.0;
+  static const maxTeleprompterSpeed = 120.0;
+  static const minTeleprompterFontSize = 14.0;
+  static const maxTeleprompterFontSize = 36.0;
 
   final BgCamera camera;
   final SettingsStore settings;
@@ -190,6 +211,47 @@ class RecorderController extends ChangeNotifier {
   final _debouncer = GestureDebouncer();
   final Stopwatch _gestureClock = Stopwatch();
 
+  /// Shows the script over the camera in video mode; remembered.
+  bool teleprompterEnabled = false;
+
+  /// How fast the script scrolls, in logical pixels per second; remembered.
+  double teleprompterSpeed = 40;
+
+  /// Remembered between launches.
+  double teleprompterFontSize = 22;
+
+  /// The saved scripts, in the order they were created.
+  List<Script> scripts = const [];
+
+  /// The script shown: null for none, '' for [quickScriptText], else the id
+  /// of one of [scripts]. A saved one is remembered between launches.
+  String? selectedScriptId;
+
+  /// Pasted for one session only; never written anywhere.
+  String? quickScriptText;
+
+  /// Whether the script is scrolling. Recording starts and stops it, and the
+  /// panel's play button toggles it at any time. Not remembered.
+  bool teleprompterPlaying = false;
+
+  bool _teleprompterRestored = false;
+
+  /// The text of the selected script, or null when there is none.
+  String? get activeScriptText {
+    final id = selectedScriptId;
+    if (id == null) return null;
+    if (id.isEmpty) return quickScriptText;
+    for (final script in scripts) {
+      if (script.id == id) return script.text;
+    }
+    return null;
+  }
+
+  bool get teleprompterVisible =>
+      teleprompterEnabled &&
+      captureMode == CaptureMode.video &&
+      activeScriptText != null;
+
   bool _recording = false;
   bool get isRecording => _recording;
 
@@ -258,6 +320,7 @@ class RecorderController extends ChangeNotifier {
         );
         gesturesPreferred = await settings.read(gesturesEnabledKey) == 'true';
         await _restoreBackground();
+        await _restoreTeleprompter();
         supportedResolutions = await camera.supportedResolutions();
         resolution = _pickResolution(await settings.read(resolutionKey));
         supportedFrameRates = {
@@ -346,6 +409,7 @@ class RecorderController extends ChangeNotifier {
     if (!canRecord) return;
     selectedIndex = null;
     _recording = true;
+    teleprompterPlaying = true;
     _stopwatch
       ..reset()
       ..start();
@@ -838,6 +902,9 @@ class RecorderController extends ChangeNotifier {
     if (_recording || importing || switchingDual || takingPhoto) return;
     cancelPhotoCountdown();
     captureMode = mode;
+    // The teleprompter only lives in video mode; a rehearsal left playing
+    // would silently scroll on when coming back.
+    teleprompterPlaying = false;
     selectedIndex = null;
     replaceTarget = null;
     notifyListeners();
@@ -1018,6 +1085,150 @@ class RecorderController extends ChangeNotifier {
     }
   }
 
+  /// The teleprompter settings and saved scripts from last time. A script
+  /// selection that no longer exists (or was the quick script, which is not
+  /// kept) is dropped. A failure only loses the scripts, not the camera.
+  Future<void> _restoreTeleprompter() async {
+    if (_teleprompterRestored) return;
+    _teleprompterRestored = true;
+    try {
+      teleprompterEnabled =
+          await settings.read(teleprompterEnabledKey) == 'true';
+      final speed = double.tryParse(
+        await settings.read(teleprompterSpeedKey) ?? '',
+      );
+      if (speed != null) teleprompterSpeed = _clampSpeed(speed);
+      final fontSize = double.tryParse(
+        await settings.read(teleprompterFontSizeKey) ?? '',
+      );
+      if (fontSize != null) teleprompterFontSize = _clampFontSize(fontSize);
+      final dir = await _scriptsDirProvider();
+      final file = File('${dir.path}/$scriptsFileName');
+      if (file.existsSync()) {
+        final raw = file.readAsStringSync();
+        scripts = decodeScripts(raw);
+        if (scripts.isEmpty && raw.trim().isNotEmpty && raw.trim() != '[]') {
+          // Unreadable library: set it aside so the next save does not
+          // overwrite whatever it still holds.
+          file.renameSync('${file.path}.bak');
+        }
+      } else {
+        scripts = const [];
+      }
+      final id = await settings.read(teleprompterScriptIdKey);
+      selectedScriptId = scripts.any((s) => s.id == id) ? id : null;
+    } catch (e) {
+      debugPrint('restoring the teleprompter failed: $e');
+    }
+  }
+
+  static double _clampSpeed(double value) =>
+      value.clamp(minTeleprompterSpeed, maxTeleprompterSpeed).toDouble();
+
+  static double _clampFontSize(double value) =>
+      value.clamp(minTeleprompterFontSize, maxTeleprompterFontSize).toDouble();
+
+  /// Shows or hides the teleprompter (video mode only) and remembers it.
+  Future<void> setTeleprompterEnabled(bool enabled) async {
+    teleprompterEnabled = enabled;
+    if (!enabled) teleprompterPlaying = false;
+    notifyListeners();
+    await settings.write(teleprompterEnabledKey, '$enabled');
+  }
+
+  /// Applies a new speed live while the slider moves; with [done], also
+  /// remembers it.
+  Future<void> setTeleprompterSpeed(double value, {bool done = false}) async {
+    teleprompterSpeed = _clampSpeed(value);
+    notifyListeners();
+    if (done) {
+      await settings.write(teleprompterSpeedKey, teleprompterSpeed.toString());
+    }
+  }
+
+  /// Like [setTeleprompterSpeed], for the text size.
+  Future<void> setTeleprompterFontSize(
+    double value, {
+    bool done = false,
+  }) async {
+    teleprompterFontSize = _clampFontSize(value);
+    notifyListeners();
+    if (done) {
+      await settings.write(
+        teleprompterFontSizeKey,
+        teleprompterFontSize.toString(),
+      );
+    }
+  }
+
+  /// Starts or pauses the scrolling, recording or not.
+  void toggleTeleprompterPlaying() {
+    teleprompterPlaying = !teleprompterPlaying;
+    notifyListeners();
+  }
+
+  /// Shows the saved script [id] ('' for the quick one, null for none).
+  Future<void> selectScript(String? id) async {
+    selectedScriptId = id;
+    notifyListeners();
+    await settings.write(teleprompterScriptIdKey, id ?? '');
+  }
+
+  /// Adds a script, or replaces the one with the same [id], saves the list
+  /// and shows it. Returns what was saved.
+  Future<Script> saveScript({
+    String? id,
+    required String name,
+    required String text,
+  }) async {
+    final script = Script(
+      id: id ?? DateTime.now().microsecondsSinceEpoch.toString(),
+      name: name,
+      text: text,
+    );
+    final index = scripts.indexWhere((s) => s.id == script.id);
+    scripts = index == -1
+        ? [...scripts, script]
+        : [...scripts.sublist(0, index), script, ...scripts.sublist(index + 1)];
+    await _writeScripts();
+    await selectScript(script.id);
+    return script;
+  }
+
+  /// Deletes the saved script [id]; nothing is shown if it was.
+  Future<void> deleteScript(String id) async {
+    scripts = [
+      for (final s in scripts)
+        if (s.id != id) s,
+    ];
+    notifyListeners();
+    // The file first: a failed settings write must not resurrect the script.
+    await _writeScripts();
+    if (selectedScriptId == id) await selectScript(null);
+  }
+
+  /// Shows [text] as a temporary script, kept only until the app closes.
+  Future<void> setQuickScript(String text) async {
+    quickScriptText = text;
+    await selectScript('');
+  }
+
+  /// Rewrites the whole scripts file with the current [scripts] (to a
+  /// temporary file, then renamed so a crash never leaves half a file). The
+  /// file is small, so it is written synchronously; overlapping saves each
+  /// write the latest list.
+  Future<void> _writeScripts() async {
+    try {
+      final dir = await _scriptsDirProvider();
+      dir.createSync(recursive: true);
+      File('${dir.path}/$scriptsFileName.tmp')
+        ..writeAsStringSync(encodeScripts(scripts), flush: true)
+        ..renameSync('${dir.path}/$scriptsFileName');
+    } catch (e) {
+      debugPrint('saving scripts failed: $e');
+    }
+  }
+
   /// Merges the remaining fragments, in order, and returns the video path.
   Future<String> export() => camera.mergeSegments(_segments);
 
@@ -1042,6 +1253,7 @@ class RecorderController extends ChangeNotifier {
 
   void _finishRecordingState() {
     _recording = false;
+    teleprompterPlaying = false;
     _stopwatch.stop();
     _limitTimer?.cancel();
     _ticker?.cancel();

@@ -18,6 +18,9 @@ typedef VideoSettings = ({
 /// With [onOpenFilters], a row closes this sheet and calls it (the filters
 /// sheet opens in its place).
 ///
+/// With [onOpenTeleprompter], a row closes this sheet and opens the
+/// teleprompter's script picker the same way.
+///
 /// With [onGesturesEnabled], a switch turns gesture control on or off; it
 /// gets the wanted state and resolves to the state reached (the user may
 /// back out of the first-time help). With [gestureActions], also lists what
@@ -35,6 +38,8 @@ Future<VideoSettings?> showSettingsSheet(
   void Function(HandGesture, GestureAction)? onGestureAction,
   VoidCallback? onOpenFilters,
   bool filtersActive = false,
+  VoidCallback? onOpenTeleprompter,
+  bool teleprompterActive = false,
   bool gesturesEnabled = false,
   Future<bool> Function(bool enable)? onGesturesEnabled,
 }) {
@@ -54,6 +59,8 @@ Future<VideoSettings?> showSettingsSheet(
       onGestureAction: onGestureAction,
       onOpenFilters: onOpenFilters,
       filtersActive: filtersActive,
+      onOpenTeleprompter: onOpenTeleprompter,
+      teleprompterActive: teleprompterActive,
       gesturesEnabled: gesturesEnabled,
       onGesturesEnabled: onGesturesEnabled,
     ),
@@ -72,6 +79,8 @@ class _SettingsSheet extends StatelessWidget {
     required this.onGestureAction,
     required this.onOpenFilters,
     required this.filtersActive,
+    required this.onOpenTeleprompter,
+    required this.teleprompterActive,
     required this.gesturesEnabled,
     required this.onGesturesEnabled,
   });
@@ -92,6 +101,10 @@ class _SettingsSheet extends StatelessWidget {
 
   /// A background or beauty filter is on.
   final bool filtersActive;
+  final VoidCallback? onOpenTeleprompter;
+
+  /// The teleprompter shows a script over the camera.
+  final bool teleprompterActive;
   final bool gesturesEnabled;
   final Future<bool> Function(bool enable)? onGesturesEnabled;
 
@@ -137,6 +150,7 @@ class _SettingsSheet extends StatelessWidget {
     final gestureActions = this.gestureActions;
     final onGestureAction = this.onGestureAction;
     final onOpenFilters = this.onOpenFilters;
+    final onOpenTeleprompter = this.onOpenTeleprompter;
     final onGesturesEnabled = this.onGesturesEnabled;
     return SafeArea(
       child: SingleChildScrollView(
@@ -161,6 +175,24 @@ class _SettingsSheet extends StatelessWidget {
                 onTap: () {
                   Navigator.pop(context);
                   onOpenFilters();
+                },
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (onOpenTeleprompter != null) ...[
+              ListTile(
+                key: const Key('open-teleprompter'),
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  Icons.subject,
+                  color: teleprompterActive ? theme.colorScheme.primary : null,
+                ),
+                title: Text(l.teleprompter),
+                subtitle: Text(l.teleprompterHint, style: hint),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  Navigator.pop(context);
+                  onOpenTeleprompter();
                 },
               ),
               const SizedBox(height: 12),
