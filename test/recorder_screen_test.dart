@@ -91,11 +91,20 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('the pill row is just settings and both cameras', (tester) async {
+  testWidgets('the pill row is filters, settings and both cameras', (
+    tester,
+  ) async {
     await pumpScreen(tester);
+    expect(find.byKey(const Key('open-filters-pill')), findsOneWidget);
     expect(find.byKey(const Key('settings')), findsOneWidget);
-    expect(find.text('Filtros'), findsNothing);
     expect(find.byKey(const Key('gestures')), findsNothing);
+  });
+
+  testWidgets('the filters pill opens the filters sheet', (tester) async {
+    await pumpScreen(tester);
+    await tester.tap(find.byKey(const Key('open-filters-pill')));
+    await tester.pumpAndSettle();
+    expect(find.text('Filtros'), findsWidgets, reason: 'filters sheet');
   });
 
   testWidgets('settings opens the filters sheet in its place', (tester) async {
@@ -105,7 +114,8 @@ void main() {
     await tester.tap(find.byKey(const Key('open-filters')));
     await tester.pumpAndSettle();
     expect(find.text('Resolución del video'), findsNothing);
-    expect(find.text('Filtros'), findsOneWidget, reason: 'filters sheet');
+    // One on the pill behind the sheet, one as the sheet title.
+    expect(find.text('Filtros'), findsNWidgets(2), reason: 'filters sheet');
   });
 
   testWidgets('the gestures switch shows the help the first time', (

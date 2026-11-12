@@ -543,6 +543,16 @@ class _RecorderScreenState extends State<RecorderScreen>
               mainAxisSize: MainAxisSize.min,
               children: [
                 _PillButton(
+                  key: const Key('open-filters-pill'),
+                  icon: Icons.auto_awesome,
+                  label: l.filters,
+                  tooltip: l.filtersHint,
+                  active:
+                      c.backgroundType != BackgroundType.none || c.beautyActive,
+                  onPressed: idle && c.preview != null ? _openFilters : null,
+                ),
+                const SizedBox(width: 8),
+                _PillButton(
                   key: const Key('settings'),
                   icon: Icons.settings_outlined,
                   label: l.settings,
