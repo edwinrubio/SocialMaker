@@ -260,6 +260,14 @@ class FakeBgCamera implements BgCamera {
   @override
   Stream<List<Offset>?> handLandmarks() => hands.stream;
 
+  final engineBeautyCalls = <(Map<String, double>, Map<String, int>)>[];
+
+  @override
+  Future<void> setEngineBeauty(
+    Map<String, double> params, {
+    Map<String, int> colors = const {},
+  }) async => engineBeautyCalls.add((params, colors));
+
   final previewFramesCalls = <bool>[];
   final frames = StreamController<PreviewFrame>.broadcast();
 
@@ -2133,8 +2141,13 @@ void main() {
         isNotEmpty,
         reason: 'Foxy Eyes carries makeup colors',
       );
+      // Makeup renders natively now: the Dart pass must NOT repeat it.
       expect(
         looks.applied.single.$2.value(Mk.eyeliner, BeautyParams.allFaces),
+        0,
+      );
+      expect(
+        looks.applied.single.$2.value('eye.slant', BeautyParams.allFaces),
         greaterThan(0),
       );
       looks.applied.clear();
@@ -2238,7 +2251,7 @@ void main() {
       );
       await v.initialize();
       await v.setCaptureMode(CaptureMode.video);
-      await v.setBeautyPhotoParam('makeup.lips', 0.6, done: true);
+      await v.setBeautyPhotoParam('shape.slim', 0.6, done: true);
 
       v.retouchRetryDelay = Duration.zero;
       retoucher.gate = Completer<String?>();

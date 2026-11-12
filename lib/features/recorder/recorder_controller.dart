@@ -446,6 +446,7 @@ class RecorderController extends ChangeNotifier {
       }
       if (backgroundType != BackgroundType.none) await _reapplyBackground();
       if (beautyActive) await _applyBeauty();
+      if (beautyPhotoParams.isNotEmpty) await _applyNativeEngineBeauty();
     } on PlatformException catch (e) {
       debugPrint('initialize failed: ${e.message}');
       error = RecorderError.cameraOpen;
@@ -541,9 +542,9 @@ class RecorderController extends ChangeNotifier {
         _segments.add(segment);
       }
       error = null;
-      // Fire-and-forget: the engine effects render into the file while the
-      // camera keeps working; the strip shows the progress.
-      if (beautyPhotoParams.isNotEmpty) unawaited(_retouchSegment(segment));
+      // Fire-and-forget: only the effects the native pipeline doesn't
+      // already render (makeup records directly) need the extra pass.
+      if (dartBeautyActive) unawaited(_retouchSegment(segment));
     } on PlatformException catch (e) {
       // Usually a release before the first frame arrived: nothing recorded.
       debugPrint('stopSegment failed: ${e.message}');
@@ -903,6 +904,7 @@ class RecorderController extends ChangeNotifier {
     final preset = PhotoLookProcessor.presetNamed(name);
     beautyPhotoParams = preset == null ? {} : Map.of(preset.values);
     notifyListeners();
+    await _applyNativeEngineBeauty();
     await settings.write(beautyLookKey, name);
     await settings.write(beautyPhotoParamsKey, jsonEncode(beautyPhotoParams));
   }
@@ -922,6 +924,7 @@ class RecorderController extends ChangeNotifier {
     }
     beautyLook = '';
     notifyListeners();
+    if (_nativeBeautyKey(key)) await _applyNativeEngineBeauty();
     if (done) {
       await settings.write(beautyLookKey, '');
       await settings.write(beautyPhotoParamsKey, jsonEncode(beautyPhotoParams));
@@ -950,6 +953,7 @@ class RecorderController extends ChangeNotifier {
     beautyLook = '';
     beautyPhotoParams = {};
     await _applyBeauty();
+    await _applyNativeEngineBeauty();
     await settings.write(beautySmoothingKey, '0.0');
     await settings.write(beautyBrightnessKey, '0.0');
     await settings.write(beautyLookKey, '');
@@ -1160,25 +1164,54 @@ class RecorderController extends ChangeNotifier {
     }
   }
 
-  /// The engine slider values as [BeautyParams]; empty when none are set.
+  /// Keys the native pipeline renders live into preview, recordings and
+  /// photos; the Dart engine must NOT apply them again.
+  static bool _nativeBeautyKey(String key) => key.startsWith('makeup.');
+
+  /// The engine slider values the DART side still applies (capture-time
+  /// photos, segment retouch, live overlay): everything the native pipeline
+  /// doesn't render itself.
   BeautyParams engineBeautyParams() {
     var params = BeautyParams();
     beautyPhotoParams.forEach((key, value) {
-      params = params.set(key, value);
+      if (!_nativeBeautyKey(key)) params = params.set(key, value);
     });
     return params;
   }
+
+  /// Whether any Dart-side engine value is set (gates the overlay, the
+  /// photo pass and the segment retouch).
+  bool get dartBeautyActive =>
+      beautyPhotoParams.keys.any((k) => !_nativeBeautyKey(k));
 
   /// The makeup colors only exist on the look that seeded the values;
   /// custom values use the engine's defaults.
   Map<String, Color> get lookColors =>
       PhotoLookProcessor.presetNamed(beautyLook)?.colors ?? const {};
 
+  /// Pushes the natively rendered keys (and their look colors) to the
+  /// camera; safe to call with the camera not yet initialized.
+  Future<void> _applyNativeEngineBeauty() async {
+    final params = {
+      for (final e in beautyPhotoParams.entries)
+        if (_nativeBeautyKey(e.key)) e.key: e.value,
+    };
+    final colors = {
+      for (final e in lookColors.entries)
+        if (_nativeBeautyKey(e.key)) e.key: e.value.toARGB32() & 0xFFFFFF,
+    };
+    try {
+      await camera.setEngineBeauty(params, colors: colors);
+    } catch (e) {
+      debugPrint('setEngineBeauty failed: $e');
+    }
+  }
+
   /// Runs the chosen beauty values over [photo] in place. A failure leaves
   /// the photo as the camera wrote it, never the shutter blocked, and the
   /// user sees why nothing changed.
   Future<void> _applyLook(CapturedPhoto photo) async {
-    if (beautyPhotoParams.isEmpty) return;
+    if (!dartBeautyActive) return;
     final params = engineBeautyParams();
     _pendingLooks.add(photo.path);
     notifyListeners();

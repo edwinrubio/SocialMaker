@@ -223,6 +223,17 @@ final class CameraPipeline: NSObject, FlutterTexture,
   private var lastPreviewFrameMs = 0
   private var previewFrameBuffer: CVPixelBuffer?
 
+  /// Engine makeup sliders rendered natively per frame (preview, recording
+  /// and photos alike). Touched on `queue`.
+  private var _makeup: [String: Double] = [:]
+  private var _makeupColors: [String: UInt32] = [:]
+  func setEngineBeauty(params: [String: Double], colors: [String: UInt32]) {
+    queue.async {
+      self._makeup = params
+      self._makeupColors = colors
+    }
+  }
+
   private var _beauty = BeautySettings.identity
   /// Applied to the front camera only, before the background is replaced.
   var beauty: BeautySettings {
@@ -766,11 +777,12 @@ final class CameraPipeline: NSObject, FlutterTexture,
   private let liveFaces = LiveFaceTracker()
   private let skinMasks = SkinMaskBuilder()
   private let skinChain = SkinChain()
+  private let makeupPainter = MakeupPainter()
 
   /// Composites one camera frame, shows it and records it. Runs on `queue`.
   private func process(_ cameraBuffer: CVPixelBuffer, at time: CMTime) {
     if handTracking { hands.track(cameraBuffer, on: queue) }
-    if _beauty.smoothing > 0, time.isNumeric {
+    if _beauty.smoothing > 0 || MakeupPainter.active(_makeup), time.isNumeric {
       _ = liveFaces.track(cameraBuffer, atMs: Int(time.seconds * 1000))
     }
     guard let frame = composite(cameraBuffer) else { return }
@@ -1057,8 +1069,13 @@ final class CameraPipeline: NSObject, FlutterTexture,
         extent.width / frame.extent.width, extent.height / frame.extent.height)
       interocular = io * fillScale
     }
-    let camera = _beauty.applied(
+    var camera = _beauty.applied(
       to: raw, skinMask: skinMask, interocular: interocular, chain: skinChain)
+    if !isWindow, MakeupPainter.active(_makeup) {
+      camera = makeupPainter.apply(
+        to: camera, params: _makeup, colors: _makeupColors,
+        points: liveFaces.points, frameExtent: frame.extent)
+    }
     // The blur background samples the raw frame: smoothing it first would be
     // wasted work behind an already heavy blur.
     guard withBackground, let background = _background,

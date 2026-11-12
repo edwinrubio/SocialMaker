@@ -481,6 +481,17 @@ class BgCamera {
         );
       });
 
+  /// Engine beauty sliders rendered natively per frame (preview, recording
+  /// and photos alike): currently the makeup layers. [colors] are 0xRRGGBB
+  /// per makeup key (a look's palette).
+  Future<void> setEngineBeauty(
+    Map<String, double> params, {
+    Map<String, int> colors = const {},
+  }) => _channel.invokeMethod<void>('setEngineBeauty', {
+    'params': params,
+    'colors': colors,
+  });
+
   /// Opens the segment at [path] for frame-by-frame retouching. Pull frames
   /// with [retouchNext], push them back with [retouchWrite], close with
   /// [retouchFinish] (which keeps the original audio untouched).

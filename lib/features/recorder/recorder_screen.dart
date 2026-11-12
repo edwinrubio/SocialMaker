@@ -288,7 +288,7 @@ class _RecorderScreenState extends State<RecorderScreen>
               // (visual only; photos and recordings keep their own paths).
               // Keyed by nothing: it mounts when the first engine value is
               // set and unmounts when beauty resets.
-              if (preview != null && _controller.beautyPhotoParams.isNotEmpty)
+              if (preview != null && _controller.dartBeautyActive)
                 BeautyLiveOverlay(controller: _controller),
               // Video only, so it never shares the screen with the countdown.
               if (_controller.teleprompterVisible)

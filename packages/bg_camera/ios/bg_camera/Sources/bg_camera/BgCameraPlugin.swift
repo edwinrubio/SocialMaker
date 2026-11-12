@@ -142,6 +142,17 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
       setBackground(
         type: args["type"] as? String ?? "none", path: args["path"] as? String,
         blurStrength: args["blurStrength"] as? Double ?? 0.5, result: result)
+    case "setEngineBeauty":
+      withPipeline(result) { pipeline in
+        let params = (args["params"] as? [String: Any] ?? [:]).compactMapValues {
+          ($0 as? NSNumber)?.doubleValue
+        }
+        let colors = (args["colors"] as? [String: Any] ?? [:]).compactMapValues {
+          ($0 as? NSNumber).map { UInt32(truncating: $0) }
+        }
+        pipeline.setEngineBeauty(params: params, colors: colors)
+        result(nil)
+      }
     case "setBeauty":
       withPipeline(result) {
         $0.beauty = BeautySettings(
