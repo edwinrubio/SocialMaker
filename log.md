@@ -114,3 +114,10 @@
 - Looks al capturar: fila de chips (None + 4 presets) en Filtros→Belleza; PhotoLookProcessor corre el motor completo sobre la foto recién tomada (detect → applyAsync ≤2160 → updatePhoto) con spinner en la tira; fallo deja la foto original. Clave persistida 'beauty-look'; reset la limpia.
 - Pill Filtros ya no se bloquea durante la grabación (los cambios caen al video por el compositing por frame).
 - Evidencia: analyze limpio; 216 tests app (4 nuevos de look en controller, 2 del sheet, 1 pill grabando); build iOS ok con metallib dentro del bundle; instalada en iPhone (lanzamiento pendiente: teléfono bloqueado). Commits 55f0daa y 098d7da.
+
+## [2026-11-11] belleza-en-vivo-3 | catálogo completo en los Filtros de cámara
+- Pedido del humano: "quiero que uses todos los de retoque, rostro, maquillaje, looks" en el panel de Filtros.
+- Sheet Belleza: chips de grupo (Retoque/Rostro/Rasgos/Maquillaje) + chips por slider (punto rosa si está en uso) + un slider (rangos firmados de reshape respetados) + fila de Looks. Suavizar/Brillo siguen siendo el efecto en vivo; todo lo demás se aplica a cada foto al capturarla.
+- Controller: mapa 'beauty-photo-params' persistido como JSON (corrupto → vacío); elegir look siembra el mapa con el preset; mover un slider deja look='' (custom, colores de maquillaje vuelven a defaults); reset limpia todo. PhotoLookProcessor.apply ahora recibe BeautyParams + colores.
+- Etiquetas clave→l10n extraídas a lib/features/beauty/beauty_labels.dart (compartidas editor+sheet).
+- Evidencia: analyze limpio, 221 tests (3 nuevos controller, 2 sheet), build release e instalada en iPhone (lanzamiento pendiente: teléfono bloqueado). Commit 684b834.
