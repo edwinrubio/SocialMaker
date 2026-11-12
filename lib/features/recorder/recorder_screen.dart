@@ -78,6 +78,8 @@ class _RecorderScreenState extends State<RecorderScreen>
     onBeautySmoothing: _controller.setBeautySmoothing,
     beautyBrightness: _controller.beautyBrightness,
     onBeautyBrightness: _controller.setBeautyBrightness,
+    beautyLook: _controller.beautyLook,
+    onBeautyLook: _controller.setBeautyLook,
     onBeautyReset: _controller.resetBeauty,
   );
 
@@ -475,6 +477,7 @@ class _RecorderScreenState extends State<RecorderScreen>
                   child: PhotoStrip(
                     photos: c.photos,
                     selectedIndex: c.selectedPhotoIndex,
+                    isProcessing: c.photoLookPending,
                     onTap: photoIdle ? _openPhotoAt : (_) {},
                   ),
                 ),
@@ -542,6 +545,9 @@ class _RecorderScreenState extends State<RecorderScreen>
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                // Open during recording too: beauty and background apply to
+                // the frames as they are composited, so changes land in the
+                // video being recorded.
                 _PillButton(
                   key: const Key('open-filters-pill'),
                   icon: Icons.auto_awesome,
@@ -549,7 +555,7 @@ class _RecorderScreenState extends State<RecorderScreen>
                   tooltip: l.filtersHint,
                   active:
                       c.backgroundType != BackgroundType.none || c.beautyActive,
-                  onPressed: idle && c.preview != null ? _openFilters : null,
+                  onPressed: c.preview != null ? _openFilters : null,
                 ),
                 const SizedBox(width: 8),
                 _PillButton(

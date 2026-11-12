@@ -7,11 +7,13 @@ import 'package:social_maker/l10n/app_localizations.dart';
 void main() {
   late List<(double, bool)> smoothing;
   late List<(double, bool)> brightness;
+  late List<String> looks;
   late int resets;
 
   setUp(() {
     smoothing = [];
     brightness = [];
+    looks = [];
     resets = 0;
   });
 
@@ -19,6 +21,7 @@ void main() {
     WidgetTester tester, {
     double beautySmoothing = 0,
     double beautyBrightness = 0,
+    String beautyLook = '',
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -40,6 +43,8 @@ void main() {
                 beautyBrightness: beautyBrightness,
                 onBeautyBrightness: (value, {done = false}) async =>
                     brightness.add((value, done)),
+                beautyLook: beautyLook,
+                onBeautyLook: (name) async => looks.add(name),
                 onBeautyReset: () async => resets++,
               ),
               child: const Text('open'),
@@ -109,6 +114,42 @@ void main() {
           .widget<TextButton>(find.byKey(const Key('beauty-reset')))
           .onPressed,
       isNull,
+    );
+  });
+
+  testWidgets('a look chip reports the preset and None clears it', (
+    tester,
+  ) async {
+    await openSheet(tester);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Beauty'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.byKey(const Key('beauty-look-Soft Glam')));
+    await tester.tap(find.byKey(const Key('beauty-look-Soft Glam')));
+    await tester.pumpAndSettle();
+    expect(looks, ['Soft Glam']);
+
+    await tester.ensureVisible(find.byKey(const Key('beauty-look-none')));
+    await tester.tap(find.byKey(const Key('beauty-look-none')));
+    await tester.pumpAndSettle();
+    expect(looks, ['Soft Glam', '']);
+  });
+
+  testWidgets('an active look alone enables reset and reset clears it', (
+    tester,
+  ) async {
+    await openSheet(tester, beautyLook: 'Natural');
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Beauty'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('beauty-reset')));
+    await tester.pumpAndSettle();
+    expect(resets, 1);
+    expect(
+      tester
+          .widget<ChoiceChip>(find.byKey(const Key('beauty-look-none')))
+          .selected,
+      isTrue,
     );
   });
 }

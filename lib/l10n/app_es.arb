@@ -101,6 +101,7 @@
   "beautySmoothing": "Suavizar",
   "beautyBrightness": "Iluminar",
   "beautyReset": "Restablecer",
+  "beautyLookHint": "Se aplica a cada foto justo al tomarla.",
   "beautyAmount": "{filter} {percent} %",
   "editCaptions": "Editar subtítulos",
   "noCaptionsLeft": "No quedan subtítulos.",

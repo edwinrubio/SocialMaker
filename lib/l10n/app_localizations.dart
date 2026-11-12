@@ -706,6 +706,12 @@ abstract class AppLocalizations {
   /// **'Reset'**
   String get beautyReset;
 
+  /// No description provided for @beautyLookHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Applied to each photo right when you take it.'**
+  String get beautyLookHint;
+
   /// No description provided for @beautyAmount.
   ///
   /// In en, this message translates to:

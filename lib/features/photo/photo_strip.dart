@@ -15,11 +15,16 @@ class PhotoStrip extends StatelessWidget {
     required this.photos,
     required this.selectedIndex,
     required this.onTap,
+    this.isProcessing,
   });
 
   final List<CapturedPhoto> photos;
   final int? selectedIndex;
   final ValueChanged<int> onTap;
+
+  /// True while a beauty look is still being applied to that photo's file
+  /// (a spinner covers its number meanwhile).
+  final bool Function(String path)? isProcessing;
 
   @override
   Widget build(BuildContext context) {
@@ -40,6 +45,7 @@ class PhotoStrip extends StatelessWidget {
             photo: photos[index],
             number: index + 1,
             selected: index == selectedIndex,
+            processing: isProcessing?.call(photos[index].path) ?? false,
             onTap: () => onTap(index),
           ),
         ),
@@ -53,12 +59,14 @@ class _Thumbnail extends StatelessWidget {
     required this.photo,
     required this.number,
     required this.selected,
+    required this.processing,
     required this.onTap,
   });
 
   final CapturedPhoto photo;
   final int number;
   final bool selected;
+  final bool processing;
   final VoidCallback onTap;
 
   @override
@@ -109,13 +117,21 @@ class _Thumbnail extends StatelessWidget {
                   ),
                   if (selected) const ColoredBox(color: Color(0x55FE2C55)),
                   Center(
-                    child: Text(
-                      '$number',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w700,
-                        shadows: [Shadow(blurRadius: 4)],
-                      ),
-                    ),
+                    child: processing
+                        ? const SizedBox.square(
+                            dimension: 16,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: Colors.white,
+                            ),
+                          )
+                        : Text(
+                            '$number',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              shadows: [Shadow(blurRadius: 4)],
+                            ),
+                          ),
                   ),
                 ],
               ),

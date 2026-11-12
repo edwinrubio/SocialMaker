@@ -107,6 +107,21 @@ void main() {
     expect(find.text('Filtros'), findsWidgets, reason: 'filters sheet');
   });
 
+  testWidgets('the filters pill stays usable while recording', (tester) async {
+    await pumpScreen(tester);
+    await controller.startSegment();
+    // No pumpAndSettle: the recording ticker never settles and settling
+    // would run the clock into the recording limit.
+    await tester.pump();
+    expect(controller.isRecording, isTrue);
+
+    await tester.tap(find.byKey(const Key('open-filters-pill')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text('Filtros'), findsNWidgets(2), reason: 'filters sheet');
+    await controller.stopSegment();
+  });
+
   testWidgets('settings opens the filters sheet in its place', (tester) async {
     await pumpScreen(tester);
     await tester.tap(find.byKey(const Key('settings')));

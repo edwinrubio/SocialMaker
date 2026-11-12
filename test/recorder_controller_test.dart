@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:beauty_engine/beauty_engine.dart' show BeautyPreset;
 import 'package:bg_camera/bg_camera.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:social_maker/features/beauty/photo_look.dart';
 import 'package:social_maker/features/gestures/gesture_action.dart';
 import 'package:social_maker/features/gestures/hand_gesture.dart';
 import 'package:social_maker/features/recorder/recorder_controller.dart';
@@ -20,6 +22,17 @@ class MemorySettingsStore implements SettingsStore {
 
   @override
   Future<void> write(String key, String value) async => values[key] = value;
+}
+
+class FakeLookProcessor extends PhotoLookProcessor {
+  final applied = <(String, String)>[];
+  Completer<bool>? gate;
+
+  @override
+  Future<bool> apply(String path, BeautyPreset preset) async {
+    applied.add((path, preset.name));
+    return await (gate?.future ?? Future.value(true));
+  }
 }
 
 /// Records fragments whose duration is set by the test.
@@ -2000,6 +2013,69 @@ void main() {
       await settle();
       controller.dispose();
       expect(camera.voiceFollowCalls.last.$1, isFalse);
+    });
+  });
+
+  group('beauty look', () {
+    late FakeLookProcessor looks;
+    late RecorderController c;
+
+    setUp(() async {
+      looks = FakeLookProcessor();
+      c = RecorderController(
+        camera: camera,
+        settings: settings,
+        lookProcessor: looks,
+        photosDirProvider: () async => photosDir,
+        backgroundsDirProvider: () async => backgroundsDir,
+        scriptsDirProvider: () async => scriptsDir,
+        lifecycleState: () => lifecycle,
+      );
+      await c.initialize();
+      await c.setCaptureMode(CaptureMode.photo);
+    });
+
+    tearDown(() => c.dispose());
+
+    test('the chosen look runs over each captured photo', () async {
+      await c.setBeautyLook('Natural');
+      expect(settings.values[RecorderController.beautyLookKey], 'Natural');
+      expect(c.beautyActive, isTrue);
+
+      looks.gate = Completer<bool>();
+      await c.takePhoto();
+      final path = c.photos.single.path;
+      expect(looks.applied, [(path, 'Natural')]);
+      expect(c.photoLookPending(path), isTrue);
+
+      looks.gate!.complete(true);
+      await Future<void>.delayed(Duration.zero);
+      expect(c.photoLookPending(path), isFalse);
+    });
+
+    test('no look, no processing', () async {
+      await c.takePhoto();
+      expect(looks.applied, isEmpty);
+      expect(c.photoLookPending(c.photos.single.path), isFalse);
+    });
+
+    test('a failed look keeps the photo and clears the spinner', () async {
+      await c.setBeautyLook('Soft Glam');
+      looks.gate = Completer<bool>();
+      await c.takePhoto();
+      looks.gate!.completeError(StateError('render failed'));
+      await Future<void>.delayed(Duration.zero);
+      expect(c.photos, hasLength(1));
+      expect(c.photoLookPending(c.photos.single.path), isFalse);
+    });
+
+    test('reset clears the look everywhere', () async {
+      await c.setBeautyLook('Natural');
+      await c.resetBeauty();
+      expect(c.beautyLook, isEmpty);
+      expect(settings.values[RecorderController.beautyLookKey], isEmpty);
+      await c.takePhoto();
+      expect(looks.applied, isEmpty);
     });
   });
 }

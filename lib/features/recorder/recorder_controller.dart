@@ -7,9 +7,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:path_provider/path_provider.dart';
 
+import '../beauty/photo_look.dart';
 import '../gestures/gesture_action.dart';
 import '../gestures/gesture_debouncer.dart';
 import '../gestures/hand_gesture.dart';
+import '../photo/photo_revisions.dart';
 import '../settings/settings_store.dart';
 import '../teleprompter/script.dart';
 import '../teleprompter/speech_matcher.dart';
@@ -43,6 +45,7 @@ class RecorderController extends ChangeNotifier {
   RecorderController({
     BgCamera? camera,
     SettingsStore? settings,
+    PhotoLookProcessor? lookProcessor,
     this.maxDuration = const Duration(minutes: 10),
     Future<Directory> Function()? photosDirProvider,
     Future<Directory> Function()? backgroundsDirProvider,
@@ -50,6 +53,7 @@ class RecorderController extends ChangeNotifier {
     AppLifecycleState? Function()? lifecycleState,
   }) : camera = camera ?? BgCamera(),
        settings = settings ?? PrefsSettingsStore(),
+       lookProcessor = lookProcessor ?? PhotoLookProcessor(),
        _photosDirProvider = photosDirProvider ?? _defaultPhotosDir,
        _backgroundsDirProvider =
            backgroundsDirProvider ?? _defaultBackgroundsDir,
@@ -92,6 +96,7 @@ class RecorderController extends ChangeNotifier {
   static const blurStrengthKey = 'blur-strength';
   static const beautySmoothingKey = 'beauty-smoothing';
   static const beautyBrightnessKey = 'beauty-brightness';
+  static const beautyLookKey = 'beauty-look';
   static const pipOriginKey = 'pip-origin';
   static const frameRateKey = 'frame-rate';
   static const captureModeKey = 'capture-mode';
@@ -128,7 +133,22 @@ class RecorderController extends ChangeNotifier {
   double beautySmoothing = 0;
   double beautyBrightness = 0;
 
-  bool get beautyActive => beautySmoothing > 0 || beautyBrightness > 0;
+  /// Name of the beauty look (a beauty_engine preset) applied to every
+  /// captured photo, or '' for none. Looks run the full engine (makeup,
+  /// reshape, retouch), which is too heavy per frame: video keeps the
+  /// native skin chain driven by [beautySmoothing].
+  String beautyLook = '';
+
+  /// Runs the look over just-captured photos; tests inject it.
+  final PhotoLookProcessor lookProcessor;
+
+  /// Paths of photos whose look is still being applied (spinner on the
+  /// strip; the file still has the unretouched pixels meanwhile).
+  final Set<String> _pendingLooks = {};
+  bool photoLookPending(String path) => _pendingLooks.contains(path);
+
+  bool get beautyActive =>
+      beautySmoothing > 0 || beautyBrightness > 0 || beautyLook.isNotEmpty;
 
   /// Both cameras at once: the other one in a window at [pipOrigin]
   /// (top-left corner, fractions of the frame).
@@ -370,6 +390,7 @@ class RecorderController extends ChangeNotifier {
         beautyBrightness =
             double.tryParse(await settings.read(beautyBrightnessKey) ?? '') ??
             beautyBrightness;
+        beautyLook = await settings.read(beautyLookKey) ?? beautyLook;
         dualSupported = await camera.dualCameraSupported();
         dualResolutions = await camera.dualCameraResolutions();
         final saved = (await settings.read(pipOriginKey))?.split(',');
@@ -754,13 +775,23 @@ class RecorderController extends ChangeNotifier {
     if (done) await settings.write(beautyBrightnessKey, value.toString());
   }
 
+  /// Picks the beauty look applied to captured photos ('' for none) and
+  /// remembers it.
+  Future<void> setBeautyLook(String name) async {
+    beautyLook = name;
+    notifyListeners();
+    await settings.write(beautyLookKey, name);
+  }
+
   /// Turns beauty off and remembers it.
   Future<void> resetBeauty() async {
     beautySmoothing = 0;
     beautyBrightness = 0;
+    beautyLook = '';
     await _applyBeauty();
     await settings.write(beautySmoothingKey, '0.0');
     await settings.write(beautyBrightnessKey, '0.0');
+    await settings.write(beautyLookKey, '');
   }
 
   Future<void> _applyBeauty() => camera.setBeauty(
@@ -952,7 +983,10 @@ class RecorderController extends ChangeNotifier {
     error = null;
     notifyListeners();
     try {
-      _photos.add(await camera.takePhoto());
+      final photo = await camera.takePhoto();
+      _photos.add(photo);
+      // Fire-and-forget: the shutter is free again while the look renders.
+      unawaited(_applyLook(photo));
     } catch (e) {
       // Any failure (platform error, missing plugin, bad reply shape) must
       // release the shutter; this can run unawaited from the countdown timer.
@@ -960,6 +994,25 @@ class RecorderController extends ChangeNotifier {
       error = RecorderError.photoFailed;
     } finally {
       takingPhoto = false;
+      notifyListeners();
+    }
+  }
+
+  /// Runs the chosen look over [photo] in place. A failure leaves the
+  /// photo as the camera wrote it, never the shutter blocked.
+  Future<void> _applyLook(CapturedPhoto photo) async {
+    final preset = PhotoLookProcessor.presetNamed(beautyLook);
+    if (preset == null) return;
+    _pendingLooks.add(photo.path);
+    notifyListeners();
+    try {
+      if (await lookProcessor.apply(photo.path, preset)) {
+        await PhotoRevisions.instance.markEdited(photo);
+      }
+    } catch (e) {
+      debugPrint('beauty look failed: $e');
+    } finally {
+      _pendingLooks.remove(photo.path);
       notifyListeners();
     }
   }

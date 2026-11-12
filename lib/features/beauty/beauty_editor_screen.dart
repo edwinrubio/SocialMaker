@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:io';
-import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -11,16 +10,10 @@ import 'package:flutter/material.dart';
 import '../../brand.dart';
 import '../../l10n/app_localizations.dart';
 import '../photo/photo_revisions.dart';
+import 'beauty_shared.dart';
 
 /// Longest side of the image the sliders render on.
 const _previewMax = 1280;
-
-/// Longest side of the saved photo. A 4K frame keeps ~250 MB of textures
-/// alive through the chain (vs ~85 MB here). The JPEG written back loses its
-/// EXIF metadata.
-const _saveMax = 2160;
-
-const _blemishModel = 'packages/beauty_engine/assets/models/blemish.onnx';
 
 /// Retouch, reshape and makeup over a captured photo, saved in place.
 ///
@@ -53,35 +46,6 @@ class BeautyEditorScreen extends StatefulWidget {
 
   @override
   State<BeautyEditorScreen> createState() => _BeautyEditorScreenState();
-
-  /// Shaders and the ONNX session are loaded once per app run.
-  static Future<BeautyPipeline>? _shared;
-
-  static Future<BeautyPipeline> _sharedPipeline() async {
-    try {
-      return await (_shared ??= _createPipeline());
-    } catch (_) {
-      _shared = null;
-      rethrow;
-    }
-  }
-
-  static Future<BeautyPipeline> _createPipeline() async {
-    final shaders = await Shaders.load(package: 'beauty_engine');
-    final neural = <FaceGanStage>[];
-    try {
-      neural.add(
-        FaceGanStage(
-          Fx.blemishes,
-          await OnnxFaceModel.fromAsset(_blemishModel),
-        ),
-      );
-    } catch (e) {
-      // The rest of the chain works without it; its slider stays inert.
-      debugPrint('beauty: blemish model unavailable: $e');
-    }
-    return BeautyPipeline(shaders, neural: neural);
-  }
 }
 
 class _BeautyEditorScreenState extends State<BeautyEditorScreen> {
@@ -147,9 +111,9 @@ class _BeautyEditorScreenState extends State<BeautyEditorScreen> {
     try {
       final bytes = await File(widget.photo.path).readAsBytes();
       final (base, faces, (preview, scale)) = await (
-        (widget.loadPipeline ?? BeautyEditorScreen._sharedPipeline)(),
+        (widget.loadPipeline ?? sharedBeautyPipeline)(),
         _detect(bytes),
-        _decode(bytes, _previewMax),
+        decodeCapped(bytes, _previewMax),
       ).wait;
       if (!mounted) {
         preview.dispose();
@@ -160,7 +124,7 @@ class _BeautyEditorScreenState extends State<BeautyEditorScreen> {
         _base = _pipeline = base;
         _preview = preview;
         _faces = faces;
-        _previewFaces = _scaleFaces(faces, scale);
+        _previewFaces = scaleFaces(faces, scale);
         _detecting = false;
       });
     } catch (e) {
@@ -179,52 +143,6 @@ class _BeautyEditorScreenState extends State<BeautyEditorScreen> {
       return const [];
     }
   }
-
-  /// Decodes [bytes] with its longest side capped at [maxSide]; returns the
-  /// image and its scale from the encoded image's pixels.
-  ///
-  /// Our photos are written by our own native pipeline with upright pixels
-  /// and no EXIF orientation tag, so the native landmarker (in
-  /// [BgCamera.detectFaces]) and this decoder see the same orientation and
-  /// the landmarks only need scaling. [Face.matrix] is left unscaled: the
-  /// engine only reads its (normalized) rotation, for the head-yaw fade of
-  /// the reshape.
-  static Future<(ui.Image, double)> _decode(
-    Uint8List bytes,
-    int maxSide,
-  ) async {
-    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
-    var longest = 0;
-    // Takes ownership of [buffer]: it disposes it whether or not the codec
-    // is created.
-    final codec = await ui.instantiateImageCodecWithSize(
-      buffer,
-      getTargetSize: (width, height) {
-        longest = math.max(width, height);
-        final s = math.min(1.0, maxSide / longest);
-        return ui.TargetImageSize(
-          width: (width * s).round(),
-          height: (height * s).round(),
-        );
-      },
-    );
-    try {
-      final image = (await codec.getNextFrame()).image;
-      return (image, math.max(image.width, image.height) / longest);
-    } finally {
-      codec.dispose();
-    }
-  }
-
-  static List<Face> _scaleFaces(List<Face> faces, double s) => [
-    for (final f in faces)
-      Face(
-        id: f.id,
-        points: [for (final p in f.points) p * s],
-        blendshapes: f.blendshapes,
-        matrix: f.matrix,
-      ),
-  ];
 
   /// Clarity is a global effect: it only reads the "all faces" value.
   int _faceFor(String key) =>
@@ -323,12 +241,12 @@ class _BeautyEditorScreenState extends State<BeautyEditorScreen> {
     // pipeline never runs two applies at once.
     await _renderLoop;
     try {
-      final (full, scale) = await _decode(bytes, _saveMax);
+      final (full, scale) = await decodeCapped(bytes, kBeautySaveMax);
       final Uint8List png;
       try {
         final out = await pipeline.applyAsync(
           full,
-          _scaleFaces(_faces, scale),
+          scaleFaces(_faces, scale),
           _params,
         );
         try {

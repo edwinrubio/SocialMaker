@@ -101,6 +101,7 @@
   "beautySmoothing": "Suavizar",
   "beautyBrightness": "Iluminar",
   "beautyReset": "Redefinir",
+  "beautyLookHint": "Aplicado a cada foto assim que você a tira.",
   "beautyAmount": "{filter} {percent} %",
   "editCaptions": "Editar legendas",
   "noCaptionsLeft": "Não restam legendas.",

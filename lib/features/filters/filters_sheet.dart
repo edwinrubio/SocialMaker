@@ -1,3 +1,4 @@
+import 'package:beauty_engine/beauty_engine.dart' show kPresets;
 import 'package:bg_camera/bg_camera.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
@@ -20,6 +21,8 @@ Future<void> showFiltersSheet(
   required SliderValueCallback onBeautySmoothing,
   required double beautyBrightness,
   required SliderValueCallback onBeautyBrightness,
+  required String beautyLook,
+  required Future<void> Function(String name) onBeautyLook,
   required Future<void> Function() onBeautyReset,
 }) {
   return showModalBottomSheet<void>(
@@ -36,6 +39,8 @@ Future<void> showFiltersSheet(
       onBeautySmoothing: onBeautySmoothing,
       beautyBrightness: beautyBrightness,
       onBeautyBrightness: onBeautyBrightness,
+      beautyLook: beautyLook,
+      onBeautyLook: onBeautyLook,
       onBeautyReset: onBeautyReset,
     ),
   );
@@ -56,6 +61,8 @@ class _FiltersSheet extends StatefulWidget {
     required this.onBeautySmoothing,
     required this.beautyBrightness,
     required this.onBeautyBrightness,
+    required this.beautyLook,
+    required this.onBeautyLook,
     required this.onBeautyReset,
   });
 
@@ -67,6 +74,8 @@ class _FiltersSheet extends StatefulWidget {
   final SliderValueCallback onBeautySmoothing;
   final double beautyBrightness;
   final SliderValueCallback onBeautyBrightness;
+  final String beautyLook;
+  final Future<void> Function(String name) onBeautyLook;
   final Future<void> Function() onBeautyReset;
 
   @override
@@ -78,6 +87,7 @@ class _FiltersSheetState extends State<_FiltersSheet> {
   late double _blurStrength = widget.blurStrength;
   late double _beautySmoothing = widget.beautySmoothing;
   late double _beautyBrightness = widget.beautyBrightness;
+  late String _beautyLook = widget.beautyLook;
   var _category = _Category.backgrounds;
   bool _applying = false;
 
@@ -104,7 +114,8 @@ class _FiltersSheetState extends State<_FiltersSheet> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     return SafeArea(
-      child: Padding(
+      // The beauty category grew past small screens: the sheet scrolls.
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -211,12 +222,16 @@ class _FiltersSheetState extends State<_FiltersSheet> {
         ),
         TextButton(
           key: const Key('beauty-reset'),
-          onPressed: _beautySmoothing == 0 && _beautyBrightness == 0
+          onPressed:
+              _beautySmoothing == 0 &&
+                  _beautyBrightness == 0 &&
+                  _beautyLook.isEmpty
               ? null
               : () {
                   setState(() {
                     _beautySmoothing = 0;
                     _beautyBrightness = 0;
+                    _beautyLook = '';
                   });
                   widget.onBeautyReset();
                 },
@@ -247,7 +262,52 @@ class _FiltersSheetState extends State<_FiltersSheet> {
       },
       onChangeEnd: (value) => widget.onBeautyBrightness(value, done: true),
     ),
+    const SizedBox(height: 12),
+    Text(l.beautyTabLooks, style: Theme.of(context).textTheme.titleSmall),
+    const SizedBox(height: 4),
+    Text(
+      l.beautyLookHint,
+      style: Theme.of(
+        context,
+      ).textTheme.bodySmall?.copyWith(color: Colors.white60),
+    ),
+    const SizedBox(height: 8),
+    SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      child: Row(
+        children: [
+          ChoiceChip(
+            key: const Key('beauty-look-none'),
+            label: Text(l.backgroundNone),
+            selected: _beautyLook.isEmpty,
+            onSelected: (_) => _chooseLook(''),
+          ),
+          for (final preset in kPresets) ...[
+            const SizedBox(width: 8),
+            ChoiceChip(
+              key: Key('beauty-look-${preset.name}'),
+              label: Text(_lookLabel(l, preset.name)),
+              selected: _beautyLook == preset.name,
+              onSelected: (_) => _chooseLook(preset.name),
+            ),
+          ],
+        ],
+      ),
+    ),
   ];
+
+  void _chooseLook(String name) {
+    setState(() => _beautyLook = name);
+    widget.onBeautyLook(name);
+  }
+
+  static String _lookLabel(AppLocalizations l, String name) => switch (name) {
+    'Natural' => l.beautyPresetNatural,
+    'Soft Glam' => l.beautyPresetSoftGlam,
+    'Gentleman' => l.beautyPresetGentleman,
+    'Foxy Eyes' => l.beautyPresetFoxyEyes,
+    _ => name,
+  };
 }
 
 /// One labelled beauty intensity, 0 (off) to 1.

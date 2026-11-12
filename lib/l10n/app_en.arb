@@ -223,6 +223,7 @@
   "beautySmoothing": "Smooth",
   "beautyBrightness": "Brighten",
   "beautyReset": "Reset",
+  "beautyLookHint": "Applied to each photo right when you take it.",
   "beautyAmount": "{filter} {percent} %",
   "@beautyAmount": {
     "placeholders": {
