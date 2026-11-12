@@ -735,4 +735,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get beautyDiscard => 'Discard';
+
+  @override
+  String get beautyPersistTitle => 'Keep beauty between sessions';
+
+  @override
+  String get beautyPersistHint =>
+      'Off: filters and makeup start clean on every launch.';
 }

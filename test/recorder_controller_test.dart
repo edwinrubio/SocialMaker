@@ -590,6 +590,7 @@ void main() {
     expect(camera.beauties, isEmpty);
 
     final saved = MemorySettingsStore()
+      ..values[RecorderController.beautyPersistKey] = 'true'
       ..values[RecorderController.beautySmoothingKey] = '0.4'
       ..values[RecorderController.beautyBrightnessKey] = '0.2';
     final other = FakeBgCamera();
@@ -607,6 +608,43 @@ void main() {
     // Reopening the camera (e.g. for dual mode) keeps it.
     await c.changeResolution(VideoResolution.p720);
     expect(other.beauties, [(0.4, 0.2), (0.4, 0.2)]);
+  });
+
+  test('beauty starts clean by default; persisting is opt-in', () async {
+    final saved = MemorySettingsStore()
+      ..values[RecorderController.beautySmoothingKey] = '0.4'
+      ..values[RecorderController.beautyLookKey] = 'soft_glam'
+      ..values[RecorderController.beautyPhotoParamsKey] =
+          '{"makeup.lips":0.5}';
+    final other = FakeBgCamera();
+    final c = RecorderController(
+      camera: other,
+      settings: saved,
+      photosDirProvider: () async => photosDir,
+    );
+    await c.initialize();
+    expect(c.beautySmoothing, 0);
+    expect(c.beautyLook, '');
+    expect(c.beautyPhotoParams, isEmpty);
+    expect(other.beauties, isEmpty);
+    expect(c.beautyPersist, isFalse);
+
+    // Opting in keeps whatever is saved for the next launch.
+    await c.setBeautyPersist(true);
+    expect(saved.values[RecorderController.beautyPersistKey], 'true');
+    c.dispose();
+
+    final third = FakeBgCamera();
+    final again = RecorderController(
+      camera: third,
+      settings: saved,
+      photosDirProvider: () async => photosDir,
+    );
+    await again.initialize();
+    expect(again.beautySmoothing, 0.4);
+    expect(again.beautyLook, 'soft_glam');
+    expect(again.beautyPhotoParams['makeup.lips'], 0.5);
+    again.dispose();
   });
 
   test('resetting beauty turns it off and remembers it', () async {
@@ -1591,6 +1629,7 @@ void main() {
       () async {
         final picked = File('${photosDir.path}/bad.jpg')..writeAsBytesSync([0]);
         await controller.setBackground(BackgroundType.image, path: picked.path);
+        await controller.setBeautyPersist(true);
         await controller.setBeautySmoothing(0.5, done: true);
         expect(backgroundsDir.listSync(), hasLength(1));
 

@@ -1395,6 +1395,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Discard'**
   String get beautyDiscard;
+
+  /// No description provided for @beautyPersistTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Keep beauty between sessions'**
+  String get beautyPersistTitle;
+
+  /// No description provided for @beautyPersistHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Off: filters and makeup start clean on every launch.'**
+  String get beautyPersistHint;
 }
 
 class _AppLocalizationsDelegate

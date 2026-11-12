@@ -215,5 +215,7 @@
   "beautySaveFailed": "No se pudo guardar la foto editada.",
   "beautyAiUnavailable": "El retoque con IA no está disponible en este dispositivo.",
   "beautyDiscardTitle": "¿Descartar los cambios?",
-  "beautyDiscard": "Descartar"
+  "beautyDiscard": "Descartar",
+  "beautyPersistTitle": "Mantener belleza entre sesiones",
+  "beautyPersistHint": "Apagado: los filtros y el maquillaje empiezan limpios en cada inicio."
 }

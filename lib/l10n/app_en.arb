@@ -375,5 +375,7 @@
   "beautySaveFailed": "Couldn't save the edited photo.",
   "beautyAiUnavailable": "AI retouch isn't available on this device.",
   "beautyDiscardTitle": "Discard your edits?",
-  "beautyDiscard": "Discard"
+  "beautyDiscard": "Discard",
+  "beautyPersistTitle": "Keep beauty between sessions",
+  "beautyPersistHint": "Off: filters and makeup start clean on every launch."
 }

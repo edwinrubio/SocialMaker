@@ -12,8 +12,8 @@ typedef VideoSettings = ({
 });
 
 /// The recorder's one settings hub: filters, resolution, frame rate and hand
-/// gestures. Resolves to the new video settings, or null if the sheet was
-/// dismissed, nothing changed or the filters were opened.
+/// gestures. Every choice applies AT ONCE through [onSettings] (which
+/// returns the settings actually reached) while the sheet stays open.
 ///
 /// With [onOpenFilters], a row closes this sheet and calls it (the filters
 /// sheet opens in its place).
@@ -25,10 +25,14 @@ typedef VideoSettings = ({
 /// gets the wanted state and resolves to the state reached (the user may
 /// back out of the first-time help). With [gestureActions], also lists what
 /// each hand sign does; a change is applied at once through
-/// [onGestureAction] (the sheet stays open).
-Future<VideoSettings?> showSettingsSheet(
+/// [onGestureAction].
+///
+/// With [onBeautyPersist], a switch chooses whether beauty filters and
+/// makeup survive relaunching the app.
+Future<void> showSettingsSheet(
   BuildContext context, {
   required VideoSettings current,
+  required Future<VideoSettings> Function(VideoSettings) onSettings,
   required List<VideoResolution> supportedResolutions,
   required List<VideoFrameRate> Function(VideoResolution) frameRatesFor,
   required int fragmentCount,
@@ -42,14 +46,21 @@ Future<VideoSettings?> showSettingsSheet(
   bool teleprompterActive = false,
   bool gesturesEnabled = false,
   Future<bool> Function(bool enable)? onGesturesEnabled,
+  bool beautyPersist = false,
+  Future<void> Function(bool enable)? onBeautyPersist,
 }) {
-  return showModalBottomSheet<VideoSettings>(
+  return showModalBottomSheet<void>(
     context: context,
     backgroundColor: const Color(0xEE161616),
     showDragHandle: true,
     isScrollControlled: true,
+    // Always leaves a strip of barrier above the sheet to dismiss it.
+    constraints: BoxConstraints(
+      maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+    ),
     builder: (_) => _SettingsSheet(
       current: current,
+      onSettings: onSettings,
       supportedResolutions: supportedResolutions,
       frameRatesFor: frameRatesFor,
       fragmentCount: fragmentCount,
@@ -63,13 +74,16 @@ Future<VideoSettings?> showSettingsSheet(
       teleprompterActive: teleprompterActive,
       gesturesEnabled: gesturesEnabled,
       onGesturesEnabled: onGesturesEnabled,
+      beautyPersist: beautyPersist,
+      onBeautyPersist: onBeautyPersist,
     ),
   );
 }
 
-class _SettingsSheet extends StatelessWidget {
+class _SettingsSheet extends StatefulWidget {
   const _SettingsSheet({
     required this.current,
+    required this.onSettings,
     required this.supportedResolutions,
     required this.frameRatesFor,
     required this.fragmentCount,
@@ -83,9 +97,14 @@ class _SettingsSheet extends StatelessWidget {
     required this.teleprompterActive,
     required this.gesturesEnabled,
     required this.onGesturesEnabled,
+    required this.beautyPersist,
+    required this.onBeautyPersist,
   });
 
   final VideoSettings current;
+
+  /// Applies the choice and returns what the recorder actually reached.
+  final Future<VideoSettings> Function(VideoSettings) onSettings;
   final List<VideoResolution> supportedResolutions;
   final List<VideoFrameRate> Function(VideoResolution) frameRatesFor;
   final int fragmentCount;
@@ -107,23 +126,33 @@ class _SettingsSheet extends StatelessWidget {
   final bool teleprompterActive;
   final bool gesturesEnabled;
   final Future<bool> Function(bool enable)? onGesturesEnabled;
+  final bool beautyPersist;
+  final Future<void> Function(bool enable)? onBeautyPersist;
+
+  @override
+  State<_SettingsSheet> createState() => _SettingsSheetState();
+}
+
+class _SettingsSheetState extends State<_SettingsSheet> {
+  late VideoSettings current = widget.current;
+  late int _fragments = widget.fragmentCount;
+  bool _busy = false;
 
   bool _available(VideoResolution value) =>
-      supportedResolutions.contains(value) &&
-      (!dualEnabled || dualResolutions.contains(value));
+      widget.supportedResolutions.contains(value) &&
+      (!widget.dualEnabled || widget.dualResolutions.contains(value));
 
+  /// Applies [value] right away; the sheet stays open and shows what the
+  /// recorder reached.
   Future<void> _choose(BuildContext context, VideoSettings value) async {
-    if (value == current) {
-      Navigator.pop(context);
-      return;
-    }
-    if (fragmentCount > 0) {
+    if (value == current || _busy) return;
+    if (_fragments > 0) {
       final l = AppLocalizations.of(context);
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: Text(l.changeSettingsTitle),
-          content: Text(l.changeSettingsBody(fragmentCount)),
+          content: Text(l.changeSettingsBody(_fragments)),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -138,20 +167,35 @@ class _SettingsSheet extends StatelessWidget {
       );
       if (confirmed != true) return;
     }
-    if (context.mounted) Navigator.pop(context, value);
+    setState(() => _busy = true);
+    final reached = await widget.onSettings(value);
+    if (!mounted) return;
+    setState(() {
+      current = reached;
+      // Changing settings clears the recorded fragments.
+      _fragments = 0;
+      _busy = false;
+    });
   }
 
   @override
   Widget build(BuildContext context) {
+    final supportedResolutions = widget.supportedResolutions;
+    final frameRatesFor = widget.frameRatesFor;
+    final filtersActive = widget.filtersActive;
+    final teleprompterActive = widget.teleprompterActive;
+    final gesturesEnabled = widget.gesturesEnabled;
+    final beautyPersist = widget.beautyPersist;
+    final onBeautyPersist = widget.onBeautyPersist;
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
     final hint = theme.textTheme.bodySmall?.copyWith(color: Colors.white60);
     final rates = frameRatesFor(current.resolution);
-    final gestureActions = this.gestureActions;
-    final onGestureAction = this.onGestureAction;
-    final onOpenFilters = this.onOpenFilters;
-    final onOpenTeleprompter = this.onOpenTeleprompter;
-    final onGesturesEnabled = this.onGesturesEnabled;
+    final gestureActions = widget.gestureActions;
+    final onGestureAction = widget.onGestureAction;
+    final onOpenFilters = widget.onOpenFilters;
+    final onOpenTeleprompter = widget.onOpenTeleprompter;
+    final onGesturesEnabled = widget.onGesturesEnabled;
     return SafeArea(
       child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
@@ -194,6 +238,13 @@ class _SettingsSheet extends StatelessWidget {
                   Navigator.pop(context);
                   onOpenTeleprompter();
                 },
+              ),
+              const SizedBox(height: 12),
+            ],
+            if (onBeautyPersist != null) ...[
+              _BeautyPersistSwitch(
+                initial: beautyPersist,
+                onChanged: onBeautyPersist,
               ),
               const SizedBox(height: 12),
             ],
@@ -269,6 +320,41 @@ class _SettingsSheet extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Whether beauty filters and makeup survive relaunching the app.
+class _BeautyPersistSwitch extends StatefulWidget {
+  const _BeautyPersistSwitch({required this.initial, required this.onChanged});
+
+  final bool initial;
+  final Future<void> Function(bool enable) onChanged;
+
+  @override
+  State<_BeautyPersistSwitch> createState() => _BeautyPersistSwitchState();
+}
+
+class _BeautyPersistSwitchState extends State<_BeautyPersistSwitch> {
+  late bool _enabled = widget.initial;
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final hint = Theme.of(
+      context,
+    ).textTheme.bodySmall?.copyWith(color: Colors.white60);
+    return SwitchListTile(
+      key: const Key('beauty-persist'),
+      contentPadding: EdgeInsets.zero,
+      secondary: const Icon(Icons.face_retouching_natural),
+      title: Text(l.beautyPersistTitle),
+      subtitle: Text(l.beautyPersistHint, style: hint),
+      value: _enabled,
+      onChanged: (enable) {
+        setState(() => _enabled = enable);
+        widget.onChanged(enable);
+      },
     );
   }
 }

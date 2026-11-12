@@ -177,9 +177,17 @@ class _RecorderScreenState extends State<RecorderScreen>
 
   Future<void> _openSettings() async {
     final c = _controller;
-    final choice = await showSettingsSheet(
+    await showSettingsSheet(
       context,
       current: (resolution: c.resolution, frameRate: c.frameRate),
+      onSettings: (choice) async {
+        if (choice.resolution != c.resolution) {
+          await c.changeResolution(choice.resolution);
+        } else if (choice.frameRate != c.frameRate) {
+          await c.changeFrameRate(choice.frameRate);
+        }
+        return (resolution: c.resolution, frameRate: c.frameRate);
+      },
       supportedResolutions: c.supportedResolutions,
       frameRatesFor: c.frameRatesFor,
       fragmentCount: c.segments.length,
@@ -195,13 +203,9 @@ class _RecorderScreenState extends State<RecorderScreen>
       teleprompterActive: c.teleprompterVisible,
       gesturesEnabled: c.gesturesEnabled,
       onGesturesEnabled: _setGestures,
+      beautyPersist: c.beautyPersist,
+      onBeautyPersist: c.setBeautyPersist,
     );
-    if (choice == null) return;
-    if (choice.resolution != c.resolution) {
-      await c.changeResolution(choice.resolution);
-    } else {
-      await c.changeFrameRate(choice.frameRate);
-    }
   }
 
   /// Shows the photo full screen (highlighted in the strip meanwhile) to

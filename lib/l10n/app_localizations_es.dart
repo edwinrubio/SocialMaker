@@ -741,4 +741,11 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get beautyDiscard => 'Descartar';
+
+  @override
+  String get beautyPersistTitle => 'Mantener belleza entre sesiones';
+
+  @override
+  String get beautyPersistHint =>
+      'Apagado: los filtros y el maquillaje empiezan limpios en cada inicio.';
 }

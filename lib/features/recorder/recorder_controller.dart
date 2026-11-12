@@ -110,6 +110,7 @@ class RecorderController extends ChangeNotifier {
   static const resolutionKey = 'resolution';
   static const resolutionMigratedKey = 'resolution.migratedMax';
   static const blurStrengthKey = 'blur-strength';
+  static const beautyPersistKey = 'beauty.persist';
   static const beautySmoothingKey = 'beauty-smoothing';
   static const beautyBrightnessKey = 'beauty-brightness';
   static const beautyLookKey = 'beauty-look';
@@ -147,6 +148,9 @@ class RecorderController extends ChangeNotifier {
   double blurStrength = 0.5;
 
   /// Front camera skin smoothing and tone lift, 0 (off) to 1 (strong).
+  /// Whether beauty filters and makeup survive relaunching the app.
+  bool beautyPersist = false;
+
   double beautySmoothing = 0;
   double beautyBrightness = 0;
 
@@ -429,16 +433,22 @@ class RecorderController extends ChangeNotifier {
         blurStrength =
             double.tryParse(await settings.read(blurStrengthKey) ?? '') ??
             blurStrength;
-        beautySmoothing =
-            double.tryParse(await settings.read(beautySmoothingKey) ?? '') ??
-            beautySmoothing;
-        beautyBrightness =
-            double.tryParse(await settings.read(beautyBrightnessKey) ?? '') ??
-            beautyBrightness;
-        beautyLook = await settings.read(beautyLookKey) ?? beautyLook;
-        beautyPhotoParams = _decodePhotoParams(
-          await settings.read(beautyPhotoParamsKey),
-        );
+        // Beauty starts clean on every launch unless the user opted into
+        // keeping it (the values are still saved live, so turning the
+        // option on later restores the current ones).
+        beautyPersist = await settings.read(beautyPersistKey) == 'true';
+        if (beautyPersist) {
+          beautySmoothing =
+              double.tryParse(await settings.read(beautySmoothingKey) ?? '') ??
+              beautySmoothing;
+          beautyBrightness =
+              double.tryParse(await settings.read(beautyBrightnessKey) ?? '') ??
+              beautyBrightness;
+          beautyLook = await settings.read(beautyLookKey) ?? beautyLook;
+          beautyPhotoParams = _decodePhotoParams(
+            await settings.read(beautyPhotoParamsKey),
+          );
+        }
         dualSupported = await camera.dualCameraSupported();
         dualResolutions = await camera.dualCameraResolutions();
         final saved = (await settings.read(pipOriginKey))?.split(',');
@@ -874,6 +884,15 @@ class RecorderController extends ChangeNotifier {
 
   /// Applies a new blur level live while the slider moves (skipping tiny
   /// steps); with [done], also remembers it.
+  /// Keeps (or stops keeping) beauty filters and makeup across sessions.
+  /// The values themselves are always saved live, so enabling this takes
+  /// whatever is currently set.
+  Future<void> setBeautyPersist(bool enabled) async {
+    beautyPersist = enabled;
+    await settings.write(beautyPersistKey, enabled.toString());
+    notifyListeners();
+  }
+
   Future<void> setBlurStrength(double value, {bool done = false}) async {
     final changed = (value - blurStrength).abs() >= 0.02;
     if (changed || done) {
