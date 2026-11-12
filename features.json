@@ -221,7 +221,6 @@
       "responsable": "Ejecutor-Flutter",
       "criterio": "En iPhone físico: foto → Belleza → sliders de cada pestaña + looks + IA visibles en preview, long-press compara, guardar actualiza tira/preview y persiste tras relanzar.",
       "bloqueo": null,
-      "nota": "blemish.onnx entrenado con FFHQ (CC BY-NC-SA, no comercial). Usuario aceptó el riesgo 2026-11-11. Reentrenar con datos licenciados antes de monetizar (train_blemish.py upstream).",
       "actualizado": "2026-11-11"
     }
   ]

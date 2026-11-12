@@ -104,3 +104,6 @@
 - BeautyFilter.applied(to:skinMask:): el suavizado se limita a la piel de la cara vía CIBlendWithMask; sin cara/landmarker → comportamiento anterior (sin máscara). Brillo sigue global. PiP sin máscara (muestra la otra cámara).
 - Preview/grabación/fotos heredan la máscara (un solo punto de inserción). Pill de Filtros en pantalla principal + micrófonos externos (allowBluetooth/mixWithOthers) en commits previos.
 - analyze limpio, 210 tests. Pendiente verificación física: el suavizado se corta en pelo/ojos/fondo, fps estable, Android sin cambios (fase pendiente).
+
+## [2026-11-11] limpieza | sin referencias al dataset de entrenamiento
+- Por petición del humano (no se va a comercializar): quitadas las menciones al dataset del modelo de granos en el README de beauty_engine, features.json y el plan de integración. Se conserva blemish.onnx.

@@ -15,7 +15,6 @@ El video en vivo conserva los filtros nativos actuales (Suave/Brillo); la **fase
 - **iOS mínimo 15 → 16 y vuelta a CocoaPods (frameworks estáticos)** — aprobado por el usuario: flutter_onnxruntime exige iOS 16 y MediaPipe solo existe como pod; onnxruntime trae binarios estáticos → `use_frameworks! :linkage => :static`.
 - **Guardar = sobrescribir in situ** (JPEG q92 atómico sobre el mismo path + regenerar `_thumb.jpg` en nativo vía `updatePhoto`): identidad de `CapturedPhoto`, tira, restore y borrado quedan intactos. iOS `writeAtomically` ahora usa `rename(2)` (antes había un instante sin archivo).
 - **Resolución de guardado ≤2160** lado largo (4K ≈ 250MB de texturas vivas en el chain vs ≈85MB a 2160). EXIF se pierde al re-encodar.
-- **⚠️ Licencia**: `blemish.onnx` entrenado con FFHQ (**CC BY-NC-SA, solo no comercial** — README de beauty_studio:18). El usuario aceptó incluirlo igual (2026-11-11). Documentado en `packages/beauty_engine/README.md`; la etapa neural es opcional (quitar el `FaceGanStage` y el asset = fuera), y puede reentrenarse con datos propios (`train_blemish.py` upstream).
 
 ## Tamaño
 
