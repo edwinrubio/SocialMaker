@@ -70,6 +70,10 @@ dev_dependencies:
 # The following section is specific to Flutter packages.
 flutter:
   generate: true
+  # CocoaPods instead of SPM: MediaPipeTasksVision (face landmarks for the
+  # beauty editor) is distributed only as a pod.
+  config:
+    enable-swift-package-manager: false
 
   # The following line ensures that the Material Icons font is
   # included with your application, so that you can use the icons in
