@@ -214,9 +214,9 @@ final class CameraPipeline: NSObject, FlutterTexture,
     get { queue.sync { _previewFrames } }
     set { queue.async { self._previewFrames = newValue } }
   }
-  /// Longest side of the frames sent to Dart; the overlay is soft anyway
-  /// and the engine runs faster on small frames.
-  private static let previewFrameLongSide: CGFloat = 640
+  /// Longest side of the frames sent to Dart: the engine's speed caps it,
+  /// but below ~768 the upscaled overlay looks visibly soft on the screen.
+  private static let previewFrameLongSide: CGFloat = 768
   /// Minimum interval between frames sent to Dart (~15 fps): the engine
   /// never keeps up with the camera and the channel shouldn't queue.
   private static let previewFrameIntervalMs = 66

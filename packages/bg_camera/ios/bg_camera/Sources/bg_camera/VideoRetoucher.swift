@@ -23,12 +23,18 @@ final class VideoRetoucher {
     let videoInput: AVAssetWriterInput
     let audioInput: AVAssetWriterInput?
     let adaptor: AVAssetWriterInputPixelBufferAdaptor
+    /// Output (and channel) size: the source capped to [maxLongSide].
     let width: Int
     let height: Int
+    /// The decoded source size.
+    let srcWidth: Int
+    let srcHeight: Int
     let frameCount: Int
     var startedSession = false
     var lastTime = CMTime.zero
     var writeBuffer: CVPixelBuffer?
+    /// Scratch for the BGRA downscale, reused across frames.
+    var scaled: Data?
 
     init(url: URL) throws {
       self.url = url
@@ -39,8 +45,13 @@ final class VideoRetoucher {
         throw VideoRetoucher.error(1, "no video track in \(url.lastPathComponent)")
       }
       let size = track.naturalSize.applying(track.preferredTransform)
-      width = Int(abs(size.width))
-      height = Int(abs(size.height))
+      srcWidth = Int(abs(size.width))
+      srcHeight = Int(abs(size.height))
+      // The engine is tuned for ~1080p and a 4K round trip per frame takes
+      // seconds; the retouched file caps there (only when effects are on).
+      let scale = min(1, Double(VideoRetoucher.maxLongSide) / Double(max(srcWidth, srcHeight)))
+      width = max(2, Int(Double(srcWidth) * scale) & ~1)
+      height = max(2, Int(Double(srcHeight) * scale) & ~1)
       let fps = track.nominalFrameRate > 0 ? track.nominalFrameRate : 30
       frameCount = max(1, Int((CMTimeGetSeconds(asset.duration) * Double(fps)).rounded()))
 
@@ -55,7 +66,7 @@ final class VideoRetoucher {
       // Re-encoding compresses twice: a generous bit rate (double the
       // original, floored per resolution) keeps the retouched file from
       // looking worse than the plain recording.
-      let floor = width * height >= 3840 * 2160 / 2 ? 50_000_000 : height >= 1080 || width >= 1080 ? 20_000_000 : 10_000_000
+      let floor = height >= 1080 || width >= 1080 ? 20_000_000 : 10_000_000
       let bitRate = max(Int(track.estimatedDataRate) * 2, floor)
       videoInput = AVAssetWriterInput(
         mediaType: .video,
@@ -82,6 +93,9 @@ final class VideoRetoucher {
       }
     }
   }
+
+  /// Long side of the frames handed to the engine and of the output file.
+  static let maxLongSide = 1920
 
   private var sessions: [String: Session] = [:]
   private let queue = DispatchQueue(label: "bg_camera.retouch")
@@ -130,15 +144,15 @@ final class VideoRetoucher {
         return
       }
       let pts = CMSampleBufferGetPresentationTimeStamp(sample)
-      guard let rgba = Self.tightRGBA(from: buffer) else {
+      guard let rgba = Self.tightRGBA(from: buffer, session: session) else {
         completion(.failure(Self.error(6, "cannot convert the frame")))
         return
       }
       completion(
         .success([
           "image": FlutterStandardTypedData(bytes: rgba),
-          "width": CVPixelBufferGetWidth(buffer),
-          "height": CVPixelBufferGetHeight(buffer),
+          "width": session.width,
+          "height": session.height,
           "ptsMs": Int((CMTimeGetSeconds(pts) * 1000).rounded()),
         ]))
     }
@@ -239,24 +253,49 @@ final class VideoRetoucher {
     input.markAsFinished()
   }
 
-  /// [buffer]'s pixels as tight-row RGBA bytes.
-  private static func tightRGBA(from buffer: CVPixelBuffer) -> Data? {
+  /// [buffer]'s pixels as tight-row RGBA bytes at the session's (capped)
+  /// output size.
+  private static func tightRGBA(from buffer: CVPixelBuffer, session: Session) -> Data? {
     guard CVPixelBufferLockBaseAddress(buffer, .readOnly) == kCVReturnSuccess else { return nil }
     defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
     guard let base = CVPixelBufferGetBaseAddress(buffer) else { return nil }
-    let width = CVPixelBufferGetWidth(buffer)
-    let height = CVPixelBufferGetHeight(buffer)
+    let srcWidth = CVPixelBufferGetWidth(buffer)
+    let srcHeight = CVPixelBufferGetHeight(buffer)
+    let width = session.width
+    let height = session.height
     var source = vImage_Buffer(
-      data: base, height: vImagePixelCount(height), width: vImagePixelCount(width),
+      data: base, height: vImagePixelCount(srcHeight), width: vImagePixelCount(srcWidth),
       rowBytes: CVPixelBufferGetBytesPerRow(buffer))
+
+    if srcWidth != width || srcHeight != height {
+      if session.scaled == nil { session.scaled = Data(count: width * height * 4) }
+      let ok = session.scaled!.withUnsafeMutableBytes { raw -> Bool in
+        var small = vImage_Buffer(
+          data: raw.baseAddress, height: vImagePixelCount(height),
+          width: vImagePixelCount(width), rowBytes: width * 4)
+        return vImageScale_ARGB8888(&source, &small, nil, vImage_Flags(kvImageNoFlags))
+          == kvImageNoError
+      }
+      guard ok else { return nil }
+      return session.scaled!.withUnsafeMutableBytes { raw -> Data? in
+        var small = vImage_Buffer(
+          data: raw.baseAddress, height: vImagePixelCount(height),
+          width: vImagePixelCount(width), rowBytes: width * 4)
+        return permuted(&small, width: width, height: height)
+      }
+    }
+    return permuted(&source, width: width, height: height)
+  }
+
+  /// BGRA [buffer] as tight-row RGBA bytes (the channel swap).
+  private static func permuted(_ buffer: inout vImage_Buffer, width: Int, height: Int) -> Data? {
     var out = Data(count: width * height * 4)
     let swapped = out.withUnsafeMutableBytes { raw -> Bool in
       var destination = vImage_Buffer(
         data: raw.baseAddress, height: vImagePixelCount(height), width: vImagePixelCount(width),
         rowBytes: width * 4)
-      // BGRA -> RGBA.
       var map: [UInt8] = [2, 1, 0, 3]
-      return vImagePermuteChannels_ARGB8888(&source, &destination, &map, 0) == kvImageNoError
+      return vImagePermuteChannels_ARGB8888(&buffer, &destination, &map, 0) == kvImageNoError
     }
     return swapped ? out : nil
   }

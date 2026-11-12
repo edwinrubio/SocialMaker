@@ -552,16 +552,44 @@ class RecorderController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Retouches run one at a time: two readers decoding at once while the
+  /// camera records contend for the hardware decoder, which aborts with
+  /// "operation interrupted".
+  Future<void> _retouchQueue = Future.value();
+
+  /// Pause before the single retry of a failed retouch; tests shorten it.
+  @visibleForTesting
+  Duration retouchRetryDelay = const Duration(seconds: 2);
+
   /// Re-renders [segment] in place with the current engine values (audio
   /// and timestamps untouched). Failure keeps the plain recording and says
   /// so; the segment can't be deleted or exported while it runs.
-  Future<void> _retouchSegment(RecordedSegment segment) async {
+  Future<void> _retouchSegment(RecordedSegment segment) {
     final params = engineBeautyParams();
     final colors = lookColors;
     _retouching[segment.path] = 0;
     notifyListeners();
+    return _retouchQueue = _retouchQueue.then(
+      (_) => _runRetouch(segment, params, colors),
+    );
+  }
+
+  Future<void> _runRetouch(
+    RecordedSegment segment,
+    BeautyParams params,
+    Map<String, Color> colors,
+  ) async {
+    // Deleted (or gone) while waiting in the queue: nothing to do.
+    if (!_segments.any((s) => s.path == segment.path)) {
+      _retouching.remove(segment.path);
+      notifyListeners();
+      return;
+    }
+    PhotoLookProcessor.trace(
+      'video retouch start: ${segment.path} params $beautyPhotoParams',
+    );
     try {
-      final thumbnail = await videoRetoucher.retouch(
+      Future<String?> attempt() => videoRetoucher.retouch(
         segment,
         params,
         colors: colors,
@@ -570,6 +598,16 @@ class RecorderController extends ChangeNotifier {
           notifyListeners();
         },
       );
+      String? thumbnail;
+      try {
+        thumbnail = await attempt();
+      } catch (e) {
+        // One retry: a decoder hiccup ("operation interrupted") while the
+        // camera runs is transient.
+        PhotoLookProcessor.trace('video retouch retrying: $e');
+        await Future<void>.delayed(retouchRetryDelay);
+        thumbnail = await attempt();
+      }
       final index = _segments.indexWhere((s) => s.path == segment.path);
       if (index >= 0) {
         _segments[index] = RecordedSegment(
@@ -581,8 +619,9 @@ class RecorderController extends ChangeNotifier {
       // Same thumbnail path, new pixels: drop the cached decode.
       final thumb = thumbnail ?? segment.thumbnailPath;
       if (thumb != null) await FileImage(File(thumb)).evict();
-    } catch (e) {
-      debugPrint('video retouch failed: $e');
+      PhotoLookProcessor.trace('video retouch done: ${segment.path}');
+    } catch (e, stack) {
+      PhotoLookProcessor.trace('video retouch FAILED: $e\n$stack');
       error = RecorderError.beautyVideoFailed;
     } finally {
       _retouching.remove(segment.path);

@@ -2206,6 +2206,8 @@ void main() {
       retoucher.gate = Completer<String?>();
       await v.startSegment();
       await v.stopSegment();
+      // The retouch queue starts the job on the next microtask.
+      await Future<void>.delayed(Duration.zero);
       final path = v.segments.single.path;
       expect(retoucher.retouched.single.$1, path);
       expect(v.segmentRetouchProgress(path), 0.5);
@@ -2238,10 +2240,14 @@ void main() {
       await v.setCaptureMode(CaptureMode.video);
       await v.setBeautyPhotoParam('makeup.lips', 0.6, done: true);
 
+      v.retouchRetryDelay = Duration.zero;
       retoucher.gate = Completer<String?>();
       await v.startSegment();
       await v.stopSegment();
+      await Future<void>.delayed(Duration.zero);
       retoucher.gate!.completeError(StateError('encode failed'));
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
       await Future<void>.delayed(Duration.zero);
       expect(v.segments, hasLength(1));
       expect(v.error, RecorderError.beautyVideoFailed);

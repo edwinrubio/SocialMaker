@@ -196,7 +196,14 @@ class BeautyLiveOverlayState extends State<BeautyLiveOverlay> {
         child: SizedBox(
           width: frame.width.toDouble(),
           height: frame.height.toDouble(),
-          child: RawImage(image: frame, fit: BoxFit.fill),
+          // The frame is far smaller than the screen: without good
+          // filtering the upscale shows as tiny dots.
+          child: RawImage(
+            image: frame,
+            fit: BoxFit.fill,
+            filterQuality: FilterQuality.high,
+            isAntiAlias: true,
+          ),
         ),
       ),
     );
