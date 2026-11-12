@@ -16,6 +16,7 @@ import '../segments/segment_viewer.dart';
 import '../beauty/beauty_live_overlay.dart';
 import '../beauty/beauty_panel.dart';
 import '../teleprompter/teleprompter_overlay.dart';
+import '../teleprompter/teleprompter_screen.dart';
 import '../teleprompter/teleprompter_sheet.dart';
 import 'pip_overlay.dart';
 import 'record_button.dart';
@@ -98,6 +99,23 @@ class _RecorderScreenState extends State<RecorderScreen>
     await showTeleprompterSheet(context, _controller);
     if (!mounted) return;
     _controller.gesturesSuspended = false;
+  }
+
+  /// The camera-free, full-screen prompter: the camera shuts down while it
+  /// is up (recorded segments survive) and comes back on return.
+  Future<void> _openPrompterScreen() async {
+    final c = _controller;
+    c.gesturesSuspended = true;
+    await c.suspendCamera();
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => TeleprompterScreen(controller: c),
+      ),
+    );
+    if (!mounted) return;
+    c.gesturesSuspended = false;
+    await c.resumeCamera();
   }
 
   /// Shows the fragment full screen (highlighted in the strip meanwhile);
@@ -306,6 +324,9 @@ class _RecorderScreenState extends State<RecorderScreen>
                       onOpenScripts: _controller.isRecording
                           ? null
                           : _openTeleprompter,
+                      onOpenScreenMode: _controller.isRecording
+                          ? null
+                          : _openPrompterScreen,
                     ),
                   ),
                 ),

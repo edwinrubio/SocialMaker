@@ -123,6 +123,7 @@ class RecorderController extends ChangeNotifier {
   static const backgroundTypeKey = 'background-type';
   static const backgroundPathKey = 'background-path';
   static const teleprompterEnabledKey = 'teleprompter-enabled';
+  static const prompterThemeKey = 'teleprompter-screen-theme';
   static const teleprompterSpeedKey = 'teleprompter-speed';
   static const teleprompterFontSizeKey = 'teleprompter-font-size';
 
@@ -342,8 +343,38 @@ class RecorderController extends ChangeNotifier {
 
   bool get teleprompterVisible =>
       teleprompterEnabled &&
-      captureMode == CaptureMode.video &&
+      (captureMode == CaptureMode.video || prompterScreenActive) &&
       activeScriptText != null;
+
+  /// The camera-free, full-screen prompter route is on top.
+  bool prompterScreenActive = false;
+
+  /// Black screen with light text (true) or the inverse, in that route.
+  bool prompterDarkTheme = true;
+
+  void setPrompterScreenActive(bool active) {
+    if (prompterScreenActive == active) return;
+    prompterScreenActive = active;
+    notifyListeners();
+  }
+
+  Future<void> setPrompterDarkTheme(bool dark) async {
+    prompterDarkTheme = dark;
+    notifyListeners();
+    await settings.write(prompterThemeKey, dark ? 'dark' : 'light');
+  }
+
+  /// Shuts the camera down (keeping the recorded segments) so the prompter
+  /// can run alone; [resumeCamera] brings it back.
+  Future<void> suspendCamera() async {
+    if (preview == null) return;
+    cancelPhotoCountdown();
+    preview = null;
+    notifyListeners();
+    await camera.dispose();
+  }
+
+  Future<void> resumeCamera() => initialize();
 
   bool _recording = false;
   bool get isRecording => _recording;
@@ -396,6 +427,8 @@ class RecorderController extends ChangeNotifier {
   Future<void> initialize() async {
     error = null;
     if (!await camera.requestPermissions()) {
+      // The prompter works without the camera: its settings still load.
+      await _restoreTeleprompter();
       error = RecorderError.permissions;
       notifyListeners();
       return;
@@ -459,6 +492,9 @@ class RecorderController extends ChangeNotifier {
       preview = await camera.initialize(
         resolution: resolution,
         frameRate: frameRate,
+        // Reopening (resume, dual, settings) must keep this session's
+        // recorded fragments; only a fresh session sweeps leftovers.
+        clearLeftovers: segments.isEmpty,
       );
       if (dualEnabled) {
         await camera.setPictureInPicture(pipRectAt(pipOrigin));
@@ -1433,6 +1469,7 @@ class RecorderController extends ChangeNotifier {
       );
       if (fontSize != null) teleprompterFontSize = _clampFontSize(fontSize);
       voiceFollowPreferred = await settings.read(voiceFollowKey) != 'false';
+      prompterDarkTheme = await settings.read(prompterThemeKey) != 'light';
       final dir = await _scriptsDirProvider();
       final file = File('${dir.path}/$scriptsFileName');
       if (file.existsSync()) {

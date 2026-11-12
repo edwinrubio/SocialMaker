@@ -307,11 +307,13 @@ class BgCamera {
     CameraLens lens = CameraLens.front,
     VideoResolution resolution = VideoResolution.p1080,
     VideoFrameRate frameRate = VideoFrameRate.fps30,
+    bool clearLeftovers = true,
   }) async {
     final info = await _invokeMap('initialize', {
       'lens': lens.name,
       'resolution': resolution.name,
       'frameRate': frameRate.fps,
+      'clearLeftovers': clearLeftovers,
     });
     return CameraPreviewInfo(
       textureId: info['textureId'] as int,

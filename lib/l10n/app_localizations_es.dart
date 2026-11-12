@@ -748,4 +748,10 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get beautyPersistHint =>
       'Apagado: los filtros y el maquillaje empiezan limpios en cada inicio.';
+
+  @override
+  String get teleprompterScreenMode => 'Modo pantalla';
+
+  @override
+  String get teleprompterInvertColors => 'Invertir colores';
 }

@@ -8,6 +8,43 @@ import '../../brand.dart';
 import '../../l10n/app_localizations.dart';
 import '../recorder/recorder_controller.dart';
 
+/// Colors of the prompter text and chrome; defaults match the over-camera
+/// look (white text with a dark shadow). The screen-only route swaps in its
+/// dark or light theme.
+class TeleprompterStyle {
+  const TeleprompterStyle({
+    this.textColor = Colors.white,
+    this.textShadow = const Shadow(blurRadius: 6, color: Colors.black87),
+    this.buttonBackground = Colors.black38,
+    this.buttonForeground = Colors.white,
+    this.disabledForeground = Colors.white30,
+    this.panelBackground = Colors.black54,
+    this.panelIconColor = Colors.white70,
+  });
+
+  final Color textColor;
+  final Shadow? textShadow;
+  final Color buttonBackground;
+  final Color buttonForeground;
+  final Color disabledForeground;
+  final Color panelBackground;
+  final Color panelIconColor;
+
+  /// Light text on a black screen.
+  static const dark = TeleprompterStyle(textShadow: null);
+
+  /// Dark text on a white screen.
+  static const light = TeleprompterStyle(
+    textColor: Colors.black,
+    textShadow: null,
+    buttonBackground: Colors.black12,
+    buttonForeground: Colors.black87,
+    disabledForeground: Colors.black26,
+    panelBackground: Color(0x14000000),
+    panelIconColor: Colors.black54,
+  );
+}
+
 /// The selected script over the whole camera preview, with a thin reading
 /// line near the top and its buttons in a column on the right edge.
 ///
@@ -21,6 +58,8 @@ class TeleprompterOverlay extends StatefulWidget {
     super.key,
     required this.controller,
     this.onOpenScripts,
+    this.onOpenScreenMode,
+    this.style = const TeleprompterStyle(),
     this.resumeDelay = const Duration(seconds: 1),
   });
 
@@ -28,6 +67,12 @@ class TeleprompterOverlay extends StatefulWidget {
 
   /// Opens the script picker; the button is disabled without it.
   final VoidCallback? onOpenScripts;
+
+  /// Opens the camera-free, full-screen prompter; no button without it.
+  final VoidCallback? onOpenScreenMode;
+
+  /// Text and chrome colors.
+  final TeleprompterStyle style;
 
   /// How long after a drag the automatic scroll waits to resume.
   final Duration resumeDelay;
@@ -245,12 +290,13 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final c = _c;
+    final style = widget.style;
     final textStyle = TextStyle(
-      color: Colors.white,
+      color: style.textColor,
       fontSize: c.teleprompterFontSize,
       height: 1.3,
       fontWeight: FontWeight.w700,
-      shadows: const [Shadow(blurRadius: 6, color: Colors.black87)],
+      shadows: [if (style.textShadow != null) style.textShadow!],
     );
     _style = DefaultTextStyle.of(context).style.merge(textStyle);
     _scaler = MediaQuery.textScalerOf(context);
@@ -336,6 +382,7 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
 
   Widget _controls(AppLocalizations l) {
     final c = _c;
+    final style = widget.style;
     Widget button({
       required Key key,
       required IconData icon,
@@ -350,9 +397,9 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
         onPressed: onPressed,
         isSelected: active,
         style: IconButton.styleFrom(
-          backgroundColor: Colors.black38,
-          foregroundColor: active ? Brand.pink : Colors.white,
-          disabledForegroundColor: Colors.white30,
+          backgroundColor: style.buttonBackground,
+          foregroundColor: active ? Brand.pink : style.buttonForeground,
+          disabledForegroundColor: style.disabledForeground,
         ),
         icon: Icon(icon),
       ),
@@ -395,12 +442,20 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
           tooltip: l.teleprompterScripts,
           onPressed: widget.onOpenScripts,
         ),
+        if (widget.onOpenScreenMode != null)
+          button(
+            key: const Key('teleprompter-screen-mode'),
+            icon: Icons.smart_display_outlined,
+            tooltip: l.teleprompterScreenMode,
+            onPressed: widget.onOpenScreenMode,
+          ),
       ],
     );
   }
 
   Widget _sliders(AppLocalizations l) {
     final c = _c;
+    final style = widget.style;
     Widget row({
       required Key key,
       required IconData icon,
@@ -414,7 +469,7 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
       children: [
         Tooltip(
           message: label,
-          child: Icon(icon, size: 20, color: Colors.white70),
+          child: Icon(icon, size: 20, color: style.panelIconColor),
         ),
         SizedBox(
           width: 180,
@@ -432,7 +487,7 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
     );
     return DecoratedBox(
       decoration: BoxDecoration(
-        color: Colors.black54,
+        color: style.panelBackground,
         borderRadius: BorderRadius.circular(16),
       ),
       child: Padding(

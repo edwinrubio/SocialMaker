@@ -742,4 +742,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get beautyPersistHint =>
       'Off: filters and makeup start clean on every launch.';
+
+  @override
+  String get teleprompterScreenMode => 'Screen mode';
+
+  @override
+  String get teleprompterInvertColors => 'Invert colors';
 }

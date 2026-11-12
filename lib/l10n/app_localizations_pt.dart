@@ -749,4 +749,10 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get beautyPersistHint =>
       'Desligado: filtros e maquiagem começam limpos a cada início.';
+
+  @override
+  String get teleprompterScreenMode => 'Modo tela';
+
+  @override
+  String get teleprompterInvertColors => 'Inverter cores';
 }

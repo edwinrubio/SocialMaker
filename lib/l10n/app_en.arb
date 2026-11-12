@@ -377,5 +377,7 @@
   "beautyDiscardTitle": "Discard your edits?",
   "beautyDiscard": "Discard",
   "beautyPersistTitle": "Keep beauty between sessions",
-  "beautyPersistHint": "Off: filters and makeup start clean on every launch."
+  "beautyPersistHint": "Off: filters and makeup start clean on every launch.",
+  "teleprompterScreenMode": "Screen mode",
+  "teleprompterInvertColors": "Invert colors"
 }

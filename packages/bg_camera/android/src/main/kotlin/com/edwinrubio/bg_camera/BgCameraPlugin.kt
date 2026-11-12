@@ -127,6 +127,7 @@ class BgCameraPlugin :
                     call.argument<String>("lens") != "back",
                     resolution,
                     call.argument<Int>("frameRate") ?: 30,
+                    call.argument<Boolean>("clearLeftovers") ?: true,
                     result,
                 )
             }
@@ -354,10 +355,13 @@ class BgCameraPlugin :
         front: Boolean,
         resolution: OutputResolution,
         frameRate: Int,
+        clearLeftovers: Boolean,
         result: Result,
     ) {
         dispose()
-        Recordings.clear(context)
+        // A reopened camera (resume, settings change) keeps the session's
+        // recorded fragments; only a fresh session sweeps leftovers.
+        if (clearLeftovers) Recordings.clear(context)
         val pipeline = CameraPipeline(context, textures, resolution, frameRate)
         pipeline.onHand = { reading -> mainHandler.post { handSink?.success(reading) } }
         pipeline.onPreviewFrame = { bytes, width, height, timestampMs ->

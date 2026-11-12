@@ -1407,6 +1407,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Off: filters and makeup start clean on every launch.'**
   String get beautyPersistHint;
+
+  /// No description provided for @teleprompterScreenMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Screen mode'**
+  String get teleprompterScreenMode;
+
+  /// No description provided for @teleprompterInvertColors.
+  ///
+  /// In en, this message translates to:
+  /// **'Invert colors'**
+  String get teleprompterInvertColors;
 }
 
 class _AppLocalizationsDelegate

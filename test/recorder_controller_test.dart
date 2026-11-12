@@ -118,14 +118,18 @@ class FakeBgCamera implements BgCamera {
     VideoResolution resolution,
   ) async => frameRates[resolution] ?? const [];
 
+  final clearLeftoversCalls = <bool>[];
+
   @override
   Future<CameraPreviewInfo> initialize({
     CameraLens lens = CameraLens.front,
     VideoResolution resolution = VideoResolution.p1080,
     VideoFrameRate frameRate = VideoFrameRate.fps30,
+    bool clearLeftovers = true,
   }) async {
     initializedWith = resolution;
     initializedFrameRate = frameRate;
+    clearLeftoversCalls.add(clearLeftovers);
     return CameraPreviewInfo(
       textureId: 1,
       width: resolution.width,
