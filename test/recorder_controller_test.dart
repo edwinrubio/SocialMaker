@@ -510,7 +510,8 @@ void main() {
     expect(camera.initializedWith, VideoResolution.p1080);
 
     final saved = MemorySettingsStore()
-      ..values[RecorderController.resolutionKey] = 'p720';
+      ..values[RecorderController.resolutionKey] = 'p720'
+      ..values[RecorderController.resolutionMigratedKey] = 'true';
     final other = FakeBgCamera();
     await RecorderController(
       camera: other,
@@ -520,7 +521,8 @@ void main() {
     expect(other.initializedWith, VideoResolution.p720);
 
     final unsupported = MemorySettingsStore()
-      ..values[RecorderController.resolutionKey] = 'p2160';
+      ..values[RecorderController.resolutionKey] = 'p2160'
+      ..values[RecorderController.resolutionMigratedKey] = 'true';
     final third = FakeBgCamera();
     await RecorderController(
       camera: third,
@@ -528,6 +530,34 @@ void main() {
       photosDirProvider: () async => photosDir,
     ).initialize();
     expect(third.initializedWith, VideoResolution.p1080);
+  });
+
+  test('old saved resolutions migrate once to the device best', () async {
+    final saved = MemorySettingsStore()
+      ..values[RecorderController.resolutionKey] = 'p1080';
+    final capable = FakeBgCamera()..supported = VideoResolution.values;
+    final c = RecorderController(
+      camera: capable,
+      settings: saved,
+      photosDirProvider: () async => photosDir,
+    );
+    await c.initialize();
+    expect(capable.initializedWith, VideoResolution.p2160);
+    expect(saved.values[RecorderController.resolutionKey], 'p2160');
+    expect(saved.values[RecorderController.resolutionMigratedKey], 'true');
+    c.dispose();
+
+    // After the one-time lift the user's choice rules again.
+    saved.values[RecorderController.resolutionKey] = 'p720';
+    final again = FakeBgCamera()..supported = VideoResolution.values;
+    final c2 = RecorderController(
+      camera: again,
+      settings: saved,
+      photosDirProvider: () async => photosDir,
+    );
+    await c2.initialize();
+    expect(again.initializedWith, VideoResolution.p720);
+    c2.dispose();
   });
 
   test('blur strength applies live and is remembered on release', () async {
@@ -661,6 +691,7 @@ void main() {
     camera.supported = VideoResolution.values;
     // Not the (new) 4K default: dual must toggle on at 1080p first.
     settings.values[RecorderController.resolutionKey] = 'p1080';
+    settings.values[RecorderController.resolutionMigratedKey] = 'true';
     controller = RecorderController(
       camera: camera,
       settings: settings,

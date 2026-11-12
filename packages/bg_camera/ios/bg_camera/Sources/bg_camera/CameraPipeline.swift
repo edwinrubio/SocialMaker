@@ -40,7 +40,7 @@ enum OutputResolution: String, CaseIterable {
 
   var width: Int { [.p720: 720, .p1080: 1080, .p2160: 2160][self]! }
   var height: Int { [.p720: 1280, .p1080: 1920, .p2160: 3840][self]! }
-  var bitRate: Int { [.p720: 6_000_000, .p1080: 12_000_000, .p2160: 40_000_000][self]! }
+  var bitRate: Int { [.p720: 8_000_000, .p1080: 16_000_000, .p2160: 50_000_000][self]! }
 
   var preset: AVCaptureSession.Preset {
     switch self {

@@ -72,11 +72,28 @@ enum SegmentMerger {
       return
     }
 
+    // Segments share codec and settings, so passthrough keeps the recorded
+    // quality instead of compressing a second time. Re-encode only when the
+    // composition can't be stitched as-is (e.g. imported clips).
+    run(preset: AVAssetExportPresetPassthrough, composition: composition) { result in
+      switch result {
+      case .success(let url):
+        completion(.success(url))
+      case .failure:
+        run(preset: AVAssetExportPresetHighestQuality, composition: composition) { fallback in
+          completion(fallback)
+        }
+      }
+    }
+  }
+
+  private static func run(
+    preset: String, composition: AVMutableComposition,
+    completion: @escaping (Result<URL, Error>) -> Void
+  ) {
     let outputURL = FileManager.default.temporaryDirectory
       .appendingPathComponent("socialmaker_\(UUID().uuidString).mp4")
-    guard
-      let export = AVAssetExportSession(asset: composition, presetName: AVAssetExportPresetHighestQuality)
-    else {
+    guard let export = AVAssetExportSession(asset: composition, presetName: preset) else {
       completion(.failure(MergeError.exportFailed("cannot create export session")))
       return
     }
@@ -87,6 +104,7 @@ enum SegmentMerger {
       if export.status == .completed {
         completion(.success(outputURL))
       } else {
+        try? FileManager.default.removeItem(at: outputURL)
         completion(.failure(export.error ?? MergeError.exportFailed("status \(export.status.rawValue)")))
       }
     }

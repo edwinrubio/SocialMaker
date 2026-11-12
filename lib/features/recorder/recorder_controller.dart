@@ -108,6 +108,7 @@ class RecorderController extends ChangeNotifier {
   static const scriptsFileName = 'scripts.json';
 
   static const resolutionKey = 'resolution';
+  static const resolutionMigratedKey = 'resolution.migratedMax';
   static const blurStrengthKey = 'blur-strength';
   static const beautySmoothingKey = 'beauty-smoothing';
   static const beautyBrightnessKey = 'beauty-brightness';
@@ -410,7 +411,16 @@ class RecorderController extends ChangeNotifier {
         await _restoreBackground();
         await _restoreTeleprompter();
         supportedResolutions = await camera.supportedResolutions();
-        resolution = _pickResolution(await settings.read(resolutionKey));
+        // One-time lift to the device's best: older builds saved 1080p as
+        // the default, pinning capable phones below their maximum. After the
+        // migration the settings sheet rules again.
+        if (await settings.read(resolutionMigratedKey) == null) {
+          resolution = _pickResolution(null);
+          await settings.write(resolutionKey, resolution.name);
+          await settings.write(resolutionMigratedKey, 'true');
+        } else {
+          resolution = _pickResolution(await settings.read(resolutionKey));
+        }
         supportedFrameRates = {
           for (final r in supportedResolutions)
             r: await camera.supportedFrameRates(r),
