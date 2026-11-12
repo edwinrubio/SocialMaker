@@ -107,3 +107,10 @@
 
 ## [2026-11-11] limpieza | sin referencias al dataset de entrenamiento
 - Por petición del humano (no se va a comercializar): quitadas las menciones al dataset del modelo de granos en el README de beauty_engine, features.json y el plan de integración. Se conserva blemish.onnx.
+
+## [2026-11-11] belleza-en-vivo-2 | cadena de piel de beauty_engine en nativo + looks al capturar
+- Pedido del humano: los filtros de beauty_engine deben funcionar "igual que en RealTikTok" grabando video y aplicarse a la foto al tomarla. Elegido (AskUserQuestion): portar la cadena de piel a nativo; maquillaje/reshape/IA quedan en fotos.
+- SkinChain.ci.metal: port 1:1 de edge_blur (x2), spot_lift, ring_blur (x2) y smooth_blend a kernels CI; precompilado con `xcrun -sdk iphoneos metal -fcikernel` a SkinChain.ci.metallib (bundle bg_camera_models; requirió descargar el Metal Toolchain de Xcode). SkinChain.swift lo aplica entre conversiones de curva tonal (los shaders se afinaron en sRGB no lineal); 4K corre a 1080 y pega la cara por la máscara; interocular en píxeles escala radios como en el motor. Fallback al suavizado enmascarado anterior si falta kernel/cara.
+- Looks al capturar: fila de chips (None + 4 presets) en Filtros→Belleza; PhotoLookProcessor corre el motor completo sobre la foto recién tomada (detect → applyAsync ≤2160 → updatePhoto) con spinner en la tira; fallo deja la foto original. Clave persistida 'beauty-look'; reset la limpia.
+- Pill Filtros ya no se bloquea durante la grabación (los cambios caen al video por el compositing por frame).
+- Evidencia: analyze limpio; 216 tests app (4 nuevos de look en controller, 2 del sheet, 1 pill grabando); build iOS ok con metallib dentro del bundle; instalada en iPhone (lanzamiento pendiente: teléfono bloqueado). Commits 55f0daa y 098d7da.

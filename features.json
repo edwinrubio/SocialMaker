@@ -196,10 +196,10 @@
     {
       "id": "filtros-belleza",
       "nombre": "Filtros de belleza",
-      "descripcion": "Fase A: suavizado de piel (separación de frecuencias: blur proporcional + máscara de bordes en iOS; bilateral adaptativo en Android) y brillo/tono con sliders, aplicados a ambas cámaras (frame y ventana dual), al preview, al video y a la foto. Fase B (posterior): ojos grandes y afinar cara con landmarks.",
+      "descripcion": "iOS: cadena de piel exacta de beauty_engine (edge blur, spot lift, ring blur x2, blend por separación de frecuencias) en kernels Metal de Core Image, gateada por máscara facial de landmarks en vivo y escalada por distancia interocular; slider Suavizar la controla y aplica a preview, video grabado y fotos. Brillo/tono global. Looks (presets del motor) aplicados a cada foto al capturarla; sheet de Filtros usable durante la grabación. Android: bilateral adaptativo (cadena pendiente).",
       "responsable": "Ejecutor-Flutter / Ejecutor-iOS / Ejecutor-Android",
-      "criterio": "En iPhone y Android: mover los sliders cambia el preview en vivo y el efecto queda en el video exportado y la foto, con fondo none/imagen/video/blur y en dual, sin caída notable de fps.",
-      "bloqueo": "v1 (CINoiseReduction) era invisible en iPhone — reescrita tras prueba del usuario. Falta verificar la nueva receta en dispositivo físico. Fase B pendiente.",
+      "criterio": "En iPhone: subir Suavizar alisa solo la piel (pelo/ojos/fondo nítidos) con la misma textura del editor; cambiar filtros en plena grabación queda en el video; elegir un look deja cada foto nueva retocada en la tira; sin caída notable de fps.",
+      "bloqueo": "Cadena nueva (SkinChain.ci.metallib) y looks al capturar sin verificar en dispositivo físico. Android sin la cadena.",
       "estado": "en-revision",
       "actualizado": "2026-11-11"
     },
