@@ -744,9 +744,17 @@ final class CameraPipeline: NSObject, FlutterTexture,
     process(cameraBuffer, at: CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
   }
 
+  /// Live face landmarks and the skin mask they produce, so the beauty
+  /// smoothing stays on facial skin. Touched on `queue` only.
+  private let liveFaces = LiveFaceTracker()
+  private let skinMasks = SkinMaskBuilder()
+
   /// Composites one camera frame, shows it and records it. Runs on `queue`.
   private func process(_ cameraBuffer: CVPixelBuffer, at time: CMTime) {
     if handTracking { hands.track(cameraBuffer, on: queue) }
+    if _beauty.smoothing > 0, time.isNumeric {
+      _ = liveFaces.track(cameraBuffer, atMs: Int(time.seconds * 1000))
+    }
     guard let frame = composite(cameraBuffer) else { return }
 
     latestLock.lock()
@@ -959,8 +967,15 @@ final class CameraPipeline: NSObject, FlutterTexture,
   ) -> CIImage {
     let frame = CIImage(cvPixelBuffer: cameraBuffer)
     let raw = frame.aspectFilled(to: extent)
-    // `applied` returns `raw` untouched while beauty is off.
-    let camera = _beauty.applied(to: raw)
+    // `applied` returns `raw` untouched while beauty is off. The skin mask
+    // follows the same aspect-fill as the camera so it stays on the face;
+    // the picture-in-picture window shows the other camera, whose face has
+    // no landmarks, so it keeps the unmasked smoothing.
+    let skinMask = isWindow
+      ? nil
+      : skinMasks.mask(points: liveFaces.points, frameExtent: frame.extent)?
+        .aspectFilled(to: extent)
+    let camera = _beauty.applied(to: raw, skinMask: skinMask)
     // The blur background samples the raw frame: smoothing it first would be
     // wasted work behind an already heavy blur.
     guard withBackground, let background = _background,

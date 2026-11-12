@@ -45,14 +45,26 @@ struct BeautySettings: Equatable {
 
   var isIdentity: Bool { smoothing == 0 && brightness == 0 }
 
-  /// [image] with skin smoothed and tone lifted, same extent.
-  func applied(to image: CIImage) -> CIImage {
+  /// [image] with skin smoothed and tone lifted, same extent. With
+  /// [skinMask] (white over facial skin), the smoothing stays inside it —
+  /// hair, eyes, lips and the background keep their texture; without one
+  /// (no face, or no landmarker) the whole frame is smoothed as before.
+  func applied(to image: CIImage, skinMask: CIImage? = nil) -> CIImage {
     guard !isIdentity else { return image }
     let extent = image.extent
     var result = image
 
     if smoothing > 0 {
       result = smoothed(image)
+      if let skinMask {
+        result = result.applyingFilter(
+          "CIBlendWithMask",
+          parameters: [
+            kCIInputBackgroundImageKey: image,
+            kCIInputMaskImageKey: skinMask,
+          ]
+        ).cropped(to: extent)
+      }
     }
 
     if brightness > 0 {

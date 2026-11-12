@@ -98,3 +98,9 @@
 ## [2026-11-11] camara-congelada-2 | fallback sin micrófono
 - '!pri' reapareció (algo retiene el micrófono en el teléfono del usuario). Los reintentos solos no bastan mientras el retenedor viva.
 - Fix: al 3er reintento fallido la sesión suelta el micrófono (removeInput) y arranca solo-video; cada 6s intenta re-engancharlo y vuelve a audio cuando se libera. Verificado en vivo: logs muestran detach y capturas separadas 3s difieren (preview en movimiento) con el mic aún retenido.
+
+## [2026-11-11] belleza-en-vivo | fase 2 iOS: suavizado con máscara facial
+- LiveFaceTracker (FaceLandmarker VIDEO, 1 cara, detección frame por medio, timestamps monotónicos en la cola de video) + SkinMaskBuilder (bitmap 288px: óvalo facial blanco menos ojos/cejas/labios, pluma ∝ distancia interocular, flip y-down→Quartz, cache por landmarks).
+- BeautyFilter.applied(to:skinMask:): el suavizado se limita a la piel de la cara vía CIBlendWithMask; sin cara/landmarker → comportamiento anterior (sin máscara). Brillo sigue global. PiP sin máscara (muestra la otra cámara).
+- Preview/grabación/fotos heredan la máscara (un solo punto de inserción). Pill de Filtros en pantalla principal + micrófonos externos (allowBluetooth/mixWithOthers) en commits previos.
+- analyze limpio, 210 tests. Pendiente verificación física: el suavizado se corta en pelo/ojos/fondo, fps estable, Android sin cambios (fase pendiente).
