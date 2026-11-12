@@ -3,6 +3,9 @@ package com.edwinrubio.bg_camera
 import android.content.Context
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraManager
@@ -31,6 +34,7 @@ import io.flutter.view.TextureRegistry
 import java.nio.ByteBuffer
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 
 /** Person mask, one byte per pixel (255 = person), in upright orientation. */
 class Mask(val bytes: ByteBuffer, val width: Int, val height: Int)
@@ -182,6 +186,13 @@ class CameraPipeline(
     private var handTrackerUnavailable = false
     private var lastHandMs = 0L
 
+    /** Face landmarks feed the engine beauty effects while any is active. */
+    @Volatile private var faceNeeded = false
+    private var faceTracker: LiveFaceTracker? = null
+    private var faceTrackerUnavailable = false
+    private var faceBitmap: Bitmap? = null
+    private val facePaint = Paint(Paint.FILTER_BITMAP_FLAG)
+
     /** Gets each hand reading (42 numbers, x and y per joint) or null. Analysis thread. */
     @Volatile var onHand: ((List<Double>?) -> Unit)? = null
 
@@ -279,6 +290,19 @@ class CameraPipeline(
     /** Smoothing and tone lift of the front camera; null or the identity turns it off. */
     fun setBeauty(beauty: Beauty?) = renderer.setBeauty(beauty)
 
+    /**
+     * The beauty_engine sliders (makeup, reshape, retouch, skin) rendered
+     * natively per frame; empty or all-zero turns them off. Face tracking
+     * runs only while something is active.
+     */
+    fun setEngineBeauty(
+        params: Map<String, Float>,
+        colors: Map<String, Int>,
+    ) {
+        faceNeeded = params.values.any { it > 1e-3 }
+        renderer.setEngineBeauty(params, colors)
+    }
+
     fun startSegment(callback: (kotlin.Result<Unit>) -> Unit) = renderer.startRecording(callback)
 
     fun stopSegment(callback: (kotlin.Result<RecordedSegment>) -> Unit) = renderer.stopRecording(callback)
@@ -295,6 +319,8 @@ class CameraPipeline(
             segmenter = null
             handTracker?.close()
             handTracker = null
+            faceTracker?.close()
+            faceTracker = null
         }
         analysisExecutor.shutdown()
         renderer.release()
@@ -435,13 +461,15 @@ class CameraPipeline(
     ) = image.use {
             val now = SystemClock.uptimeMillis()
             val hands = handTracking && now - lastHandMs >= HAND_INTERVAL_MS
-            if (!segmentationEnabled && !hands) return@use
+            val face = faceNeeded
+            if (!segmentationEnabled && !hands && !face) return@use
             try {
                 val bitmap = copyToBitmap(it)
                 if (hands) {
                     lastHandMs = now
                     trackHand(bitmap, it.imageInfo.rotationDegrees)
                 }
+                if (face) trackFace(bitmap, it.imageInfo.rotationDegrees, mirror, now)
                 if (!segmentationEnabled) return@use
                 val mask = segment(bitmap, it.imageInfo.rotationDegrees, mirror) ?: return@use
                 renderer.submitMask(mask)
@@ -449,6 +477,52 @@ class CameraPipeline(
                 Log.w(TAG, "Analysis failed", e)
             }
         }
+
+    /**
+     * Detects face landmarks on [frame] (sensor orientation) and hands them to
+     * the renderer. The frame is drawn upright (rotated and mirrored like the
+     * person mask) and center-cropped to the output's aspect, so the
+     * normalized landmarks land directly on the composited frame.
+     */
+    private fun trackFace(
+        frame: Bitmap,
+        rotationDegrees: Int,
+        mirror: Boolean,
+        timestampMs: Long,
+    ) {
+        if (faceTrackerUnavailable) return
+        val tracker =
+            faceTracker ?: try {
+                LiveFaceTracker(context).also { faceTracker = it }
+            } catch (e: Exception) {
+                Log.e(TAG, "Live face tracking unavailable", e)
+                faceTrackerUnavailable = true
+                return
+            }
+        val sideways = rotationDegrees % 180 != 0
+        val uprightWidth = if (sideways) frame.height else frame.width
+        val uprightHeight = if (sideways) frame.width else frame.height
+        // Center crop to the recording's aspect; CameraX streams share the
+        // field of view's center.
+        val aspect = resolution.width.toFloat() / resolution.height
+        val cropWidth = minOf(uprightWidth.toFloat(), uprightHeight * aspect)
+        val cropHeight = minOf(uprightHeight.toFloat(), uprightWidth / aspect)
+        val width = cropWidth.roundToInt().coerceAtLeast(1)
+        val height = cropHeight.roundToInt().coerceAtLeast(1)
+        val bitmap =
+            faceBitmap?.takeIf { it.width == width && it.height == height }
+                ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { faceBitmap = it }
+        val matrix =
+            Matrix().apply {
+                postTranslate(-frame.width / 2f, -frame.height / 2f)
+                postRotate(rotationDegrees.toFloat())
+                if (mirror) postScale(-1f, 1f)
+                postTranslate(width / 2f, height / 2f)
+            }
+        Canvas(bitmap).drawBitmap(frame, matrix, facePaint)
+        val points = tracker.track(bitmap, timestampMs)
+        renderer.setFace(points?.copyOf(), tracker.yaw)
+    }
 
     private fun trackHand(
         frame: Bitmap,

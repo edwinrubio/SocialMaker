@@ -139,6 +139,13 @@ class BgCameraPlugin :
                 )
                 result.success(null)
             }
+            "setEngineBeauty" -> withPipeline(result) { pipeline ->
+                pipeline.setEngineBeauty(
+                    call.argument<Map<String, Number>>("params").orEmpty().mapValues { it.value.toFloat() },
+                    call.argument<Map<String, Number>>("colors").orEmpty().mapValues { it.value.toInt() },
+                )
+                result.success(null)
+            }
             "dualCameraSupported" -> result.success(CameraPipeline.dualSupported(context))
             "dualCameraResolutions" -> result.success(OutputResolution.dualSupported(context).map { it.name })
             "setDualCamera" -> withPipeline(result) { pipeline ->

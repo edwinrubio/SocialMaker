@@ -8,42 +8,65 @@ import android.opengl.EGLExt
 import android.opengl.EGLSurface
 import android.view.Surface
 
-/** Minimal EGL setup for an OpenGL ES 2 context that can render into encoder surfaces. */
+/**
+ * Minimal EGL setup for an OpenGL ES 3 (falling back to ES 2) context that can
+ * render into encoder surfaces. ES 3 adds `texelFetch` and float textures,
+ * which the reshape warp needs; everything else runs on both.
+ */
 class EglCore {
     private val display: EGLDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
     private val config: EGLConfig
     private val context: EGLContext
     private val pbuffer: EGLSurface
 
+    /** Whether the context is OpenGL ES 3. */
+    val isEs3: Boolean
+
     init {
         val version = IntArray(2)
         check(EGL14.eglInitialize(display, version, 0, version, 1)) { "eglInitialize failed" }
 
-        val attributes =
-            intArrayOf(
-                EGL14.EGL_RED_SIZE, 8,
-                EGL14.EGL_GREEN_SIZE, 8,
-                EGL14.EGL_BLUE_SIZE, 8,
-                EGL14.EGL_ALPHA_SIZE, 8,
-                EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT,
-                EGLExt.EGL_RECORDABLE_ANDROID, 1,
-                EGL14.EGL_NONE,
-            )
-        val configs = arrayOfNulls<EGLConfig>(1)
-        val count = IntArray(1)
-        check(EGL14.eglChooseConfig(display, attributes, 0, configs, 0, 1, count, 0) && count[0] > 0) {
-            "No recordable EGL config"
+        fun chooseConfig(renderableType: Int): EGLConfig? {
+            val attributes =
+                intArrayOf(
+                    EGL14.EGL_RED_SIZE, 8,
+                    EGL14.EGL_GREEN_SIZE, 8,
+                    EGL14.EGL_BLUE_SIZE, 8,
+                    EGL14.EGL_ALPHA_SIZE, 8,
+                    EGL14.EGL_RENDERABLE_TYPE, renderableType,
+                    EGLExt.EGL_RECORDABLE_ANDROID, 1,
+                    EGL14.EGL_NONE,
+                )
+            val configs = arrayOfNulls<EGLConfig>(1)
+            val count = IntArray(1)
+            if (!EGL14.eglChooseConfig(display, attributes, 0, configs, 0, 1, count, 0)) return null
+            return if (count[0] > 0) configs[0] else null
         }
-        config = configs[0]!!
 
-        context =
+        fun createContext(
+            config: EGLConfig,
+            clientVersion: Int,
+        ): EGLContext =
             EGL14.eglCreateContext(
                 display,
                 config,
                 EGL14.EGL_NO_CONTEXT,
-                intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, EGL14.EGL_NONE),
+                intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, clientVersion, EGL14.EGL_NONE),
                 0,
             )
+
+        val es3Config = chooseConfig(EGLExt.EGL_OPENGL_ES3_BIT_KHR)
+        val es3Context = es3Config?.let { createContext(it, 3).takeIf { c -> c != EGL14.EGL_NO_CONTEXT } }
+        if (es3Config != null && es3Context != null) {
+            config = es3Config
+            context = es3Context
+            isEs3 = true
+        } else {
+            val es2Config = checkNotNull(chooseConfig(EGL14.EGL_OPENGL_ES2_BIT)) { "No recordable EGL config" }
+            config = es2Config
+            context = createContext(es2Config, 2)
+            isEs3 = false
+        }
         check(context != EGL14.EGL_NO_CONTEXT) { "eglCreateContext failed" }
 
         // Lets the context be current before any window surface exists.

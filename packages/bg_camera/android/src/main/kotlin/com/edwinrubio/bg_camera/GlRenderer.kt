@@ -98,6 +98,14 @@ class GlRenderer(
 
     /** Null when off; then the camera is sampled directly, at no extra cost. */
     private var beauty: Beauty? = null
+
+    // The beauty_engine state (GL thread): active sliders, makeup colors and
+    // the latest face landmarks over the composited frame.
+    private var engineParams: Map<String, Float> = emptyMap()
+    private var engineColors: Map<String, Int> = emptyMap()
+    private var facePoints: FloatArray? = null
+    private var faceYaw = 0f
+    private val engineActive get() = engineParams.isNotEmpty()
     /**
      * The beautified main frame and window. Separate targets: their sizes
      * differ, and one shared target would be recreated twice per frame.
@@ -230,8 +238,34 @@ class GlRenderer(
     fun setBeauty(beauty: Beauty?) =
         handler.post {
             this.beauty = beauty?.takeUnless { it.isIdentity }
-            if (this.beauty == null) releaseBeautyTargets()
+            if (this.beauty == null && !engineActive) releaseBeautyTargets()
         }
+
+    /**
+     * The beauty_engine sliders rendered per frame: makeup, reshape, retouch
+     * and the engine's own skin smoothing. Colors are 0xRRGGBB per makeup key.
+     */
+    fun setEngineBeauty(
+        params: Map<String, Float>,
+        colors: Map<String, Int>,
+    ) = handler.post {
+        engineParams = params.filterValues { it > 1e-3f }
+        engineColors = colors
+        if (!engineActive && beauty == null) releaseBeautyTargets()
+    }
+
+    /**
+     * Latest face landmarks, normalized (0..1, y down) over the composited
+     * frame, 478 x,y pairs, or null without a face; with the head yaw in
+     * degrees. Called from the analysis thread.
+     */
+    fun setFace(
+        points: FloatArray?,
+        yaw: Float,
+    ) = handler.post {
+        facePoints = points
+        faceYaw = yaw
+    }
 
     /** [callback] runs on the GL thread once the encoder is ready, or with the failure. */
     fun startRecording(callback: (kotlin.Result<Unit>) -> Unit) =
