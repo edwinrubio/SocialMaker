@@ -791,7 +791,11 @@ final class CameraPipeline: NSObject, FlutterTexture,
   private func process(_ cameraBuffer: CVPixelBuffer, at time: CMTime) {
     if handTracking { hands.track(cameraBuffer, on: queue) }
     if _beauty.smoothing > 0 || engineFaceWork, time.isNumeric {
-      _ = liveFaces.track(cameraBuffer, atMs: Int(time.seconds * 1000))
+      // The landmarker does not need 4K input; feeding it a small copy keeps
+      // the neural engine free for Vision's person segmentation (otherwise
+      // the background blur starts failing once the device heats up).
+      _ = liveFaces.track(
+        faceTrackingBuffer(from: cameraBuffer), atMs: Int(time.seconds * 1000))
     }
     guard let frame = composite(cameraBuffer) else { return }
 
@@ -812,6 +816,41 @@ final class CameraPipeline: NSObject, FlutterTexture,
     }
     writer?.appendVideo(frame, at: time)
   }
+
+  /// Reused downscaled copy of the camera frame for the face landmarker.
+  private var faceTrackingScratch: CVPixelBuffer?
+
+  /// [cameraBuffer] itself when it is small, else a copy whose long side is
+  /// `faceTrackingLongSide`: landmarks are normalized, so nothing downstream
+  /// changes. Runs on `queue`.
+  private func faceTrackingBuffer(from cameraBuffer: CVPixelBuffer) -> CVPixelBuffer {
+    let fullWidth = CGFloat(CVPixelBufferGetWidth(cameraBuffer))
+    let fullHeight = CGFloat(CVPixelBufferGetHeight(cameraBuffer))
+    let long = max(fullWidth, fullHeight)
+    guard long > Self.faceTrackingLongSide * 1.5 else { return cameraBuffer }
+    let scale = Self.faceTrackingLongSide / long
+    let width = max(2, Int(fullWidth * scale) & ~1)
+    let height = max(2, Int(fullHeight * scale) & ~1)
+    if faceTrackingScratch == nil
+      || CVPixelBufferGetWidth(faceTrackingScratch!) != width
+      || CVPixelBufferGetHeight(faceTrackingScratch!) != height
+    {
+      var buffer: CVPixelBuffer?
+      CVPixelBufferCreate(
+        nil, width, height, kCVPixelFormatType_32BGRA,
+        [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &buffer)
+      faceTrackingScratch = buffer
+    }
+    guard let small = faceTrackingScratch else { return cameraBuffer }
+    let image = CIImage(cvPixelBuffer: cameraBuffer)
+      .transformed(
+        by: CGAffineTransform(
+          scaleX: CGFloat(width) / fullWidth, y: CGFloat(height) / fullHeight))
+    ciContext.render(image, to: small)
+    return small
+  }
+
+  private static let faceTrackingLongSide: CGFloat = 640
 
   /// Sends [frame] (the composited output, background and PiP included) to
   /// Dart as small tight-row BGRA bytes, throttled. Runs on `queue`.
@@ -1260,11 +1299,22 @@ private final class LatestMask {
       segmentationQueue.async { [request] in
         // A fresh handler per frame: VNSequenceRequestHandler smooths the
         // mask over time, which leaves a ghost of the previous pose.
-        try? VNImageRequestHandler(cvPixelBuffer: buffer).perform([request])
-        let mask = request.results?.first?.pixelBuffer
+        var mask: CVPixelBuffer?
+        do {
+          try VNImageRequestHandler(cvPixelBuffer: buffer).perform([request])
+          mask = request.results?.first?.pixelBuffer
+        } catch {
+          // Under thermal or neural-engine pressure (4K + face tracking)
+          // Vision can fail for a while; losing the mask would silently
+          // turn the background effect off.
+          NSLog("bg_camera: person segmentation failed: \(error)")
+        }
         queue.async {
           self.segmenting = false
-          if started == self.generation { self.latest = mask }
+          guard started == self.generation else { return }
+          // A failed run keeps the previous mask: a slightly stale person
+          // outline beats the blur vanishing.
+          if let mask { self.latest = mask }
         }
       }
     }
