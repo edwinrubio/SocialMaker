@@ -1,0 +1,33 @@
+name: beauty_engine
+description: Beauty filter engine (skin retouch, reshape, makeup, presets, neural blemish removal) over ui.Image and MediaPipe face landmarks. Ported from the beauty_studio prototype.
+version: 1.0.0
+publish_to: 'none'
+
+environment:
+  sdk: ^3.13.5
+  flutter: '>=3.22.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_onnxruntime: ^1.9.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  shaders:
+    - shaders/edge_blur.frag
+    - shaders/spot_lift.frag
+    - shaders/ring_blur.frag
+    - shaders/smooth_blend.frag
+    - shaders/gauss_blur.frag
+    - shaders/details.frag
+    - shaders/teeth.frag
+    - shaders/clarity.frag
+    - shaders/warp.frag
+
+  assets:
+    - assets/models/

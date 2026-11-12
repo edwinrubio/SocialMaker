@@ -39,6 +39,8 @@ dependencies:
   cupertino_icons: ^1.0.8
   bg_camera:
     path: packages/bg_camera
+  beauty_engine:
+    path: packages/beauty_engine
   video_player: ^2.14.1
   path_provider: ^2.1.6
   image_picker: ^1.2.4
