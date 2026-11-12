@@ -106,7 +106,7 @@ class Programs {
         }
     }
 
-    private companion object {
+    internal companion object {
         const val OES = "samplerExternalOES"
         const val TEX = "sampler2D"
 

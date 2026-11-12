@@ -122,10 +122,13 @@ class GlRenderer(
     private val prepareExecutor = Executors.newSingleThreadExecutor()
     private var preparedRecorder: Future<SegmentRecorder>? = null
 
+    private var engine: EngineEffects? = null
+
     init {
         runOnGl {
             egl = EglCore()
             programs = Programs()
+            engine = EngineEffects(quad)
             streams = Array(2) { CameraStream(createTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES)) }
             maskTexture = createTexture(GLES20.GL_TEXTURE_2D)
             prepareNextRecorder()
@@ -338,6 +341,7 @@ class GlRenderer(
             streams.forEach { it.surfaceTexture?.release() }
             releaseBackground()
             releaseBeautyTargets()
+            engine?.release()
             egl.release()
         }
         thread.quitSafely()
@@ -416,19 +420,48 @@ class GlRenderer(
 
         // Beauty applies to every camera, main frame and window (after the
         // blur background, which samples the raw camera). The beautified
-        // frame replaces the camera texture for this frame's draws.
+        // frame replaces the camera texture for this frame's draws. The
+        // engine effects (makeup, reshape, retouch, skin chain) follow on the
+        // main frame only, like iOS.
         val beauty = beauty
+        val face = facePoints
+        val engineWork = engineActive && face != null
         var camera = CameraSource(cameraTexture, GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraMatrix)
         var pipCamera = pip?.takeIf { pipScale != null }?.let {
             CameraSource(it.texture, GLES11Ext.GL_TEXTURE_EXTERNAL_OES, pipMatrix)
         }
         var mainProgram = program
         var windowProgram = pipProgram
-        if (beauty != null) {
+        if (beauty != null || engineWork) {
+            // The engine's own smoothing merges with the basic slider: the
+            // ported skin chain takes both when it can run, the bilateral
+            // pre-pass covers them otherwise.
+            val chainIntensity = maxOf(beauty?.smoothing ?: 0f, engineParams["skin.smooth"] ?: 0f)
+            val chainReady = engineWork && engine?.available == true
+            val passA =
+                Beauty(
+                    smoothing = if (chainReady) 0f else chainIntensity,
+                    brightness = beauty?.brightness ?: 0f,
+                )
             camera =
                 renderBeautified(
-                    main, cameraScale, cameraMatrix, beauty, previewWidth, previewHeight, isWindow = false,
+                    main, cameraScale, cameraMatrix, passA, previewWidth, previewHeight, isWindow = false,
                 )
+            val target = beautyTargetMain
+            if (engineWork && face != null && target != null) {
+                engine?.let { engine ->
+                    val result =
+                        engine.apply(
+                            target.texture, target.width, target.height,
+                            engineParams, engineColors, face, faceYaw,
+                            if (chainReady) chainIntensity else 0f,
+                        )
+                    if (result != target.texture) {
+                        camera = CameraSource(result, GLES20.GL_TEXTURE_2D, beautyMatrix)
+                    }
+                    restoreSharedBindings()
+                }
+            }
             mainProgram = programs.cameraFromTexture(program)
         }
         if (beauty != null && pip != null && pipScale != null) {
@@ -499,6 +532,27 @@ class GlRenderer(
         val sourceMatrix = if (isWindow) beautyPipMatrix else beautyMatrix
         Matrix.multiplyMM(sourceMatrix, 0, FLIP_Y, 0, uncropMatrix, 0)
         return CameraSource(target.texture, GLES20.GL_TEXTURE_2D, sourceMatrix)
+    }
+
+    /**
+     * Rebinds the 2D textures the scene shaders expect on their units after
+     * the engine passes used them: 1 = mask, 2 = background (image or
+     * blurred camera; a video background binds OES, which 2D binds don't
+     * touch), 0 back to the camera.
+     */
+    private fun restoreSharedBindings() {
+        GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE1)
+        GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, maskTexture)
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE2)
+        when (background) {
+            is Background.Image -> GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, backgroundTexture)
+            is Background.Blur ->
+                blurTargets?.let { GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, it[0].texture) }
+            else -> Unit
+        }
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexture)
     }
 
     private fun releaseBeautyTargets() {
@@ -878,7 +932,7 @@ class GlRenderer(
         }
     }
 
-    private companion object {
+    internal companion object {
         const val TAG = "bg_camera"
         const val MAX_PREVIEW_HEIGHT = 1920
         const val PHOTO_QUALITY = 90
