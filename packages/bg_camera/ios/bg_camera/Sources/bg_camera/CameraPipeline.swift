@@ -251,6 +251,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
         return
       }
     #endif
+    configureAudioRouting()
     session.beginConfiguration()
     do {
       try configureSession(position: position)
@@ -368,6 +369,25 @@ final class CameraPipeline: NSObject, FlutterTexture,
       } else if !self.session.isRunning {
         self.session.startRunning()
       }
+    }
+  }
+
+  /// Lets recording use whatever microphone the user plugged in or paired:
+  /// wired or Bluetooth headsets and external/wireless microphones follow
+  /// the audio session's route, which the capture session would otherwise
+  /// configure without Bluetooth. `mixWithOthers` also keeps us from losing
+  /// the whole session to a higher-priority audio app ('!pri').
+  private func configureAudioRouting() {
+    session.automaticallyConfiguresApplicationAudioSession = false
+    let audio = AVAudioSession.sharedInstance()
+    do {
+      try audio.setCategory(
+        .playAndRecord,
+        mode: .videoRecording,
+        options: [.allowBluetooth, .allowBluetoothA2DP, .defaultToSpeaker, .mixWithOthers])
+      try audio.setActive(true)
+    } catch {
+      NSLog("bg_camera: audio session configuration failed: \(error)")
     }
   }
 
