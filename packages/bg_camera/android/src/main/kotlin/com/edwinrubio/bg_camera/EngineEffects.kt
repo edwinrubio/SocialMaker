@@ -25,6 +25,7 @@ import kotlin.math.min
  */
 class EngineEffects(
     private val quad: FloatBuffer,
+    private val isEs3: Boolean,
 ) {
     /** Whether the skin chain's programs compiled; false falls back to the bilateral pre-pass. */
     var available = false
@@ -39,6 +40,16 @@ class EngineEffects(
     private var clarity: Pass? = null
     private var makeup: Pass? = null
     private var blur9: Pass? = null
+
+    // The reshape warp needs ES3 (texelFetch on a float ops texture).
+    private var warp: Pass? = null
+    private val reshaper = ReshapeWarper()
+    private var opsTexture = 0
+    private val opsBuffer =
+        java.nio.ByteBuffer
+            .allocateDirect(ReshapeWarper.MAX_OPS * 4 * 2 * 4)
+            .order(java.nio.ByteOrder.nativeOrder())
+            .asFloatBuffer()
 
     // 0..4 full-size scratch targets (the deepest chain, see applySkin);
     // 5..6 quarter-size, for the shadow fill's low-pass.
@@ -62,6 +73,13 @@ class EngineEffects(
             available = true
         } catch (e: Exception) {
             Log.e(TAG, "Engine effects unavailable", e)
+        }
+        if (available && isEs3) {
+            try {
+                warp = Pass(WARP, vertexSource = VERTEX_300)
+            } catch (e: Exception) {
+                Log.e(TAG, "Reshape warp unavailable", e)
+            }
         }
     }
 
@@ -95,9 +113,56 @@ class EngineEffects(
         }
         result = applyRetouch(result, width, height, params, points, interocular)
         result = applyMakeup(result, width, height, params, colors, points)
-        // The reshape warp follows (next phase).
+        result = applyWarp(result, width, height, params, points, yaw)
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         return result
+    }
+
+    /** The reshape sliders as a per-pixel liquify (inverse mapping), ES3 only. */
+    private fun applyWarp(
+        source: Int,
+        width: Int,
+        height: Int,
+        params: Map<String, Float>,
+        points: FloatArray,
+        yaw: Float,
+    ): Int {
+        val warp = warp ?: return source
+        val plan = reshaper.plan(params, points, width, height, yaw) ?: return source
+
+        GLES20.glActiveTexture(GLES20.GL_TEXTURE7)
+        if (opsTexture == 0) {
+            // Float textures are not filterable in ES 3.0: NEAREST, fetched
+            // exactly with texelFetch.
+            val ids = IntArray(1)
+            GLES20.glGenTextures(1, ids, 0)
+            opsTexture = ids[0]
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, opsTexture)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_NEAREST)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_NEAREST)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE)
+            GLES20.glTexParameteri(GLES20.GL_TEXTURE_2D, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE)
+        } else {
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, opsTexture)
+        }
+        opsBuffer.clear()
+        opsBuffer.put(plan.data)
+        opsBuffer.rewind()
+        android.opengl.GLES30.glTexImage2D(
+            GLES20.GL_TEXTURE_2D, 0, android.opengl.GLES30.GL_RGBA32F,
+            ReshapeWarper.MAX_OPS, 2, 0, GLES20.GL_RGBA, GLES20.GL_FLOAT, opsBuffer,
+        )
+
+        val out = passTarget(width, height, avoid = source)
+        out.bind()
+        warp.draw(quad) {
+            it.texture("uSrc", 0, source)
+            it.texture("uOps", 1, opsTexture)
+            it.int1("uCount", plan.count)
+            it.vec2("uSize", width.toFloat(), height.toFloat())
+            it.vec4("uArea", plan.area[0], plan.area[1], plan.area[2], plan.area[3])
+        }
+        return out.texture
     }
 
     /** Teeth whitening, bright eyes, dark circles, smile lines and clarity. */
@@ -347,6 +412,10 @@ class EngineEffects(
         skinMask.release()
         makeupMasks.release()
         retouchMasks.release()
+        if (opsTexture != 0) {
+            GLES20.glDeleteTextures(1, intArrayOf(opsTexture), 0)
+            opsTexture = 0
+        }
     }
 
     /** Landmarks resolved into a mask bitmap's space (port of the iOS Geometry). */
@@ -851,8 +920,9 @@ class EngineEffects(
     /** One full-screen fragment pass with uniforms set by name. */
     private class Pass(
         fragmentSource: String,
+        vertexSource: String = VERTEX,
     ) {
-        private val id = Programs.link(VERTEX, fragmentSource)
+        private val id = Programs.link(vertexSource, fragmentSource)
         private val position = GLES20.glGetAttribLocation(id, "aPosition")
         private val texCoord = GLES20.glGetAttribLocation(id, "aTexCoord")
 
@@ -876,6 +946,11 @@ class EngineEffects(
             name: String,
             value: Float,
         ) = GLES20.glUniform1f(GLES20.glGetUniformLocation(id, name), value)
+
+        fun int1(
+            name: String,
+            value: Int,
+        ) = GLES20.glUniform1i(GLES20.glGetUniformLocation(id, name), value)
 
         fun vec2(
             name: String,
@@ -1300,6 +1375,79 @@ class EngineEffects(
                 c = mix(c, c * uColor[5], b.b * uOpacity[5]);
                 c = mix(c, 1.0 - (1.0 - c) * (1.0 - uColor[6]), h * uOpacity[6]);
                 gl_FragColor = vec4(c, 1.0);
+            }
+        """
+
+        // ES3 variants for the warp pass, which fetches the resolved ops
+        // from a float texture: row 0 = (type, w, r, chainValue), row 1 =
+        // (s.x, s.y, e.x, e.y), in y-down pixels.
+        private const val VERTEX_300 = """#version 300 es
+            in vec4 aPosition;
+            in vec2 aTexCoord;
+            out vec2 vUv;
+            void main() {
+                gl_Position = aPosition;
+                vUv = aTexCoord;
+            }
+        """
+
+        // GPU liquify (port of warpFace): evaluates the resolved warp ops
+        // per pixel (inverse mapping) and samples the source. Ops are
+        // grouped in chains (one per slider): inside a chain ops apply in
+        // sequence; chains add their displacement scaled by the slider.
+        private const val WARP = """#version 300 es
+            precision highp float;
+            in vec2 vUv;
+            out vec4 fragColor;
+            uniform sampler2D uSrc;
+            uniform sampler2D uOps;
+            uniform int uCount;
+            uniform vec2 uSize;
+            uniform vec4 uArea;
+            vec4 srcAt(vec2 px) {
+                vec2 uv = px / uSize;
+                return texture(uSrc, vec2(uv.x, 1.0 - uv.y));
+            }
+            vec2 applyOp(vec2 x, vec4 a, vec4 b) {
+                vec2 s = b.xy, e = b.zw;
+                float w = a.y, r = a.z;
+                if (a.x < 0.5) {  // stretch
+                    float f = clamp(1.0 - distance(x, s) / r, 0.0, 1.0);
+                    return x - (e - s) * (f * w);
+                } else if (a.x < 1.5) {  // enlarge
+                    float f = clamp(1.0 - distance(x, e) / (1.2 * r), 0.0, 1.0);
+                    return e + (x - e) * (1.0 - w * f);
+                }
+                float d = distance(x, e);  // narrow
+                float k = clamp(1.0 - w * (1.0 - (d / r) * (d / r)), 1e-4, 1.0);
+                return e + (x - e) / k;
+            }
+            void main() {
+                vec2 x = vUv * uSize;  // y-down pixels, like the landmarks
+                vec2 size = uArea.zw - uArea.xy;
+                vec2 u = (x - uArea.xy) / size;
+                float edge = min(min(u.x, 1.0 - u.x), min(u.y, 1.0 - u.y));
+                if (edge <= 0.0) {
+                    fragColor = srcAt(x);
+                    return;
+                }
+                vec2 total = vec2(0.0);
+                vec2 y = x;
+                float value = 0.0;
+                for (int i = 0; i < 96; i++) {
+                    if (i >= uCount) break;
+                    vec4 a = texelFetch(uOps, ivec2(i, 0), 0);
+                    vec4 b = texelFetch(uOps, ivec2(i, 1), 0);
+                    if (a.w != 0.0) {  // new chain: flush the previous one
+                        total += (y - x) * value;
+                        y = x;
+                        value = a.w;
+                    }
+                    y = applyOp(y, a, b);
+                }
+                total += (y - x) * value;
+                float pin = smoothstep(0.0, 0.12, edge);
+                fragColor = srcAt(x + total * pin);
             }
         """
 

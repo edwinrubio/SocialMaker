@@ -128,7 +128,7 @@ class GlRenderer(
         runOnGl {
             egl = EglCore()
             programs = Programs()
-            engine = EngineEffects(quad)
+            engine = EngineEffects(quad, egl.isEs3)
             streams = Array(2) { CameraStream(createTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES)) }
             maskTexture = createTexture(GLES20.GL_TEXTURE_2D)
             prepareNextRecorder()
