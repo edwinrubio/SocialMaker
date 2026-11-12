@@ -120,6 +120,21 @@ class FakeBgCamera implements BgCamera {
     );
   }
 
+  final updatedPhotos = <String>[];
+
+  @override
+  Future<void> updatePhoto(String path, Uint8List png) async {
+    updatedPhotos.add(path);
+  }
+
+  final detectedFaces = <Uint8List>[];
+
+  @override
+  Future<String> detectFaces(Uint8List imageBytes) async {
+    detectedFaces.add(imageBytes);
+    return '{"faces":[]}';
+  }
+
   @override
   Future<RecordedSegment> stopSegment() async {
     if (failNextStop) {

@@ -13,8 +13,13 @@ A new Flutter plugin project.
   s.license          = { :file => '../LICENSE' }
   s.author           = { 'Your Company' => 'email@example.com' }
   s.source           = { :path => '.' }
-  s.source_files = 'bg_camera/Sources/bg_camera/**/*'
+  s.source_files = 'bg_camera/Sources/bg_camera/**/*.swift'
   s.dependency 'Flutter'
+  # Face landmarks for the beauty editor (Apache 2.0).
+  s.dependency 'MediaPipeTasksVision', '~> 1.0'
+  s.resource_bundles = {
+    'bg_camera_models' => ['bg_camera/Sources/bg_camera/Resources/face_landmarker.task']
+  }
   s.platform = :ios, '16.0'
 
   # Flutter.framework does not contain a i386 slice.

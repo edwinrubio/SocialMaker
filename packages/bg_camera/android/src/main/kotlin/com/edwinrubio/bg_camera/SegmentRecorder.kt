@@ -3,6 +3,7 @@ package com.edwinrubio.bg_camera
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaCodec
@@ -102,6 +103,32 @@ object Photos {
             Log.w("bg_camera", "Photo thumbnail failed", it)
             null
         }
+
+    /**
+     * Replaces the photo at [path] with the encoded image [png] (re-encoded
+     * as a JPEG, written atomically over the same path) and regenerates its
+     * `<base>_thumb.jpg`. Throws when the image cannot be decoded or written;
+     * a failed thumbnail is only logged, like when the photo was taken.
+     * Blocking: call it off the main thread.
+     */
+    fun replace(
+        path: String,
+        png: ByteArray,
+    ) {
+        val bitmap =
+            BitmapFactory.decodeByteArray(png, 0, png.size)
+                ?: throw IllegalArgumentException("Cannot decode the new image for $path")
+        try {
+            val file = File(path)
+            writeJpeg(bitmap, file, EDITED_QUALITY)
+            writeThumbnail(bitmap, File(file.path.removeSuffix(".jpg") + "_thumb.jpg"))
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    /** JPEG quality of an edited photo, a bit above capture so re-edits lose little. */
+    private const val EDITED_QUALITY = 92
 
     /**
      * Encodes [bitmap] as a JPEG into `<file>.tmp` and renames it to [file]

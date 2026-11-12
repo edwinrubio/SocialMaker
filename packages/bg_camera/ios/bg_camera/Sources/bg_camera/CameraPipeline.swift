@@ -11,6 +11,7 @@ enum CameraError: LocalizedError {
   case notRecording
   case dualUnsupported
   case noFrame
+  case badImage
 
   var errorDescription: String? {
     switch self {
@@ -20,6 +21,7 @@ enum CameraError: LocalizedError {
     case .notRecording: return "No segment is being recorded"
     case .dualUnsupported: return "This device cannot use both cameras at once"
     case .noFrame: return "No camera frame yet"
+    case .badImage: return "Cannot decode the image"
     }
   }
 }
@@ -545,7 +547,41 @@ final class CameraPipeline: NSObject, FlutterTexture,
     }
   }
 
+  /// Replaces the photo at [url] with the encoded image [data] (the beauty
+  /// editor's PNG), re-encoded as a JPEG written atomically over the same
+  /// path, and regenerates its `<base>_thumb.jpg`. Runs on a utility queue;
+  /// [completion] gets nil on success (a failed thumbnail is tolerated, like
+  /// when the photo was taken).
+  static func updatePhoto(
+    at url: URL, with data: Data, completion: @escaping (Error?) -> Void
+  ) {
+    DispatchQueue.global(qos: .utility).async {
+      guard let image = CIImage(data: data, options: [.applyOrientationProperty: true]) else {
+        completion(CameraError.badImage)
+        return
+      }
+      let colorSpace = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+      let context = CIContext()
+      do {
+        try writeAtomically(to: url) { partial in
+          try context.writeJPEGRepresentation(
+            of: image, to: partial, colorSpace: colorSpace,
+            options: [jpegQualityKey: editedPhotoQuality])
+        }
+        let base = url.deletingPathExtension().lastPathComponent
+        _ = writePhotoThumbnail(
+          of: image, to: url.deletingLastPathComponent().appendingPathComponent("\(base)_thumb.jpg"),
+          colorSpace: colorSpace, context: context)
+        completion(nil)
+      } catch {
+        completion(error)
+      }
+    }
+  }
+
   private static let photoQuality = 0.9
+  /// A bit above capture quality so re-edits lose little.
+  private static let editedPhotoQuality = 0.92
   private static let photoThumbnailQuality = 0.8
   /// Longest side of a photo's thumbnail, like the segments' thumbnails.
   private static let photoThumbnailSize: CGFloat = 240
@@ -597,8 +633,11 @@ final class CameraPipeline: NSObject, FlutterTexture,
     let files = FileManager.default
     do {
       try write(partial)
-      try? files.removeItem(at: url)
-      try files.moveItem(at: partial, to: url)
+      // rename(2) swaps the file in one step, so readers of an existing
+      // photo (e.g. one being edited) never see it missing.
+      if rename(partial.path, url.path) != 0 {
+        throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+      }
     } catch {
       try? files.removeItem(at: partial)
       throw error

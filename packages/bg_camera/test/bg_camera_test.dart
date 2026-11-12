@@ -107,6 +107,66 @@ void main() {
     );
   });
 
+  test('updatePhoto sends the path and the PNG bytes', () async {
+    final png = Uint8List.fromList([137, 80, 78, 71]);
+    await BgCamera().updatePhoto('/photos/photo_1_2.jpg', png);
+
+    expect(calls.single.method, 'updatePhoto');
+    expect(calls.single.arguments, {
+      'path': '/photos/photo_1_2.jpg',
+      'png': png,
+    });
+  });
+
+  test('updatePhoto surfaces native failures', () async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(channel, (call) async {
+          throw PlatformException(code: 'update_failed', message: 'bad png');
+        });
+
+    await expectLater(
+      BgCamera().updatePhoto('/photos/x.jpg', Uint8List(0)),
+      throwsA(
+        isA<PlatformException>().having((e) => e.code, 'code', 'update_failed'),
+      ),
+    );
+  });
+
+  group('detectFaces', () {
+    const faceChannel = MethodChannel('beauty_studio/face_landmarker');
+    final faceCalls = <MethodCall>[];
+
+    tearDown(() {
+      faceCalls.clear();
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(faceChannel, null);
+    });
+
+    test('calls detect with the image and returns the raw JSON', () async {
+      const json = '{"width":4,"height":4,"faces":[]}';
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(faceChannel, (call) async {
+            faceCalls.add(call);
+            return json;
+          });
+      final bytes = Uint8List.fromList([1, 2, 3]);
+
+      final result = await BgCamera().detectFaces(bytes);
+
+      expect(result, json);
+      expect(faceCalls.single.method, 'detect');
+      expect(faceCalls.single.arguments, {'image': bytes});
+      expect(calls, isEmpty, reason: 'not on the main bg_camera channel');
+    });
+
+    test('a null reply reads as no faces', () async {
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(faceChannel, (call) async => null);
+
+      expect(await BgCamera().detectFaces(Uint8List(0)), '{"faces":[]}');
+    });
+  });
+
   test('setBackground and mergeSegments send arguments', () async {
     final camera = BgCamera();
     await camera.setBackground(BackgroundType.image, path: '/tmp/bg.jpg');

@@ -14,6 +14,10 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
   /// permission prompt answered late cannot start a follower nobody wants.
   private var voiceFollowRequest = 0
   private let speechStream = SpeechStreamHandler()
+  #if canImport(MediaPipeTasksVision)
+    /// Serves `beauty_studio/face_landmarker` for the beauty editor.
+    private var faceTracker: FaceTracker?
+  #endif
 
   init(textures: FlutterTextureRegistry) {
     self.textures = textures
@@ -28,11 +32,18 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     instance.speechStream.onCancel = { [weak instance] in instance?.stopVoiceFollow() }
     FlutterEventChannel(name: "bg_camera/speech", binaryMessenger: registrar.messenger())
       .setStreamHandler(instance.speechStream)
+    #if canImport(MediaPipeTasksVision)
+      instance.faceTracker = FaceTracker(messenger: registrar.messenger())
+    #endif
   }
 
   public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
     stopVoiceFollow()
     dispose()
+    #if canImport(MediaPipeTasksVision)
+      faceTracker?.close()
+      faceTracker = nil
+    #endif
   }
 
   public func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink)
@@ -192,6 +203,21 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
             case .failure(let error):
               result(FlutterError(code: "photo_failed", message: error.localizedDescription, details: nil))
             }
+          }
+        }
+      }
+    case "updatePhoto":
+      guard let path = args["path"] as? String, let png = args["png"] as? FlutterStandardTypedData
+      else {
+        result(FlutterError(code: "update_failed", message: "Missing path or png", details: nil))
+        return
+      }
+      CameraPipeline.updatePhoto(at: URL(fileURLWithPath: path), with: png.data) { error in
+        DispatchQueue.main.async {
+          if let error {
+            result(FlutterError(code: "update_failed", message: error.localizedDescription, details: nil))
+          } else {
+            result(nil)
           }
         }
       }

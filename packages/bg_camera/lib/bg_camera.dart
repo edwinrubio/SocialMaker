@@ -206,12 +206,16 @@ class BgCamera {
     @visibleForTesting MethodChannel? channel,
     @visibleForTesting EventChannel? handsChannel,
     @visibleForTesting EventChannel? speechChannel,
+    @visibleForTesting MethodChannel? faceChannel,
   }) : _channel = channel ?? const MethodChannel('bg_camera'),
+       _faceChannel =
+           faceChannel ?? const MethodChannel('beauty_studio/face_landmarker'),
        _handsChannel = handsChannel ?? const EventChannel('bg_camera/hands'),
        _speechChannel =
            speechChannel ?? const EventChannel('bg_camera/speech');
 
   final MethodChannel _channel;
+  final MethodChannel _faceChannel;
   final EventChannel _handsChannel;
   final EventChannel _speechChannel;
 
@@ -397,6 +401,22 @@ class BgCamera {
   /// [PlatformException] before the first camera frame arrives.
   Future<CapturedPhoto> takePhoto() async =>
       _photoFrom(await _invokeMap('takePhoto'));
+
+  /// Replaces the photo at [path] with [png] (re-encoded as a JPEG, written
+  /// atomically over the same path) and regenerates its `<base>_thumb.jpg`
+  /// thumbnail. Fails with an `update_failed` [PlatformException].
+  Future<void> updatePhoto(String path, Uint8List png) =>
+      _channel.invokeMethod<void>('updatePhoto', {'path': path, 'png': png});
+
+  /// Runs the native face landmarker on the encoded image [imageBytes] (PNG
+  /// or JPEG) and returns its raw JSON
+  /// (`{"faces": [{"points", "blendshapes", "matrix"}]}`), which
+  /// `beauty_engine` parses.
+  Future<String> detectFaces(Uint8List imageBytes) async =>
+      await _faceChannel.invokeMethod<String>('detect', {
+        'image': imageBytes,
+      }) ??
+      '{"faces":[]}';
 
   static CapturedPhoto _photoFrom(Map<Object?, Object?> info) => CapturedPhoto(
     path: info['path'] as String,

@@ -49,11 +49,15 @@ class BgCameraPlugin :
      */
     private var speechSink: EventChannel.EventSink? = null
 
+    /** Serves `beauty_studio/face_landmarker` for the beauty editor. */
+    private var faceTracker: FaceTracker? = null
+
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         context = flutterPluginBinding.applicationContext
         textures = flutterPluginBinding.textureRegistry
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, "bg_camera")
         channel.setMethodCallHandler(this)
+        faceTracker = FaceTracker(context, flutterPluginBinding.binaryMessenger)
         handsChannel = EventChannel(flutterPluginBinding.binaryMessenger, "bg_camera/hands")
         handsChannel.setStreamHandler(
             object : EventChannel.StreamHandler {
@@ -207,6 +211,7 @@ class BgCameraPlugin :
                     }
                 }
             }
+            "updatePhoto" -> updatePhoto(call.argument("path"), call.argument("png"), result)
             "mergeSegments" -> {
                 val pieces =
                     call.argument<List<Map<String, Any?>>>("segments").orEmpty().map { segment ->
@@ -239,6 +244,8 @@ class BgCameraPlugin :
         handsChannel.setStreamHandler(null)
         speechChannel.setStreamHandler(null)
         speechSink = null
+        faceTracker?.close()
+        faceTracker = null
     }
 
     override fun onAttachedToActivity(binding: ActivityPluginBinding) {
@@ -375,6 +382,27 @@ class BgCameraPlugin :
             result.success("opened")
         } catch (e: Exception) {
             result.error("share_failed", e.message, null)
+        }
+    }
+
+    /** Re-encodes an edited photo over [path] and refreshes its thumbnail, off the main thread. */
+    private fun updatePhoto(
+        path: String?,
+        png: ByteArray?,
+        result: Result,
+    ) {
+        if (path == null || png == null) {
+            result.error("update_failed", "Missing path or png", null)
+            return
+        }
+        worker.execute {
+            val outcome = runCatching { Photos.replace(path, png) }
+            mainHandler.post {
+                outcome.fold(
+                    { result.success(null) },
+                    { error -> result.error("update_failed", error.message, null) },
+                )
+            }
         }
     }
 
