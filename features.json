@@ -196,12 +196,12 @@
     {
       "id": "filtros-belleza",
       "nombre": "Filtros de belleza",
-      "descripcion": "iOS: cadena de piel exacta de beauty_engine (edge blur, spot lift, ring blur x2, blend por separación de frecuencias) en kernels Metal de Core Image, gateada por máscara facial de landmarks en vivo y escalada por distancia interocular; slider Suavizar la controla y aplica a preview, video grabado y fotos. Brillo/tono global. Looks (presets del motor) aplicados a cada foto al capturarla; sheet de Filtros usable durante la grabación. Android: bilateral adaptativo (cadena pendiente). Panel de Filtros con el catálogo completo del motor (retoque 7, rostro 12, rasgos 13, maquillaje 7) por grupos, persistido y aplicado a cada foto al capturar; looks siembran los sliders.",
+      "descripcion": "Motor de belleza completo NATIVO en ambas plataformas: piel (cadena del motor), maquillaje (7 capas), retoque (dientes/ojos brillantes/ojeras/surcos/claridad) y reshape (31 sliders con fold guard y fade por yaw) corren por frame dentro del pipeline de cámara — visibles en el preview real y grabados/fotografiados directo con audio y a la resolución máxima (migración única del ajuste guardado; bitrates 8/16/50 Mbps; export passthrough sin re-encode). iOS: kernels Metal de Core Image (SkinChain.ci.metallib). Android: GLSL en GlRenderer (EngineEffects/ReshapeWarper, warp requiere ES3), landmarks MediaPipe del stream de análisis con caducidad 600ms. Única excepción: Granos IA (ONNX) corre en Dart — overlay en vivo, pase de foto y retoucher de segmento (iOS AVFoundation / Android MediaCodec+GL, cap 1920, audio passthrough). Panel TikTok (Apariencia/Maquillaje/Looks) persistido.",
       "responsable": "Ejecutor-Flutter / Ejecutor-iOS / Ejecutor-Android",
-      "criterio": "En iPhone: subir Suavizar alisa solo la piel (pelo/ojos/fondo nítidos) con la misma textura del editor; cambiar filtros en plena grabación queda en el video; elegir un look deja cada foto nueva retocada en la tira; sin caída notable de fps. Ajustar sliders de rostro/maquillaje deja la foto capturada retocada y los valores persisten tras relanzar.",
-      "bloqueo": "Cadena nueva (SkinChain.ci.metallib) y looks al capturar sin verificar en dispositivo físico. Android sin la cadena.",
+      "criterio": "En cada plataforma: elegir un look lo muestra EN VIVO en el preview nativo (anclado a la cara), grabar produce directo (sin anillo) un video con los efectos horneados + audio a la resolución máxima; foto igual; Granos IA en video muestra anillo y termina sin banner. Verificado en emulador Android (webcam, ffprobe); falta iPhone (regresión) y Android físico.",
+      "bloqueo": "Pendiente verificación física: iPhone (4K/50Mbps export, look en vivo) y un teléfono Android real (fps de análisis, rendimiento GL).",
       "estado": "en-revision",
-      "actualizado": "2026-11-11"
+      "actualizado": "2026-11-12"
     },
     {
       "id": "teleprompter",
