@@ -200,6 +200,13 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
           DispatchQueue.main.async { self.reply(result, with: outcome, code: "import_failed") }
         }
       }
+    case "log":
+      // Dart-side timestamps in the same file as the native ones; works
+      // with no pipeline so app-level events land too.
+      let message =
+        call.arguments as? String ?? (call.arguments as? [String: Any])?["message"] as? String ?? ""
+      DiagnosticLog.log("dart: \(message)")
+      result(nil)
     case "startSegment":
       withPipeline(result) { pipeline in
         pipeline.startSegment { outcome in

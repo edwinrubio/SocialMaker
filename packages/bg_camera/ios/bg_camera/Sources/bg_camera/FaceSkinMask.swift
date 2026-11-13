@@ -7,13 +7,18 @@ import Foundation
   import MediaPipeTasksVision
 
   /// MediaPipe face landmarks for the live pipeline: one FaceLandmarker in
-  /// VIDEO mode, largest face only, detecting on every other frame and
-  /// reusing the last result in between. Everything runs on the pipeline's
-  /// video queue, which keeps the VIDEO-mode requirement of monotonically
-  /// increasing timestamps.
+  /// VIDEO mode, largest face only, detecting on every frame. The landmarker
+  /// is built off the frame queue (model load takes 1-3 s, which would freeze
+  /// the preview and stall a recording start); until it is ready `track`
+  /// returns no points. Detection runs on the pipeline's video queue, which
+  /// keeps the VIDEO-mode requirement of monotonically increasing timestamps.
   final class LiveFaceTracker {
+    /// Guards landmarker/failed/preparing: they are written by the background
+    /// build and read by the frame queue.
+    private let lock = NSLock()
     private var landmarker: FaceLandmarker?
     private var failed = false
+    private var preparing = false
     private var lastTimestampMs = -1
     /// Normalized (0..1, y down) landmark points of the last detection, or
     /// nil when no face was seen.
@@ -27,7 +32,14 @@ import Foundation
     /// makes makeup visibly trail a fast-moving mouth at 30 fps.
     func track(_ buffer: CVPixelBuffer, atMs timestampMs: Int) -> [CGPoint]? {
       guard timestampMs > lastTimestampMs else { return points }
-      guard let landmarker = makeLandmarker() else { return nil }
+      lock.lock()
+      let ready = landmarker
+      lock.unlock()
+      guard let landmarker = ready else {
+        // Self-trigger in case nobody called prepare(); never block the frame.
+        prepare()
+        return points
+      }
       lastTimestampMs = timestampMs
       do {
         let image = try MPImage(pixelBuffer: buffer)
@@ -63,13 +75,41 @@ import Foundation
       return points
     }
 
-    private func makeLandmarker() -> FaceLandmarker? {
-      if let landmarker { return landmarker }
-      guard !failed else { return nil }
-      guard let path = LiveFaceTracker.modelPath() else {
-        failed = true
-        return nil
+    /// Starts building the landmarker in the background; a no-op once it
+    /// exists, failed, or is already being built.
+    func prepare() {
+      lock.lock()
+      guard landmarker == nil, !failed, !preparing else {
+        lock.unlock()
+        return
       }
+      preparing = true
+      lock.unlock()
+      DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+        let start = DispatchTime.now()
+        let result = LiveFaceTracker.buildLandmarker()
+        let ms = (DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000
+        guard let self else { return }
+        self.lock.lock()
+        switch result {
+        case .success(let created): self.landmarker = created
+        case .failure: self.failed = true
+        }
+        self.preparing = false
+        self.lock.unlock()
+        switch result {
+        case .success: DiagnosticLog.log("live face landmarker ready in \(ms) ms")
+        case .failure(let error): DiagnosticLog.log("live face landmarker unavailable: \(error)")
+        }
+      }
+    }
+
+    private struct ModelMissing: Error, CustomStringConvertible {
+      var description: String { "face_landmarker.task not found" }
+    }
+
+    private static func buildLandmarker() -> Result<FaceLandmarker, Error> {
+      guard let path = modelPath() else { return .failure(ModelMissing()) }
       let options = FaceLandmarkerOptions()
       options.baseOptions.modelAssetPath = path
       options.runningMode = .video
@@ -77,15 +117,7 @@ import Foundation
       options.outputFaceBlendshapes = false
       // The matrix gives the head yaw, which fades the reshape warp.
       options.outputFacialTransformationMatrixes = true
-      do {
-        let created = try FaceLandmarker(options: options)
-        landmarker = created
-        return created
-      } catch {
-        NSLog("bg_camera: live face landmarker unavailable: \(error)")
-        failed = true
-        return nil
-      }
+      return Result { try FaceLandmarker(options: options) }
     }
 
     private static func modelPath() -> String? {
@@ -107,6 +139,7 @@ import Foundation
   final class LiveFaceTracker {
     var points: [CGPoint]? { nil }
     var yaw: CGFloat { 0 }
+    func prepare() {}
     func track(_ buffer: CVPixelBuffer, atMs timestampMs: Int) -> [CGPoint]? { nil }
   }
 #endif

@@ -60,6 +60,10 @@ class FakeVideoRetoucher extends VideoRetouchService {
 /// Records fragments whose duration is set by the test.
 class FakeBgCamera implements BgCamera {
   bool grantPermissions = true;
+  final logs = <String>[];
+
+  @override
+  Future<void> log(String message) async => logs.add(message);
   Duration nextDuration = const Duration(seconds: 2);
   bool failNextStop = false;
   List<String>? mergedPaths;

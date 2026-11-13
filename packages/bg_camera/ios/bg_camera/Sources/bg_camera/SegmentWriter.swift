@@ -99,6 +99,21 @@ final class SegmentWriter {
     return hasVideo
   }
 
+  /// False once the encoder died (say, revoked while the app was in the
+  /// background): a prepared writer in that state would skip every frame.
+  var isUsable: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return writer.status == .writing
+  }
+
+  /// Raw `AVAssetWriter.Status`, for diagnostics.
+  var writerStatus: Int {
+    lock.lock()
+    defer { lock.unlock() }
+    return writer.status.rawValue
+  }
+
   var hasVideo: Bool {
     lock.lock()
     defer { lock.unlock() }
@@ -126,6 +141,12 @@ final class SegmentWriter {
     defer { lock.unlock() }
     guard writer.status == .writing else {
       skippedStatus += 1
+      // A writer that left `.writing` never recovers; say why once.
+      if skippedStatus == 1 || skippedStatus % 60 == 0 {
+        DiagnosticLog.log(
+          "status skip: \(skippedStatus) skipped so far, writer status \(writer.status.rawValue), "
+            + "error \(String(describing: writer.error))")
+      }
       return .skipped(.status)
     }
     guard videoInput.isReadyForMoreMediaData else {

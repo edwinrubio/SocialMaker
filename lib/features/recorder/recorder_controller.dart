@@ -573,13 +573,20 @@ class RecorderController extends ChangeNotifier {
 
   Future<void> startSegment() async {
     if (!canRecord) return;
+    // Diagnostics lines land in the native log next to the plugin's own.
+    unawaited(
+      camera.log('start tapped, available=${_available.inMilliseconds}ms'),
+    );
     selectedIndex = null;
     _recording = true;
     teleprompterPlaying = true;
     _stopwatch
       ..reset()
       ..start();
-    _limitTimer = Timer(_available, stopSegment);
+    _limitTimer = Timer(_available, () {
+      unawaited(camera.log('limit timer fired'));
+      stopSegment();
+    });
     _ticker = Timer.periodic(
       const Duration(milliseconds: 50),
       (_) => notifyListeners(),
@@ -589,7 +596,9 @@ class RecorderController extends ChangeNotifier {
     _starting = camera.startSegment();
     try {
       await _starting;
+      unawaited(camera.log('start confirmed'));
     } on PlatformException catch (e) {
+      unawaited(camera.log('start failed: ${e.message}'));
       _finishRecordingState();
       _syncTorch();
       debugPrint('startSegment failed: ${e.message}');
@@ -599,13 +608,25 @@ class RecorderController extends ChangeNotifier {
   }
 
   Future<void> stopSegment() async {
+    unawaited(
+      camera.log(
+        'stop tapped, recording=$_recording, '
+        'elapsed=${_stopwatch.elapsed.inMilliseconds}ms',
+      ),
+    );
     if (!_recording) return;
     _finishRecordingState();
     notifyListeners();
     _syncTorch();
     try {
       await _starting;
+      unawaited(camera.log('stop: start awaited'));
       final segment = await camera.stopSegment();
+      unawaited(
+        camera.log(
+          'stop: native returned ${segment.duration.inMilliseconds}ms',
+        ),
+      );
       if (segment.duration <= Duration.zero) {
         // An empty clip would only confuse: treat it as a failed take.
         _deleteSegmentFiles(segment);
@@ -626,6 +647,7 @@ class RecorderController extends ChangeNotifier {
       }
     } on PlatformException catch (e) {
       // Usually a release before the first frame arrived: nothing recorded.
+      unawaited(camera.log('stop failed: ${e.message}'));
       debugPrint('stopSegment failed: ${e.message}');
       error = RecorderError.stopFailed;
     }
@@ -1372,18 +1394,21 @@ class RecorderController extends ChangeNotifier {
   /// Saves the composited frame as a JPEG and adds it to [photos].
   Future<void> takePhoto() async {
     if (!canTakePhoto) return;
+    unawaited(camera.log('photo tapped'));
     cancelPhotoCountdown();
     takingPhoto = true;
     error = null;
     notifyListeners();
     try {
       final photo = await camera.takePhoto();
+      unawaited(camera.log('photo returned'));
       _photos.add(photo);
       // Fire-and-forget: the shutter is free again while the look renders.
       unawaited(_applyLook(photo));
     } catch (e) {
       // Any failure (platform error, missing plugin, bad reply shape) must
       // release the shutter; this can run unawaited from the countdown timer.
+      unawaited(camera.log('photo failed: $e'));
       debugPrint('takePhoto failed: $e');
       error = RecorderError.photoFailed;
     } finally {

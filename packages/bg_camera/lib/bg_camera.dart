@@ -446,6 +446,19 @@ class BgCamera {
         );
       });
 
+  /// Appends [message] to the native diagnostics log (`tmp/bg_camera.log`
+  /// on iOS) so Dart events line up with the native ones. Fire and forget:
+  /// never throws, and is a no-op where the platform has no handler.
+  Future<void> log(String message) async {
+    try {
+      await _channel.invokeMethod<void>('log', message);
+    } on MissingPluginException {
+      // No native handler (Android): nothing to log to.
+    } on PlatformException {
+      // Diagnostics must never break the caller.
+    }
+  }
+
   Future<void> startSegment() => _channel.invokeMethod<void>('startSegment');
 
   Future<RecordedSegment> stopSegment() async =>

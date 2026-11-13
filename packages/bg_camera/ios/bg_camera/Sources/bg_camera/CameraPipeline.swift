@@ -395,6 +395,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
         forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: nil
       ) { [weak self] note in
         NSLog("bg_camera: session interrupted: \(String(describing: note.userInfo))")
+        self?.queue.async { self?.dropPreparedWriter(reason: "session interrupted") }
         // A phone call owns the audio hardware; capturing audio tied to the
         // call's clock makes the whole video stutter. Let the microphone go
         // (the poller brings it back once the call ends).
@@ -406,6 +407,13 @@ final class CameraPipeline: NSObject, FlutterTexture,
             self.detachMic()
           }
         }
+      },
+      // In the background iOS revokes the hardware encoder and the prepared
+      // writer goes to .failed; `process` re-arms a fresh one on the next frame.
+      NotificationCenter.default.addObserver(
+        forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil
+      ) { [weak self] _ in
+        self?.queue.async { self?.dropPreparedWriter(reason: "app in background") }
       },
       NotificationCenter.default.addObserver(
         forName: AVAudioSession.interruptionNotification,
@@ -687,6 +695,8 @@ final class CameraPipeline: NSObject, FlutterTexture,
   /// Answers only once the first frame has been handed to the writer (or the
   /// writer could not start): a success means the recording really exists.
   func startSegment(completion: @escaping (Result<Void, Error>) -> Void) {
+    // Logged before the hop so the file separates the call from the queue wait.
+    DiagnosticLog.log("segment start: entry (main thread: \(Thread.isMainThread))")
     queue.async {
       if self.writer != nil || self.pendingStart != nil {
         completion(.failure(CameraError.alreadyRecording))
@@ -709,8 +719,23 @@ final class CameraPipeline: NSObject, FlutterTexture,
         DiagnosticLog.log(
           "segment start TIMEOUT after 2 s (writer built: \(self.writer != nil ? "yes" : "no"))")
         pending(.failure(CameraError.recordStartTimeout))
+        // Left in place, an orphan writer makes every later start fail
+        // with `alreadyRecording`.
+        if let orphan = self.writer {
+          DiagnosticLog.log("segment start TIMEOUT: cancelling the orphan writer (\(orphan.stats))")
+          orphan.cancel()
+          self.writer = nil
+        }
       }
       // The next frame appends to it and confirms, as with a fresh writer.
+      // A writer prepared before a trip to the background has lost its
+      // encoder (status .failed) and would skip every frame.
+      if let prepared = self.preparedWriter, !prepared.isUsable {
+        DiagnosticLog.log("prepared writer stale (status \(prepared.writerStatus)), rebuilding")
+        prepared.cancel()
+        self.preparedWriter = nil
+        self.preparedSpec = nil
+      }
       if let prepared = self.preparedWriter, self.preparedSpec == self.writerSpec {
         self.preparedWriter = nil
         self.preparedSpec = nil
@@ -760,8 +785,9 @@ final class CameraPipeline: NSObject, FlutterTexture,
     }
   }
 
-  /// Builds the next take's writer ahead of time, off `queue` and at
-  /// `.utility` so it doesn't compete with frames. On `queue`.
+  /// Builds the next take's writer ahead of time, off `queue`. On `queue`.
+  /// `.userInitiated`, not `.utility`: under beauty and thermal load the
+  /// latter took 8.5 s, and a start may be waiting on it.
   private func prepareWriter() {
     let spec = writerSpec
     if stopped || preparing || (preparedWriter != nil && preparedSpec == spec) { return }
@@ -773,7 +799,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
     preparing = true
     let token = prepareToken
     let began = CFAbsoluteTimeGetCurrent()
-    DispatchQueue.global(qos: .utility).async {
+    DispatchQueue.global(qos: .userInitiated).async {
       let outcome = Result {
         try SegmentWriter(width: spec.width, height: spec.height, bitRate: spec.bitRate)
       }
@@ -817,6 +843,21 @@ final class CameraPipeline: NSObject, FlutterTexture,
     }
   }
 
+  /// Drops the prepared writer without touching `stopped`, so the next
+  /// frame re-arms it. On `queue`.
+  private func dropPreparedWriter(reason: String) {
+    guard preparedWriter != nil || preparing else { return }
+    DiagnosticLog.log("discarding prepared writer: \(reason)")
+    let awaiting = startAwaitsPrepared
+    discardPreparedWriter()
+    // A start waiting on the discarded build would otherwise time out.
+    if let generation = awaiting, generation == startGeneration, pendingStart != nil,
+      writer == nil
+    {
+      buildWriter(forStart: generation, requested: startRequestedAt)
+    }
+  }
+
   /// Frees the prepared encoder (and its temp file). On `queue`.
   private func discardPreparedWriter() {
     prepareToken += 1
@@ -831,6 +872,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
     // Timed so a late fragment in the strip can be blamed on the frame queue
     // (beauty load) or on the encoder flush.
     let requested = CFAbsoluteTimeGetCurrent()
+    DiagnosticLog.log("segment stop: entry (main thread: \(Thread.isMainThread))")
     queue.async {
       let dequeued = CFAbsoluteTimeGetCurrent()
       if let pending = self.pendingStart {
@@ -1335,6 +1377,9 @@ final class CameraPipeline: NSObject, FlutterTexture,
   /// Runs on `queue`.
   private func updateBeautyCap() {
     let cap: Int? = (engineFaceWork || _beauty.smoothing > 0) ? 30 : nil
+    // Built lazily in `track`, the landmarker blocked this queue 1-3 s on the
+    // first frame after a look turned on, timing out a start. Idempotent.
+    if cap != nil { liveFaces.prepare() }
     guard cap != beautyCap else { return }
     beautyCap = cap
     DiagnosticLog.log(
