@@ -711,8 +711,10 @@ final class CameraPipeline: NSObject, FlutterTexture,
       }
       // Encoding a 4K JPEG takes long enough to drop frames, so it runs off
       // the frame queue. Holding the buffer keeps the pool from reusing it.
+      // The user is waiting at the shutter: at .utility the live beauty load
+      // starves this for seconds.
       let context = self.ciContext
-      DispatchQueue.global(qos: .utility).async {
+      DispatchQueue.global(qos: .userInitiated).async {
         let image = CIImage(cvPixelBuffer: buffer)
         let colorSpace = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
         do {

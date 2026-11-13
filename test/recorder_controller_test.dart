@@ -2503,6 +2503,19 @@ void main() {
       expect(c.notice, RecorderNotice.beautyCapped);
     });
 
+    test('photo mode escapes the cap; video mode brings it back', () async {
+      await c.setBeautyLook('Foxy Eyes');
+      expect(c.resolution, VideoResolution.p1080);
+
+      await c.setCaptureMode(CaptureMode.photo);
+      expect(c.resolution, VideoResolution.p2160, reason: 'full-size photos');
+      expect(c.beautyResolutionCapped, isFalse);
+
+      await c.setCaptureMode(CaptureMode.video);
+      expect(c.resolution, VideoResolution.p1080);
+      expect(c.beautyResolutionCapped, isTrue);
+    });
+
     test('a restored session with persistent beauty starts capped', () async {
       await c.setBeautyPersist(true);
       await c.setBeautyLook('Foxy Eyes');

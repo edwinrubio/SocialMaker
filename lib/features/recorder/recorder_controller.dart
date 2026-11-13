@@ -940,7 +940,10 @@ class RecorderController extends ChangeNotifier {
   bool _updateBeautyCapFields() {
     final wasResolution = resolution;
     final wasRate = frameRate;
+    // The cap protects RECORDING: photos want the full configured size, and
+    // a choppier preview is fine while framing one.
     final want =
+        captureMode == CaptureMode.video &&
         _liveBeautyActive &&
         configuredResolution.width > _capResolution.width &&
         supportedResolutions.contains(_capResolution) &&
@@ -1362,6 +1365,8 @@ class RecorderController extends ChangeNotifier {
     replaceTarget = null;
     notifyListeners();
     await settings.write(captureModeKey, mode.name);
+    // Photos escape the beauty cap; back in video mode it returns.
+    await _syncBeautyResolutionCap();
   }
 
   /// Saves the composited frame as a JPEG and adds it to [photos].
