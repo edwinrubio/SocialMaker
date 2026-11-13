@@ -219,3 +219,10 @@
 ## [2026-11-12] foto-rapida | obturador con belleza: rápido y a tamaño completo
 - Usuario: con belleza activa la foto tardaba segundos y "parecía video". Causas: (1) el encode JPEG corría a QoS .utility — la carga de belleza lo dejaba hambriento segundos; ahora .userInitiated (el usuario espera en el obturador). (2) El cap de 1080p aplicaba también en modo foto: las fotos con belleza salían a 1080 en vez de 4K; el cap ahora es solo de modo video (predicado con captureMode y sync en setCaptureMode) — fotos a tamaño configurado, preview algo menos fluido al encuadrar.
 - Evidencia: 249 tests (1 nuevo: foto escapa el cap, video lo recupera), analyze limpio, release instalada y LANZADA en iPhone. Pendiente físico: foto con Soft Glam casi instantánea y a 4K; volver a video re-capa a 1080p30.
+
+## [2026-11-13] foto-instantanea | foto y fragmento sin esperar a la GPU de belleza
+- Usuario: con look (Foxy) el obturador quedaba "pulsado" segundos y la foto tardaba; en video, el fragmento tardaba en aparecer al parar. Trabajo delegado a dos agentes Opus 5.5 (Dart y Swift) por petición del usuario.
+- Foto (iOS): takePhoto ya no salta por la cola de frames ni usa el ciContext en vivo (saturado por retoque+maquillaje+reshape): copia el frame con VTCreateCGImageFromCVPixelBuffer y escribe JPEG + miniatura por ImageIO en CPU (ImageWriting.swift). Fallback CI con contexto propio. Log "photo encoded in N ms".
+- Fragmento (iOS): SegmentWriter saca la miniatura del PRIMER frame escrito mientras graba (fuera de la cola); finish ya no decodifica el mp4 con AVAssetImageGenerator antes de responder (espera ≤300 ms al thumbnail). Log "segment finished in N ms (queue wait, flush)".
+- Obturador (Dart): la liberación siempre se aplica aunque el botón se deshabilite con el dedo abajo (countdown/👌); didUpdateWidget levanta el disco al deshabilitar.
+- Evidencia: 251 tests (2 nuevos en shutter_button_test, el de mid-press falla contra el código viejo), analyze limpio, release instalada y LANZADA en iPhone. Pendiente físico: foto con Foxy a 4K <0.5 s; parar grabación con Foxy → fragmento con miniatura al instante.
