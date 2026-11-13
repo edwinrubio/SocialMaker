@@ -1023,8 +1023,9 @@ class CameraPipeline(
         // The model works at 256 px; a small stream keeps segmentation cheap.
         private val ANALYSIS_SIZE = Size(640, 480)
 
-        // About ten hand readings a second are enough for gestures.
-        private const val HAND_INTERVAL_MS = 100L
+        // About seven hand readings a second are enough for gestures; the CPU
+        // hand model (~80 ms) competes with the face tracker for cores.
+        private const val HAND_INTERVAL_MS = 150L
 
         // Analysis timing log period.
         private const val STATS_INTERVAL_NS = 2_000_000_000L

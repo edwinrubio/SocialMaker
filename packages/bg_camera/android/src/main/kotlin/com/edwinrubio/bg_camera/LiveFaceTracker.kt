@@ -24,6 +24,11 @@ class LiveFaceTracker(
 ) : Closeable {
     private var landmarker: FaceLandmarker? = null
     private var failed = false
+
+    // The delegate the current landmarker was built with, and whether it has
+    // run one detection yet (a GPU graph can build and still fail on first use).
+    private var delegate = Delegate.CPU
+    private var detected = false
     private var lastTimestampMs = -1L
 
     /**
@@ -51,7 +56,20 @@ class LiveFaceTracker(
         val timestamp = if (timestampMs > lastTimestampMs) timestampMs else lastTimestampMs + 1
         lastTimestampMs = timestamp
         try {
-            val result = landmarker.detectForVideo(BitmapImageBuilder(frame).build(), timestamp)
+            val result =
+                try {
+                    landmarker.detectForVideo(BitmapImageBuilder(frame).build(), timestamp)
+                } catch (e: Exception) {
+                    if (delegate != Delegate.GPU || detected) throw e
+                    // The GPU graph built but cannot run here: fall back to the
+                    // CPU for this and every later camera session.
+                    Log.w(TAG, "Live face landmarker GPU detection failed, falling back to CPU", e)
+                    gpuFailed = true
+                    close()
+                    val cpu = makeLandmarker() ?: throw e
+                    cpu.detectForVideo(BitmapImageBuilder(frame).build(), timestamp)
+                }
+            detected = true
             val face = result.faceLandmarks().firstOrNull()
             points =
                 face?.let { landmarks ->
@@ -93,38 +111,68 @@ class LiveFaceTracker(
         return points
     }
 
+    /**
+     * The landmarker, built on first use: on the GPU unless it already failed
+     * in this process, else (or when the GPU build throws) on the CPU. A CPU
+     * failure leaves the tracker unavailable.
+     */
     private fun makeLandmarker(): FaceLandmarker? {
         landmarker?.let { return it }
         if (failed) return null
+        if (!gpuFailed) {
+            try {
+                return build(Delegate.GPU)
+            } catch (e: Exception) {
+                Log.w(TAG, "Live face landmarker GPU delegate unavailable, falling back to CPU", e)
+                gpuFailed = true
+            }
+        }
         return try {
-            FaceLandmarker
-                .createFromOptions(
-                    context,
-                    FaceLandmarker.FaceLandmarkerOptions
-                        .builder()
-                        .setBaseOptions(
-                            BaseOptions
-                                .builder()
-                                .setModelAssetPath(FaceTracker.MODEL_ASSET)
-                                // The GPU path fails on some devices (see HandTracker).
-                                .setDelegate(Delegate.CPU)
-                                .build(),
-                        ).setRunningMode(RunningMode.VIDEO)
-                        .setNumFaces(1)
-                        .setOutputFaceBlendshapes(false)
-                        // The matrix gives the head yaw, which fades the reshape warp.
-                        .setOutputFacialTransformationMatrixes(true)
-                        .build(),
-                ).also { landmarker = it }
+            build(Delegate.CPU)
         } catch (e: Exception) {
-            Log.e("bg_camera", "Live face landmarker unavailable", e)
+            Log.e(TAG, "Live face landmarker unavailable", e)
             failed = true
             null
         }
     }
 
+    private fun build(delegate: Delegate): FaceLandmarker =
+        FaceLandmarker
+            .createFromOptions(
+                context,
+                FaceLandmarker.FaceLandmarkerOptions
+                    .builder()
+                    .setBaseOptions(
+                        BaseOptions
+                            .builder()
+                            .setModelAssetPath(FaceTracker.MODEL_ASSET)
+                            .setDelegate(delegate)
+                            .build(),
+                    ).setRunningMode(RunningMode.VIDEO)
+                    .setNumFaces(1)
+                    .setOutputFaceBlendshapes(false)
+                    // The matrix gives the head yaw, which fades the reshape warp.
+                    .setOutputFacialTransformationMatrixes(true)
+                    .build(),
+            ).also {
+                landmarker = it
+                this.delegate = delegate
+                detected = false
+                Log.i(TAG, "Live face landmarker using the $delegate delegate")
+            }
+
     override fun close() {
         landmarker?.close()
         landmarker = null
+    }
+
+    private companion object {
+        const val TAG = "bg_camera"
+
+        /**
+         * Set once the GPU delegate failed to build or run in this process, so
+         * a camera reopen goes straight to the CPU instead of retrying it.
+         */
+        @Volatile var gpuFailed = false
     }
 }

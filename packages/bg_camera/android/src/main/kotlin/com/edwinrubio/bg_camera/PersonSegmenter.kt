@@ -52,8 +52,10 @@ class PersonSegmenter(
                     it.map(FileChannel.MapMode.READ_ONLY, fd.startOffset, fd.declaredLength)
                 }
             }
-        // Half the cores (2..4): the face tracker and the GL thread run alongside.
-        val threads = minOf(4, Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(2)
+        // The face, hand and GL threads run alongside: 2 threads up to 8 cores,
+        // half the cores (at most 4) above that.
+        val cores = Runtime.getRuntime().availableProcessors()
+        val threads = if (cores <= 8) 2 else minOf(4, cores / 2)
         interpreter = Interpreter(model, Interpreter.Options().setNumThreads(threads).setUseXNNPACK(true))
         // Input [1, height, width, 3] in 0..1; output [1, height, width, channels]
         // whose last channel is the person confidence.

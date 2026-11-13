@@ -135,6 +135,23 @@ class GlRenderer(
     private var beautyTargetMain: RenderTarget? = null
     private var beautyTargetPip: RenderTarget? = null
 
+    /**
+     * Adaptive cap on the engine chain's resolution (GL thread): an index into
+     * [ENGINE_SCALES]. When the beauty engine cannot hold 30 fps at the
+     * preview size, the beautified main frame and the engine passes run at a
+     * smaller target, which the composite samples back up with linear
+     * filtering. Recording and photos always use the full size (scale 1).
+     */
+    private var engineScaleIndex = 0
+    private val engineScale get() = ENGINE_SCALES[engineScaleIndex]
+    private var fastWindows = 0
+    // Per draw-time window: frames that ran the engine, and whether any of
+    // them recorded (those draws are not representative of the preview).
+    private var windowEngineFrames = 0
+    private var windowRecorded = false
+    // Set by prepareScene for the frame being drawn.
+    private var frameRanEngine = false
+
     private var previewSurface: EGLSurface? = null
     private var recorder: SegmentRecorder? = null
     private var recorderSurface: EGLSurface? = null
@@ -531,7 +548,11 @@ class GlRenderer(
 
     /** Returns false when the preview buffer could not be presented. */
     private fun draw(timestampNanos: Long): Boolean {
-        val scene = prepareScene()
+        // A take keeps the full-size engine chain, as before the adaptive cap.
+        val recording = recorder != null
+        if (recording) windowRecorded = true
+        val scene = prepareScene(fullRes = recording)
+        if (frameRanEngine) windowEngineFrames++
         var shown = true
         previewSurface?.let { surface ->
             egl.makeCurrent(surface)
@@ -608,9 +629,12 @@ class GlRenderer(
     /**
      * Computes the main camera's and the window's maps and picks their shaders
      * (uploading the mask and background) for the current frame. The result is
-     * drawn into any number of targets with [drawScene].
+     * drawn into any number of targets with [drawScene]. [fullRes] runs the
+     * engine chain at the preview size whatever [engineScale] is (recording,
+     * photos).
      */
-    private fun prepareScene(): Scene {
+    private fun prepareScene(fullRes: Boolean = false): Scene {
+        frameRanEngine = false
         val main = streams[mainSlot]
         cameraTexture = main.texture
         val cameraScale = scaleAndMatrix(main, cameraMatrix)
@@ -654,6 +678,10 @@ class GlRenderer(
             // pre-pass covers them otherwise.
             val chainIntensity = maxOf(beauty?.smoothing ?: 0f, engineParams["skin.smooth"] ?: 0f)
             val chainReady = engineWork && engine?.available == true
+            // Only the engine chain is heavy enough to need the cap; the basic
+            // beauty pass alone stays at the preview size.
+            val scale = if (engineWork && !fullRes) engineScale else 1f
+            val (beautyWidth, beautyHeight) = scaledSize(scale)
             val passA =
                 Beauty(
                     smoothing = if (chainReady) 0f else chainIntensity,
@@ -661,7 +689,7 @@ class GlRenderer(
                 )
             camera =
                 renderBeautified(
-                    main, cameraScale, cameraMatrix, passA, previewWidth, previewHeight, isWindow = false,
+                    main, cameraScale, cameraMatrix, passA, beautyWidth, beautyHeight, isWindow = false,
                 )
             val target = beautyTargetMain
             if (engineWork && face != null && target != null) {
@@ -672,6 +700,7 @@ class GlRenderer(
                         it.release()
                         pendingMasks = null
                     }
+                    frameRanEngine = true
                     val result =
                         engine.apply(
                             target.texture, target.width, target.height,
@@ -776,6 +805,52 @@ class GlRenderer(
         GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexture)
     }
 
+    /** The preview size scaled by [scale], even and at least 2 px per side. */
+    private fun scaledSize(scale: Float): Pair<Int, Int> {
+        if (scale >= 1f) return previewWidth to previewHeight
+        val w = ((previewWidth * scale).roundToInt() / 2 * 2).coerceAtLeast(2)
+        val h = ((previewHeight * scale).roundToInt() / 2 * 2).coerceAtLeast(2)
+        return w to h
+    }
+
+    /**
+     * Steps [engineScale] after a draw-time window of [frames] frames
+     * averaging [avgDrawUs]: down one notch when the draw cannot hold 30 fps,
+     * up one after [ENGINE_FAST_WINDOWS] windows in a row well under budget.
+     * Only windows that ran the engine on most frames and recorded nothing
+     * count. The targets are resized by the next renderBeautified.
+     */
+    private fun adaptEngineScale(
+        frames: Int,
+        avgDrawUs: Long,
+    ) {
+        val representative = !windowRecorded && windowEngineFrames * 2 >= frames
+        windowEngineFrames = 0
+        windowRecorded = false
+        if (!representative) {
+            fastWindows = 0
+            return
+        }
+        val previous = engineScaleIndex
+        when {
+            avgDrawUs > ENGINE_SLOW_DRAW_US && engineScaleIndex < ENGINE_SCALES.size - 1 -> {
+                engineScaleIndex++
+                fastWindows = 0
+            }
+            avgDrawUs < ENGINE_FAST_DRAW_US && engineScaleIndex > 0 -> {
+                fastWindows++
+                if (fastWindows >= ENGINE_FAST_WINDOWS) {
+                    engineScaleIndex--
+                    fastWindows = 0
+                }
+            }
+            else -> fastWindows = 0
+        }
+        if (engineScaleIndex != previous) {
+            Log.i(TAG, "beauty engine scale → $engineScale (draw ${avgDrawUs / 1000} ms)")
+        }
+    }
+
     private fun releaseBeautyTargets() {
         beautyTargetMain?.release()
         beautyTargetMain = null
@@ -807,7 +882,7 @@ class GlRenderer(
         GLES20.glActiveTexture(GLES20.GL_TEXTURE3)
         val target = RenderTarget(width, height)
         try {
-            val scene = prepareScene()
+            val scene = prepareScene(fullRes = true)
             target.bind()
             drawScene(scene, width, height)
             val pixels = ByteBuffer.allocateDirect(width * height * 4).order(ByteOrder.nativeOrder())
@@ -1090,7 +1165,12 @@ class GlRenderer(
         val elapsed = nowNanos - frameWindowStart
         if (elapsed >= 2_000_000_000L) {
             if (frameWindowStart != 0L) {
-                Log.d(TAG, "preview fps: ${frameCount * 1_000_000_000L / elapsed}, draw ${drawNanos / frameCount / 1000} us")
+                val avgDrawUs = drawNanos / frameCount / 1000
+                Log.d(TAG, "preview fps: ${frameCount * 1_000_000_000L / elapsed}, draw $avgDrawUs us")
+                adaptEngineScale(frameCount, avgDrawUs)
+            } else {
+                windowEngineFrames = 0
+                windowRecorded = false
             }
             frameCount = 0
             drawNanos = 0
@@ -1194,6 +1274,16 @@ class GlRenderer(
     internal companion object {
         const val TAG = "bg_camera"
         const val MAX_PREVIEW_HEIGHT = 1920
+
+        /** Engine chain resolution steps, as fractions of the preview size. */
+        val ENGINE_SCALES = floatArrayOf(1f, 0.75f, 0.667f, 0.5f)
+
+        /** Average draw above this (cannot hold 30 fps) steps the engine scale down. */
+        const val ENGINE_SLOW_DRAW_US = 26_000L
+
+        /** Average draw below this for [ENGINE_FAST_WINDOWS] windows steps it back up. */
+        const val ENGINE_FAST_DRAW_US = 14_000L
+        const val ENGINE_FAST_WINDOWS = 2
 
         /** Failed frames in a row (about a second) before [onStalled] fires. */
         const val STALL_FRAMES = 30
