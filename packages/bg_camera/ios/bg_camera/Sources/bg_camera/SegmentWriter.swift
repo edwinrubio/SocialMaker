@@ -16,13 +16,16 @@ final class SegmentWriter {
   private let videoInput: AVAssetWriterInput
   private let audioInput: AVAssetWriterInput
   private let adaptor: AVAssetWriterInputPixelBufferAdaptor
-  private let startTime: CMTime
-  private var lastVideoTime: CMTime
+  /// Set when the first video frame arrives; the writer session starts there
+  /// so the heavy `startWriting()` can run before any frame exists.
+  private var startTime = CMTime.invalid
+  private var lastVideoTime = CMTime.invalid
+  private var sessionStarted = false
   private var wroteVideo = false
   /// Where the written audio ends; a later sample means audio was lost.
   private var audioEnd: CMTime?
 
-  init(width: Int, height: Int, bitRate: Int, startTime: CMTime) throws {
+  init(width: Int, height: Int, bitRate: Int) throws {
     let url = FileManager.default.temporaryDirectory
       .appendingPathComponent("segment_\(UUID().uuidString).mp4")
     writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
@@ -40,9 +43,6 @@ final class SegmentWriter {
     guard writer.startWriting() else {
       throw writer.error ?? CameraError.cannotAddInput
     }
-    writer.startSession(atSourceTime: startTime)
-    self.startTime = startTime
-    lastVideoTime = startTime
   }
 
   /// Every fragment's format; imported videos use it too so all merge.
@@ -67,27 +67,37 @@ final class SegmentWriter {
     AVEncoderBitRateKey: 96_000,
   ]
 
-  func appendVideo(_ buffer: CVPixelBuffer, at time: CMTime) {
+  /// Returns whether at least one video frame has been written so far.
+  @discardableResult
+  func appendVideo(_ buffer: CVPixelBuffer, at time: CMTime) -> Bool {
     lock.lock()
     defer { lock.unlock() }
-    guard writer.status == .writing, videoInput.isReadyForMoreMediaData else { return }
+    guard writer.status == .writing, videoInput.isReadyForMoreMediaData else { return wroteVideo }
+    if !sessionStarted {
+      writer.startSession(atSourceTime: time)
+      startTime = time
+      lastVideoTime = time
+      sessionStarted = true
+    }
     // Timestamps must increase: after the cameras swap, the other camera's
     // first frame can be no later than the last one written, and appending
     // it fails the whole fragment.
-    guard !wroteVideo || time > lastVideoTime else { return }
+    guard !wroteVideo || time > lastVideoTime else { return wroteVideo }
     if adaptor.append(buffer, withPresentationTime: time) {
       lastVideoTime = time
       wroteVideo = true
     } else {
       NSLog("bg_camera: video frame rejected: \(String(describing: writer.error))")
     }
+    return wroteVideo
   }
 
   func appendAudio(_ sample: CMSampleBuffer) {
     lock.lock()
     defer { lock.unlock() }
     let time = CMSampleBufferGetPresentationTimeStamp(sample)
-    guard writer.status == .writing, audioInput.isReadyForMoreMediaData, time >= startTime
+    guard sessionStarted, writer.status == .writing, audioInput.isReadyForMoreMediaData,
+      time >= startTime
     else { return }
     // Audio samples are written back to back, whatever their timestamps: a
     // gap (microphone samples dropped while switching cameras) would pull

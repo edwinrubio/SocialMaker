@@ -238,6 +238,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
     queue.async {
       self._engineParams = params
       self._makeupColors = colors
+      self.updateBeautyCap()
     }
   }
 
@@ -250,7 +251,12 @@ final class CameraPipeline: NSObject, FlutterTexture,
   /// Applied to the front camera only, before the background is replaced.
   var beauty: BeautySettings {
     get { queue.sync { _beauty } }
-    set { queue.async { self._beauty = newValue } }
+    set {
+      queue.async {
+        self._beauty = newValue
+        self.updateBeautyCap()
+      }
+    }
   }
 
   init(textures: FlutterTextureRegistry, resolution: OutputResolution, frameRate: Int) {
@@ -640,8 +646,6 @@ final class CameraPipeline: NSObject, FlutterTexture,
         completion(.failure(CameraError.alreadyRecording))
         return
       }
-      // The writer is created on the next video frame so its session starts
-      // at a real frame timestamp.
       self.pendingStart = completion
       self.startGeneration += 1
       let generation = self.startGeneration
@@ -651,6 +655,29 @@ final class CameraPipeline: NSObject, FlutterTexture,
         guard generation == self.startGeneration, let pending = self.pendingStart else { return }
         self.pendingStart = nil
         pending(.failure(CameraError.recordStartTimeout))
+      }
+      // `startWriting()` allocates the encoder, which takes long enough at
+      // high resolutions to drop frames, so it runs off the frame queue; the
+      // writer's session then starts at the first frame's timestamp.
+      let (width, height, bitRate) = (self.outputWidth, self.outputHeight, self.bitRate)
+      DispatchQueue.global(qos: .userInitiated).async {
+        let outcome = Result { try SegmentWriter(width: width, height: height, bitRate: bitRate) }
+        self.queue.async {
+          guard generation == self.startGeneration, self.pendingStart != nil else {
+            // Stopped or timed out while the writer was being built.
+            if case .success(let writer) = outcome { writer.cancel() }
+            return
+          }
+          switch outcome {
+          case .success(let writer):
+            self.writer = writer
+          case .failure(let error):
+            let pending = self.pendingStart
+            self.pendingStart = nil
+            NSLog("bg_camera: cannot start segment: \(error)")
+            pending?(.failure(error))
+          }
+        }
       }
     }
   }
@@ -867,18 +894,15 @@ final class CameraPipeline: NSObject, FlutterTexture,
     textures.textureFrameAvailable(textureId)
     if _previewFrames { sendPreviewFrame(frame, at: time) }
 
-    if let pending = pendingStart {
-      pendingStart = nil
-      do {
-        writer = try SegmentWriter(
-          width: outputWidth, height: outputHeight, bitRate: bitRate, startTime: time)
+    if let pending = pendingStart, let writer {
+      // The start is confirmed once the first frame really reached the file.
+      if writer.appendVideo(frame, at: time) {
+        pendingStart = nil
         pending(.success(()))
-      } catch {
-        NSLog("bg_camera: cannot start segment: \(error)")
-        pending(.failure(error))
       }
+    } else {
+      writer?.appendVideo(frame, at: time)
     }
-    writer?.appendVideo(frame, at: time)
   }
 
   /// Reused downscaled copy of the camera frame for the face landmarker.
@@ -1045,9 +1069,41 @@ final class CameraPipeline: NSObject, FlutterTexture,
   private var thermalObserver: NSObjectProtocol?
   /// Frame rate ceiling while the device runs hot; nil when cool. On `queue`.
   private var thermalCap: Int?
+  /// Frame rate ceiling while beauty renders per frame; nil without it. On
+  /// `queue`. The pipeline cannot sustain 60 fps of live beauty at high
+  /// resolutions, so capping keeps the preview and the recording steady.
+  private var beautyCap: Int?
 
-  /// The user's frame rate, capped under thermal pressure.
-  private var effectiveFrameRate: Int { min(frameRate, thermalCap ?? frameRate) }
+  /// The user's frame rate, capped under thermal pressure or live beauty.
+  private var effectiveFrameRate: Int {
+    min(frameRate, thermalCap ?? frameRate, beautyCap ?? frameRate)
+  }
+
+  /// Re-applies `effectiveFrameRate` in place; the session and the active
+  /// format stay untouched, and the writer keeps real timestamps, so a
+  /// recording stays valid. Runs on `queue`.
+  private func reapplyFrameDuration() {
+    for input in cameraInputs.values {
+      let device = input.device
+      guard (try? device.lockForConfiguration()) != nil else { continue }
+      let duration = CMTime(value: 1, timescale: CMTimeScale(effectiveFrameRate))
+      device.activeVideoMinFrameDuration = duration
+      device.activeVideoMaxFrameDuration = duration
+      device.unlockForConfiguration()
+    }
+  }
+
+  /// Runs on `queue`.
+  private func updateBeautyCap() {
+    let cap: Int? = (engineFaceWork || _beauty.smoothing > 0) ? 30 : nil
+    guard cap != beautyCap else { return }
+    beautyCap = cap
+    NSLog(
+      "bg_camera: live beauty "
+        + (cap.map { "on: capping the frame rate at \($0)" }
+          ?? "off: restoring \(frameRate) fps"))
+    reapplyFrameDuration()
+  }
 
   private func updateThermalCap() {
     let state = ProcessInfo.processInfo.thermalState
@@ -1060,16 +1116,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
         "bg_camera: thermal state \(state.rawValue): "
           + (cap.map { "capping the frame rate at \($0)" }
             ?? "restoring \(self.frameRate) fps"))
-      // Re-apply in place; the session and the active format stay untouched,
-      // and the writer keeps real timestamps, so a recording stays valid.
-      for input in self.cameraInputs.values {
-        let device = input.device
-        guard (try? device.lockForConfiguration()) != nil else { continue }
-        let duration = CMTime(value: 1, timescale: CMTimeScale(self.effectiveFrameRate))
-        device.activeVideoMinFrameDuration = duration
-        device.activeVideoMaxFrameDuration = duration
-        device.unlockForConfiguration()
-      }
+      self.reapplyFrameDuration()
     }
   }
 
