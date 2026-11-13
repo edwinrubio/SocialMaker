@@ -1,10 +1,6 @@
 package com.edwinrubio.bg_camera
 
 import android.graphics.Bitmap
-import android.graphics.BlurMaskFilter
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Path
 import android.opengl.GLES20
 import android.opengl.GLUtils
 import android.util.Log
@@ -55,9 +51,8 @@ class EngineEffects(
     // 5..6 quarter-size, for the shadow fill's low-pass.
     private val scratch = arrayOfNulls<Target>(7)
 
-    private val skinMask = SkinMaskBuilder()
-    private val makeupMasks = MakeupMasks()
-    private val retouchMasks = RetouchMasks()
+    // Drawn on the face thread (FaceMaskPreparer); only uploaded here.
+    private val masks = MaskTextures()
 
     init {
         try {
@@ -84,11 +79,20 @@ class EngineEffects(
     }
 
     /**
+     * Uploads a mask set drawn on the face thread (GL thread; the caller
+     * releases [prepared] afterwards).
+     */
+    fun upload(prepared: PreparedFaceMasks) {
+        if (available) masks.upload(prepared)
+    }
+
+    /**
      * Runs the active engine effects over [sourceTexture] (a [width] x
      * [height] upright frame target) and returns the texture holding the
      * result ([sourceTexture] itself when nothing ran). [points] are
-     * normalized (0..1, y down) landmarks over the frame; [chainIntensity]
-     * is the merged skin smoothing.
+     * normalized (0..1, y down) landmarks over the frame (they drive the
+     * reshape warp; the masks are the last set handed to [upload]);
+     * [chainIntensity] is the merged skin smoothing.
      */
     fun apply(
         sourceTexture: Int,
@@ -109,10 +113,10 @@ class EngineEffects(
         if (interocular < 1f) return sourceTexture
         var result = sourceTexture
         if (chainIntensity > 1e-3f) {
-            result = applySkin(result, width, height, points, interocular, chainIntensity) ?: result
+            result = applySkin(result, width, height, interocular, chainIntensity) ?: result
         }
-        result = applyRetouch(result, width, height, params, points, interocular)
-        result = applyMakeup(result, width, height, params, colors, points)
+        result = applyRetouch(result, width, height, params, interocular)
+        result = applyMakeup(result, width, height, params, colors)
         result = applyWarp(result, width, height, params, points, yaw)
         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
         return result
@@ -171,22 +175,20 @@ class EngineEffects(
         width: Int,
         height: Int,
         params: Map<String, Float>,
-        points: FloatArray,
         interocular: Float,
     ): Int {
         val teeth = teeth ?: return source
         val details = details ?: return source
         val clarity = clarity ?: return source
         var result = source
-        retouchMasks.update(points, width, height, params)
 
         val teethValue = params["mouth.white_teeth"] ?: 0f
-        if (teethValue > 1e-3f && retouchMasks.teethTexture != 0) {
+        if (teethValue > 1e-3f && masks.teeth != 0) {
             val out = passTarget(width, height, avoid = result)
             out.bind()
             teeth.draw(quad) {
                 it.texture("uSrc", 0, result)
-                it.texture("uMask", 1, retouchMasks.teethTexture)
+                it.texture("uMask", 1, masks.teeth)
                 it.float1("uIntensity", teethValue.coerceIn(0f, 1f))
             }
             result = out.texture
@@ -195,7 +197,7 @@ class EngineEffects(
         val bright = params["eye.bright"] ?: 0f
         val smile = params["skin.smile_lines"] ?: 0f
         val circles = params["eye.dark_circles"] ?: 0f
-        if (maxOf(bright, smile, circles) > 1e-3f && retouchMasks.detailsTexture != 0) {
+        if (maxOf(bright, smile, circles) > 1e-3f && masks.details != 0) {
             // Low frequencies for the shadow fill, like the engine (15% of
             // the interocular distance), blurred at quarter size.
             val low = lowPass(result, width, height, interocular * 0.15f)
@@ -205,7 +207,7 @@ class EngineEffects(
             details.draw(quad) {
                 it.texture("uSrc", 0, result)
                 it.texture("uLow", 1, low)
-                it.texture("uMask", 2, retouchMasks.detailsTexture)
+                it.texture("uMask", 2, masks.details)
                 it.vec2("uEyeStep", eyeStep / width, eyeStep / height)
                 it.vec2("uTexel", 1f / width, 1f / height)
             }
@@ -213,13 +215,13 @@ class EngineEffects(
         }
 
         val clarityValue = params["skin.clarity"] ?: 0f
-        if (clarityValue > 1e-3f && retouchMasks.faceTexture != 0) {
+        if (clarityValue > 1e-3f && masks.face != 0) {
             val step = max(1f, interocular * 0.02f)
             val out = passTarget(width, height, avoid = result)
             out.bind()
             clarity.draw(quad) {
                 it.texture("uSrc", 0, result)
-                it.texture("uFace", 1, retouchMasks.faceTexture)
+                it.texture("uFace", 1, masks.face)
                 it.float1("uIntensity", clarityValue.coerceIn(0f, 1f))
                 it.vec2("uStep", step / width, step / height)
             }
@@ -235,19 +237,17 @@ class EngineEffects(
         height: Int,
         params: Map<String, Float>,
         colors: Map<String, Int>,
-        points: FloatArray,
     ): Int {
         val makeup = makeup ?: return source
-        if (!MakeupMasks.active(params)) return source
-        if (!makeupMasks.update(points, width, height, params)) return source
+        if (!MakeupLayers.active(params) || masks.makeupA == 0) return source
         val out = passTarget(width, height, avoid = source)
         out.bind()
         makeup.draw(quad) {
             it.texture("uSrc", 0, source)
-            it.texture("uMaskA", 1, makeupMasks.textureA)
-            it.texture("uMaskB", 2, makeupMasks.textureB)
-            it.texture("uMaskC", 3, makeupMasks.textureC)
-            MakeupMasks.LAYERS.forEachIndexed { i, layer ->
+            it.texture("uMaskA", 1, masks.makeupA)
+            it.texture("uMaskB", 2, masks.makeupB)
+            it.texture("uMaskC", 3, masks.makeupC)
+            MakeupLayers.LAYERS.forEachIndexed { i, layer ->
                 val value = (params[layer.key] ?: 0f).coerceIn(0f, 1f)
                 val rgb = colors[layer.key] ?: layer.defaultColor
                 it.vec3(
@@ -312,7 +312,6 @@ class EngineEffects(
         source: Int,
         width: Int,
         height: Int,
-        points: FloatArray,
         interocular: Float,
         intensity: Float,
     ): Int? {
@@ -320,7 +319,7 @@ class EngineEffects(
         val spotLift = spotLift ?: return null
         val ringBlur = ringBlur ?: return null
         val smoothBlend = smoothBlend ?: return null
-        val mask = skinMask.texture(points, width, height) ?: return null
+        val mask = masks.skin.takeIf { it != 0 } ?: return null
 
         val stepPx = min(max(interocular * 0.028f, 1f), 12f)
         val radiusPx = min(max(interocular * 0.10f, 3f), 60f)
@@ -409,480 +408,12 @@ class EngineEffects(
     fun release() {
         scratch.forEach { it?.release() }
         scratch.fill(null)
-        skinMask.release()
-        makeupMasks.release()
-        retouchMasks.release()
+        masks.release()
         if (opsTexture != 0) {
             GLES20.glDeleteTextures(1, intArrayOf(opsTexture), 0)
             opsTexture = 0
         }
     }
-
-    /** Landmarks resolved into a mask bitmap's space (port of the iOS Geometry). */
-    private class Geometry(
-        val points: FloatArray,
-        val width: Int,
-        val height: Int,
-    ) {
-        /** Canonical unit -> bitmap pixels. */
-        val f: Float
-
-        /** Face axes in bitmap space: ex towards the face's left eye, ey towards the forehead. */
-        val exX: Float
-        val exY: Float
-        val eyX: Float
-        val eyY: Float
-        val eyeDistance: Float
-
-        init {
-            val rightX = x(33)
-            val rightY = y(33)
-            val leftX = x(263)
-            val leftY = y(263)
-            eyeDistance = hypot(leftX - rightX, leftY - rightY)
-            val d = if (eyeDistance > 0f) eyeDistance else 1f
-            exX = (leftX - rightX) / d
-            exY = (leftY - rightY) / d
-            // Perpendicular towards the forehead (bitmap y grows downwards).
-            eyX = exY
-            eyY = -exX
-            f = eyeDistance / CANONICAL_EYE_DISTANCE
-        }
-
-        fun x(index: Int) = points[index * 2] * width
-
-        fun y(index: Int) = points[index * 2 + 1] * height
-
-        /** A canonical-space offset in bitmap pixels (canonical y grows towards the chin). */
-        fun offsetX(
-            dx: Float,
-            dy: Float,
-        ) = (exX * dx - eyX * dy) * f
-
-        fun offsetY(
-            dx: Float,
-            dy: Float,
-        ) = (exY * dx - eyY * dy) * f
-
-        fun oval(
-            canvas: Canvas,
-            paint: Paint,
-            cx: Float,
-            cy: Float,
-            width: Float,
-            height: Float,
-        ) = canvas.drawOval(
-            cx - width * f / 2, cy - height * f / 2,
-            cx + width * f / 2, cy + height * f / 2, paint,
-        )
-
-        fun ring(
-            path: Path,
-            indices: IntArray,
-        ) {
-            path.rewind()
-            indices.forEachIndexed { i, index ->
-                if (i == 0) path.moveTo(x(index), y(index)) else path.lineTo(x(index), y(index))
-            }
-            path.close()
-        }
-
-        private companion object {
-            // The canonical atlas distance between the outer eye corners
-            // (33..263) in its 512 UV space.
-            const val CANONICAL_EYE_DISTANCE = 225.18f
-        }
-    }
-
-    /**
-     * The seven makeup coverage masks, packed into three RGB bitmaps/
-     * textures: A = lips, blush, eyeshadow; B = eyeliner, brows, contour;
-     * C = highlight. Redrawn when the landmarks or the active set change.
-     */
-    private class MakeupMasks {
-        class Layer(
-            val key: String,
-            /** Screen blend instead of multiply (highlight). */
-            val screen: Boolean,
-            val defaultColor: Int,
-            val maxOpacity: Float,
-            /** Blur radius in canonical units (scaled by Geometry.f). */
-            val blur: Float,
-            /** Bitmap index (0..2) and RGB channel (0..2). */
-            val bitmap: Int,
-            val channel: Int,
-            val draw: (Canvas, Paint, Path, Geometry) -> Unit,
-        )
-
-        var textureA = 0
-            private set
-        var textureB = 0
-            private set
-        var textureC = 0
-            private set
-
-        private var bitmaps: Array<Bitmap>? = null
-        private var cachedPoints: FloatArray? = null
-        private var cachedSignature = ""
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val path = Path()
-
-        /** Draws (or reuses) the masks; false without a usable face. */
-        fun update(
-            points: FloatArray,
-            frameWidth: Int,
-            frameHeight: Int,
-            params: Map<String, Float>,
-        ): Boolean {
-            val scale = BITMAP_SIZE / max(frameWidth, frameHeight).toFloat()
-            val width = (frameWidth * scale).toInt().coerceAtLeast(1)
-            val height = (frameHeight * scale).toInt().coerceAtLeast(1)
-            val signature = LAYERS.joinToString("") { if ((params[it.key] ?: 0f) > 1e-3f) "1" else "0" }
-            val bitmaps =
-                bitmaps?.takeIf { it[0].width == width && it[0].height == height }
-                    ?: Array(3) { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888) }.also {
-                        bitmaps = it
-                        cachedPoints = null
-                    }
-            val geometry = Geometry(points, width, height)
-            if (geometry.eyeDistance <= 1f) return false
-            if (textureA != 0 && signature == cachedSignature && cachedPoints?.contentEquals(points) == true) {
-                return true
-            }
-
-            paint.xfermode = ADD
-            for ((index, bitmap) in bitmaps.withIndex()) {
-                val canvas = Canvas(bitmap)
-                canvas.drawColor(android.graphics.Color.BLACK, android.graphics.PorterDuff.Mode.SRC)
-                for (layer in LAYERS) {
-                    if (layer.bitmap != index || (params[layer.key] ?: 0f) <= 1e-3f) continue
-                    paint.color = CHANNEL_COLORS[layer.channel]
-                    paint.style = Paint.Style.FILL
-                    paint.maskFilter = BlurMaskFilter(max(0.5f, layer.blur * geometry.f), BlurMaskFilter.Blur.NORMAL)
-                    layer.draw(canvas, paint, path, geometry)
-                }
-            }
-            paint.xfermode = null
-            paint.maskFilter = null
-
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE7)
-            if (textureA == 0) {
-                textureA = GlRenderer.createTexture(GLES20.GL_TEXTURE_2D)
-                textureB = GlRenderer.createTexture(GLES20.GL_TEXTURE_2D)
-                textureC = GlRenderer.createTexture(GLES20.GL_TEXTURE_2D)
-            }
-            for ((texture, bitmap) in listOf(textureA to bitmaps[0], textureB to bitmaps[1], textureC to bitmaps[2])) {
-                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, texture)
-                GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
-            }
-            cachedSignature = signature
-            cachedPoints = (cachedPoints?.takeIf { it.size == points.size } ?: FloatArray(points.size)).also {
-                points.copyInto(it)
-            }
-            return true
-        }
-
-        fun release() {
-            if (textureA != 0) {
-                GLES20.glDeleteTextures(3, intArrayOf(textureA, textureB, textureC), 0)
-                textureA = 0
-                textureB = 0
-                textureC = 0
-            }
-            bitmaps?.forEach { it.recycle() }
-            bitmaps = null
-        }
-
-        companion object {
-            const val BITMAP_SIZE = 512f
-            val ADD = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.ADD)
-            val CHANNEL_COLORS =
-                intArrayOf(
-                    android.graphics.Color.rgb(255, 0, 0),
-                    android.graphics.Color.rgb(0, 255, 0),
-                    android.graphics.Color.rgb(0, 0, 255),
-                )
-
-            val UPPER_LID_RIGHT = intArrayOf(33, 246, 161, 160, 159, 158, 157, 173, 133)
-            val UPPER_LID_LEFT = intArrayOf(263, 466, 388, 387, 386, 385, 384, 398, 362)
-            val LIPS_OUTER =
-                intArrayOf(61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185)
-            val LIPS_INNER =
-                intArrayOf(78, 95, 88, 178, 87, 14, 317, 402, 318, 324, 308, 415, 310, 311, 312, 13, 82, 81, 80, 191)
-            val RIGHT_BROW = intArrayOf(46, 53, 52, 65, 55, 107, 66, 105, 63, 70)
-            val LEFT_BROW = intArrayOf(276, 283, 282, 295, 285, 336, 296, 334, 293, 300)
-
-            fun active(params: Map<String, Float>) = LAYERS.any { (params[it.key] ?: 0f) > 1e-3f }
-
-            val LAYERS =
-                listOf(
-                    Layer("makeup.lips", false, 0xC0405A, 0.6f, 1.5f, 0, 0) { canvas, paint, path, g ->
-                        path.rewind()
-                        path.fillType = Path.FillType.EVEN_ODD
-                        LIPS_OUTER.forEachIndexed { i, p ->
-                            if (i == 0) path.moveTo(g.x(p), g.y(p)) else path.lineTo(g.x(p), g.y(p))
-                        }
-                        path.close()
-                        LIPS_INNER.forEachIndexed { i, p ->
-                            if (i == 0) path.moveTo(g.x(p), g.y(p)) else path.lineTo(g.x(p), g.y(p))
-                        }
-                        path.close()
-                        canvas.drawPath(path, paint)
-                        path.fillType = Path.FillType.WINDING
-                    },
-                    Layer("makeup.blush", false, 0xF08A8A, 0.35f, 16f, 0, 1) { canvas, paint, _, g ->
-                        for ((i, dx) in listOf(50 to -4f, 280 to 4f)) {
-                            g.oval(
-                                canvas, paint,
-                                g.x(i) + g.offsetX(dx, -2f), g.y(i) + g.offsetY(dx, -2f),
-                                60f, 40f,
-                            )
-                        }
-                    },
-                    Layer("makeup.eyeshadow", false, 0xB08070, 0.5f, 5f, 0, 2) { canvas, paint, path, g ->
-                        for (lid in listOf(UPPER_LID_RIGHT, UPPER_LID_LEFT)) {
-                            val liftX = g.offsetX(0f, 16f)
-                            val liftY = g.offsetY(0f, 16f)
-                            path.rewind()
-                            lid.forEachIndexed { i, p ->
-                                if (i == 0) path.moveTo(g.x(p), g.y(p)) else path.lineTo(g.x(p), g.y(p))
-                            }
-                            lid.reversed().forEach { p -> path.lineTo(g.x(p) + liftX, g.y(p) + liftY) }
-                            path.close()
-                            canvas.drawPath(path, paint)
-                        }
-                    },
-                    Layer("makeup.eyeliner", false, 0x201418, 0.85f, 0.8f, 1, 0) { canvas, paint, path, g ->
-                        for ((lid, wing) in listOf(UPPER_LID_RIGHT to -7f, UPPER_LID_LEFT to 7f)) {
-                            val liftX = g.offsetX(0f, 0.8f)
-                            val liftY = g.offsetY(0f, 0.8f)
-                            paint.style = Paint.Style.STROKE
-                            paint.strokeWidth = 2.2f * g.f
-                            paint.strokeCap = Paint.Cap.ROUND
-                            paint.strokeJoin = Paint.Join.ROUND
-                            path.rewind()
-                            val last = lid.last()
-                            path.moveTo(g.x(last), g.y(last))
-                            for (i in lid.dropLast(1).reversed()) {
-                                path.lineTo(g.x(i) + liftX, g.y(i) + liftY)
-                            }
-                            val first = lid.first()
-                            path.lineTo(
-                                g.x(first) + liftX + g.offsetX(wing, 4f),
-                                g.y(first) + liftY + g.offsetY(wing, 4f),
-                            )
-                            canvas.drawPath(path, paint)
-                            paint.style = Paint.Style.FILL
-                        }
-                    },
-                    Layer("makeup.brows", false, 0x6A5040, 0.45f, 2f, 1, 1) { canvas, paint, path, g ->
-                        for (brow in listOf(RIGHT_BROW, LEFT_BROW)) {
-                            g.ring(path, brow)
-                            canvas.drawPath(path, paint)
-                        }
-                    },
-                    Layer("makeup.contour", false, 0xB89080, 0.35f, 12f, 1, 2) { canvas, paint, _, g ->
-                        paint.style = Paint.Style.STROKE
-                        paint.strokeWidth = 22f * g.f
-                        paint.strokeCap = Paint.Cap.ROUND
-                        for ((a, b) in listOf(234 to 192, 454 to 416)) {
-                            canvas.drawLine(g.x(a), g.y(a), g.x(b), g.y(b), paint)
-                        }
-                        paint.style = Paint.Style.FILL
-                    },
-                    Layer("makeup.highlight", true, 0x5A5048, 0.3f, 4f, 2, 0) { canvas, paint, _, g ->
-                        paint.style = Paint.Style.STROKE
-                        paint.strokeWidth = 6f * g.f
-                        paint.strokeCap = Paint.Cap.ROUND
-                        canvas.drawLine(g.x(6), g.y(6), g.x(4), g.y(4), paint)
-                        paint.style = Paint.Style.FILL
-                        for (i in intArrayOf(117, 346)) {
-                            g.oval(
-                                canvas, paint,
-                                g.x(i) + g.offsetX(0f, 4f), g.y(i) + g.offsetY(0f, 4f),
-                                34f, 16f,
-                            )
-                        }
-                        g.oval(canvas, paint, g.x(151), g.y(151), 40f, 22f)
-                    },
-                )
-        }
-    }
-
-    /**
-     * The retouch region masks (port of the iOS RetouchEffects): a gray
-     * teeth mask from the inner lips, an RGB details mask (R = eyes x
-     * bright, G = nasolabial folds x smile lines, B = under-eye crescents x
-     * dark circles) and a gray face oval for clarity. Redrawn when the
-     * landmarks or the slider set change.
-     */
-    private class RetouchMasks {
-        var teethTexture = 0
-            private set
-        var detailsTexture = 0
-            private set
-        var faceTexture = 0
-            private set
-
-        private var teethBitmap: Bitmap? = null
-        private var detailsBitmap: Bitmap? = null
-        private var faceBitmap: Bitmap? = null
-        private var cachedPoints: FloatArray? = null
-        private var cachedSignature = ""
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val path = Path()
-
-        fun update(
-            points: FloatArray,
-            frameWidth: Int,
-            frameHeight: Int,
-            params: Map<String, Float>,
-        ) {
-            val keys = listOf("mouth.white_teeth", "eye.bright", "skin.smile_lines", "eye.dark_circles", "skin.clarity")
-            val signature = keys.joinToString("") { if ((params[it] ?: 0f) > 1e-3f) "1" else "0" }
-            if (signature == cachedSignature && cachedPoints?.contentEquals(points) == true) return
-            val scale = BITMAP_SIZE / max(frameWidth, frameHeight).toFloat()
-            val width = (frameWidth * scale).toInt().coerceAtLeast(1)
-            val height = (frameHeight * scale).toInt().coerceAtLeast(1)
-            val g = Geometry(points, width, height)
-            if (g.eyeDistance <= 1f) return
-            cachedSignature = signature
-            cachedPoints = (cachedPoints?.takeIf { it.size == points.size } ?: FloatArray(points.size)).also {
-                points.copyInto(it)
-            }
-            // Towards the chin in bitmap (y-down) coordinates.
-            val downX = -g.exY
-            val downY = g.exX
-
-            fun bitmap(stored: Bitmap?, assign: (Bitmap) -> Unit): Bitmap {
-                val reused = stored?.takeIf { it.width == width && it.height == height }
-                if (reused != null) return reused
-                return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also(assign)
-            }
-
-            GLES20.glActiveTexture(GLES20.GL_TEXTURE7)
-            fun upload(
-                texture: Int,
-                bitmap: Bitmap,
-            ): Int {
-                val id = if (texture == 0) GlRenderer.createTexture(GLES20.GL_TEXTURE_2D) else texture
-                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id)
-                GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
-                return id
-            }
-
-            if ((params["mouth.white_teeth"] ?: 0f) > 1e-3f) {
-                val b = bitmap(teethBitmap) { teethBitmap = it }
-                val canvas = Canvas(b)
-                canvas.drawColor(android.graphics.Color.BLACK, android.graphics.PorterDuff.Mode.SRC)
-                paint.color = android.graphics.Color.WHITE
-                paint.style = Paint.Style.FILL
-                paint.maskFilter = BlurMaskFilter(max(0.5f, g.eyeDistance * 0.01f), BlurMaskFilter.Blur.NORMAL)
-                g.ring(path, MakeupMasks.LIPS_INNER)
-                canvas.drawPath(path, paint)
-                teethTexture = upload(teethTexture, b)
-            }
-
-            val bright = ((params["eye.bright"] ?: 0f).coerceIn(0f, 1f)) * 0.8f
-            val smile = ((params["skin.smile_lines"] ?: 0f).coerceIn(0f, 1f)) * 0.8f
-            val circles = ((params["eye.dark_circles"] ?: 0f).coerceIn(0f, 1f)) * 0.8f
-            if (maxOf(bright, smile, circles) > 0f) {
-                val b = bitmap(detailsBitmap) { detailsBitmap = it }
-                val canvas = Canvas(b)
-                canvas.drawColor(android.graphics.Color.BLACK, android.graphics.PorterDuff.Mode.SRC)
-                paint.xfermode = MakeupMasks.ADD
-                paint.maskFilter = BlurMaskFilter(max(0.5f, g.eyeDistance * 0.05f), BlurMaskFilter.Blur.NORMAL)
-                if (bright > 0f) {
-                    paint.color = android.graphics.Color.rgb((bright * 255).toInt(), 0, 0)
-                    paint.style = Paint.Style.FILL
-                    g.ring(path, RIGHT_EYE)
-                    canvas.drawPath(path, paint)
-                    g.ring(path, LEFT_EYE)
-                    canvas.drawPath(path, paint)
-                }
-                if (smile > 0f) {
-                    // Nasolabial folds: nose wing to just past the mouth corner.
-                    paint.color = android.graphics.Color.rgb(0, (smile * 255).toInt(), 0)
-                    paint.style = Paint.Style.STROKE
-                    paint.strokeWidth = g.eyeDistance * 0.14f
-                    paint.strokeCap = Paint.Cap.ROUND
-                    for ((wing, corner) in listOf(129 to 61, 358 to 291)) {
-                        canvas.drawLine(
-                            g.x(wing), g.y(wing),
-                            g.x(corner) + downX * g.eyeDistance * 0.05f,
-                            g.y(corner) + downY * g.eyeDistance * 0.05f,
-                            paint,
-                        )
-                    }
-                    paint.style = Paint.Style.FILL
-                }
-                if (circles > 0f) {
-                    // Under-eye crescents: the lower lid arc pushed towards the cheek.
-                    paint.color = android.graphics.Color.rgb(0, 0, (circles * 255).toInt())
-                    paint.style = Paint.Style.FILL
-                    for (lid in listOf(RIGHT_LOWER_LID, LEFT_LOWER_LID)) {
-                        path.rewind()
-                        lid.forEachIndexed { i, p ->
-                            val x = g.x(p) + downX * g.eyeDistance * 0.04f
-                            val y = g.y(p) + downY * g.eyeDistance * 0.04f
-                            if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                        }
-                        lid.reversed().forEach { p ->
-                            path.lineTo(
-                                g.x(p) + downX * g.eyeDistance * 0.16f,
-                                g.y(p) + downY * g.eyeDistance * 0.16f,
-                            )
-                        }
-                        path.close()
-                        canvas.drawPath(path, paint)
-                    }
-                }
-                paint.xfermode = null
-                detailsTexture = upload(detailsTexture, b)
-            }
-
-            if ((params["skin.clarity"] ?: 0f) > 1e-3f) {
-                val b = bitmap(faceBitmap) { faceBitmap = it }
-                val canvas = Canvas(b)
-                canvas.drawColor(android.graphics.Color.BLACK, android.graphics.PorterDuff.Mode.SRC)
-                paint.color = android.graphics.Color.WHITE
-                paint.style = Paint.Style.FILL
-                paint.maskFilter = BlurMaskFilter(max(0.5f, g.eyeDistance * 0.1f), BlurMaskFilter.Blur.NORMAL)
-                g.ring(path, FACE_OVAL)
-                canvas.drawPath(path, paint)
-                faceTexture = upload(faceTexture, b)
-            }
-            paint.maskFilter = null
-        }
-
-        fun release() {
-            val ids = intArrayOf(teethTexture, detailsTexture, faceTexture).filter { it != 0 }
-            if (ids.isNotEmpty()) GLES20.glDeleteTextures(ids.size, ids.toIntArray(), 0)
-            teethTexture = 0
-            detailsTexture = 0
-            faceTexture = 0
-            teethBitmap?.recycle()
-            detailsBitmap?.recycle()
-            faceBitmap?.recycle()
-            teethBitmap = null
-            detailsBitmap = null
-            faceBitmap = null
-        }
-
-        private companion object {
-            const val BITMAP_SIZE = 384f
-            val RIGHT_EYE = intArrayOf(33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246)
-            val LEFT_EYE = intArrayOf(263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466)
-            val RIGHT_LOWER_LID = intArrayOf(33, 7, 163, 144, 145, 153, 154, 155, 133)
-            val LEFT_LOWER_LID = intArrayOf(263, 249, 390, 373, 374, 380, 381, 382, 362)
-            val FACE_OVAL =
-                intArrayOf(
-                    10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377,
-                    152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109,
-                )
-        }
-    }
-
     /** Offscreen color texture + framebuffer (EngineEffects' own copy). */
     private class Target(
         val width: Int,
@@ -990,104 +521,60 @@ class EngineEffects(
     }
 
     /**
-     * Grayscale skin mask built from face landmarks: white over the face
-     * oval, black over eyes, brows and lips, feathered. Port of the iOS
-     * SkinMaskBuilder; redrawn (and re-uploaded) only when the landmarks
-     * change.
+     * The face mask textures, filled from the bitmaps FaceMaskPreparer drew
+     * on the face thread: only the upload (texImage2D) happens here, and only
+     * when GlRenderer hands over a new set. A kind that was never uploaded
+     * stays 0 and its pass is skipped.
      */
-    private class SkinMaskBuilder {
-        private var bitmap: Bitmap? = null
-        private var textureId = 0
-        private var cachedPoints: FloatArray? = null
-        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        private val path = Path()
+    private class MaskTextures {
+        var makeupA = 0
+            private set
+        var makeupB = 0
+            private set
+        var makeupC = 0
+            private set
+        var teeth = 0
+            private set
+        var details = 0
+            private set
+        var face = 0
+            private set
+        var skin = 0
+            private set
 
-        fun texture(
-            points: FloatArray,
-            frameWidth: Int,
-            frameHeight: Int,
-        ): Int? {
-            val scale = BITMAP_SIZE / max(frameWidth, frameHeight).toFloat()
-            val width = (frameWidth * scale).toInt().coerceAtLeast(1)
-            val height = (frameHeight * scale).toInt().coerceAtLeast(1)
-            val bitmap =
-                bitmap?.takeIf { it.width == width && it.height == height }
-                    ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also {
-                        bitmap = it
-                        cachedPoints = null
-                    }
-            if (textureId != 0 && cachedPoints?.contentEquals(points) == true) return textureId
-
-            val interocular =
-                hypot(
-                    (points[LEFT_IRIS * 2] - points[RIGHT_IRIS * 2]) * width,
-                    (points[LEFT_IRIS * 2 + 1] - points[RIGHT_IRIS * 2 + 1]) * height,
-                )
-            val feather = max(2f, interocular * FEATHER_FRACTION)
-            val canvas = Canvas(bitmap)
-            canvas.drawColor(android.graphics.Color.BLACK)
-            paint.maskFilter = BlurMaskFilter(feather, BlurMaskFilter.Blur.NORMAL)
-
-            fun ring(indices: IntArray) {
-                path.rewind()
-                indices.forEachIndexed { i, index ->
-                    val x = points[index * 2] * width
-                    val y = points[index * 2 + 1] * height
-                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
-                }
-                path.close()
-                canvas.drawPath(path, paint)
+        fun upload(masks: PreparedFaceMasks) {
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE7)
+            masks.makeup?.takeIf { masks.makeupDrawn }?.let { bitmaps ->
+                makeupA = upload(makeupA, bitmaps[0])
+                makeupB = upload(makeupB, bitmaps[1])
+                makeupC = upload(makeupC, bitmaps[2])
             }
+            masks.teeth?.takeIf { masks.teethDrawn }?.let { teeth = upload(teeth, it) }
+            masks.details?.takeIf { masks.detailsDrawn }?.let { details = upload(details, it) }
+            masks.face?.takeIf { masks.faceDrawn }?.let { face = upload(face, it) }
+            masks.skin?.takeIf { masks.skinDrawn }?.let { skin = upload(skin, it) }
+        }
 
-            paint.color = android.graphics.Color.WHITE
-            ring(FACE_OVAL)
-            paint.color = android.graphics.Color.BLACK
-            HOLES.forEach { ring(it) }
-
-            if (textureId == 0) {
-                GLES20.glActiveTexture(GLES20.GL_TEXTURE7)
-                textureId = GlRenderer.createTexture(GLES20.GL_TEXTURE_2D)
-            } else {
-                GLES20.glActiveTexture(GLES20.GL_TEXTURE7)
-                GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textureId)
-            }
+        private fun upload(
+            texture: Int,
+            bitmap: Bitmap,
+        ): Int {
+            val id = if (texture == 0) GlRenderer.createTexture(GLES20.GL_TEXTURE_2D) else texture
+            GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, id)
             GLUtils.texImage2D(GLES20.GL_TEXTURE_2D, 0, bitmap, 0)
-            cachedPoints = (cachedPoints?.takeIf { it.size == points.size } ?: FloatArray(points.size)).also {
-                points.copyInto(it)
-            }
-            return textureId
+            return id
         }
 
         fun release() {
-            if (textureId != 0) {
-                GLES20.glDeleteTextures(1, intArrayOf(textureId), 0)
-                textureId = 0
-            }
-            bitmap?.recycle()
-            bitmap = null
-        }
-
-        private companion object {
-            const val BITMAP_SIZE = 288f
-            const val FEATHER_FRACTION = 0.25f
-
-            // MediaPipe FaceMesh index rings (from beauty_engine's Regions).
-            val FACE_OVAL =
-                intArrayOf(
-                    10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378, 400, 377,
-                    152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109,
-                )
-            val HOLES =
-                arrayOf(
-                    // Right eye, left eye.
-                    intArrayOf(33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246),
-                    intArrayOf(263, 249, 390, 373, 374, 380, 381, 382, 362, 398, 384, 385, 386, 387, 388, 466),
-                    // Right brow, left brow.
-                    intArrayOf(46, 53, 52, 65, 55, 107, 66, 105, 63, 70),
-                    intArrayOf(276, 283, 282, 295, 285, 336, 296, 334, 293, 300),
-                    // Outer lips.
-                    intArrayOf(61, 146, 91, 181, 84, 17, 314, 405, 321, 375, 291, 409, 270, 269, 267, 0, 37, 39, 40, 185),
-                )
+            val ids = intArrayOf(makeupA, makeupB, makeupC, teeth, details, face, skin).filter { it != 0 }
+            if (ids.isNotEmpty()) GLES20.glDeleteTextures(ids.size, ids.toIntArray(), 0)
+            makeupA = 0
+            makeupB = 0
+            makeupC = 0
+            teeth = 0
+            details = 0
+            face = 0
+            skin = 0
         }
     }
 

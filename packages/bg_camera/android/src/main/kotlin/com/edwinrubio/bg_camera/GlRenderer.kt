@@ -110,6 +110,24 @@ class GlRenderer(
     private var faceYaw = 0f
     private var faceAtMs = 0L
     private val engineActive get() = engineParams.isNotEmpty()
+
+    /**
+     * The newest face mask set from the face thread not uploaded yet (GL
+     * thread). Uploaded on the next engine draw, or released unused when a
+     * newer set replaces it, so the face thread always gets it back.
+     */
+    private var pendingMasks: PreparedFaceMasks? = null
+
+    // The frame target the masks cover, as last seen by the engine draw.
+    private var maskFrameWidth = 0
+    private var maskFrameHeight = 0
+
+    /**
+     * Which face masks the engine effects need (null: none), read by the face
+     * thread before it prepares them. Written on the GL thread only.
+     */
+    @Volatile var faceMaskSpec: FaceMaskSpec? = null
+        private set
     /**
      * The beautified main frame and window. Separate targets: their sizes
      * differ, and one shared target would be recreated twice per frame.
@@ -295,6 +313,7 @@ class GlRenderer(
         handler.post {
             this.beauty = beauty?.takeUnless { it.isIdentity }
             if (this.beauty == null && !engineActive) releaseBeautyTargets()
+            refreshMaskSpec()
         }
 
     /**
@@ -308,21 +327,62 @@ class GlRenderer(
         engineParams = params.filterValues { it > 1e-3f }
         engineColors = colors
         if (!engineActive && beauty == null) releaseBeautyTargets()
+        refreshMaskSpec()
+    }
+
+    /**
+     * Publishes [faceMaskSpec] for the current sliders and the [width] x
+     * [height] frame target (the last known one by default). GL thread.
+     */
+    private fun refreshMaskSpec(
+        width: Int = maskFrameWidth,
+        height: Int = maskFrameHeight,
+    ) {
+        maskFrameWidth = width
+        maskFrameHeight = height
+        if (!engineActive || width <= 0 || height <= 0) {
+            faceMaskSpec = null
+            return
+        }
+        // Same condition as the draw's chainReady: the ported skin chain runs.
+        val skin =
+            engine?.available == true &&
+                maxOf(beauty?.smoothing ?: 0f, engineParams["skin.smooth"] ?: 0f) > 1e-3f
+        val current = faceMaskSpec
+        if (current != null && current.params === engineParams && current.skin == skin &&
+            current.frameWidth == width && current.frameHeight == height
+        ) {
+            return
+        }
+        faceMaskSpec = FaceMaskSpec(engineParams, skin, width, height)
     }
 
     /**
      * Latest face landmarks, normalized (0..1, y down) over the composited
      * frame, 478 x,y pairs, or null without a face; with the head yaw in
-     * degrees. Called from the analysis thread.
+     * degrees. [masks] is a set drawn from these same [points] (see
+     * [faceMaskSpec]), or null to keep the current mask textures (nothing
+     * needed, or the landmarks barely moved); the renderer owns it until it
+     * releases it. Called from the face thread.
      */
     fun setFace(
         points: FloatArray?,
         yaw: Float,
         atMs: Long,
-    ) = handler.post {
-        facePoints = points
-        faceYaw = yaw
-        faceAtMs = atMs
+        masks: PreparedFaceMasks? = null,
+    ) {
+        val posted =
+            handler.post {
+                facePoints = points
+                faceYaw = yaw
+                faceAtMs = atMs
+                if (masks != null) {
+                    pendingMasks?.takeIf { it !== masks }?.release()
+                    pendingMasks = masks
+                }
+            }
+        // The GL thread is gone: hand the set straight back.
+        if (!posted) masks?.release()
     }
 
     /** [callback] runs on the GL thread once the encoder is ready, or with the failure. */
@@ -606,6 +666,12 @@ class GlRenderer(
             val target = beautyTargetMain
             if (engineWork && face != null && target != null) {
                 engine?.let { engine ->
+                    refreshMaskSpec(target.width, target.height)
+                    pendingMasks?.let {
+                        engine.upload(it)
+                        it.release()
+                        pendingMasks = null
+                    }
                     val result =
                         engine.apply(
                             target.texture, target.width, target.height,

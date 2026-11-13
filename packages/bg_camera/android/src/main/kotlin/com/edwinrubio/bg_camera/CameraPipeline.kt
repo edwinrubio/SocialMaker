@@ -240,6 +240,15 @@ class CameraPipeline(
     private var faceTracker: LiveFaceTracker? = null
     private var faceTrackerUnavailable = false
 
+    // Face thread only: landmark smoothing and the engine's mask bitmaps,
+    // drawn here so the GL thread only uploads them.
+    private val faceFilter = OneEuroFilter(minCutoff = 1.0, beta = 0.3, dCutoff = 1.0)
+    private val faceMasks = FaceMaskPreparer()
+    private val faceScales = FloatArray(2)
+
+    /** Set when the tracked camera changes; the face thread then restarts the filter. */
+    @Volatile private var faceReset = false
+
     // Analyzer thread only.
     private val cropPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
@@ -311,6 +320,8 @@ class CameraPipeline(
     fun switchCamera() {
         setTorch(false)
         front = !front
+        // The landmarks of the previous camera must not bleed into the new one.
+        faceReset = true
         if (dual) {
             camera = dualCameras[front]
             renderer.setLayout(true, slotOf(front))
@@ -331,6 +342,7 @@ class CameraPipeline(
         dual = enabled
         // The segmented camera may change (dual segments the front one only).
         renderer.clearMask()
+        faceReset = true
         try {
             bindCamera()
             callback(null)
@@ -798,8 +810,29 @@ class CameraPipeline(
                 faceTrackerUnavailable = true
                 return
             }
-        val points = tracker.track(crop, sensorMs)
-        renderer.setFace(points?.copyOf(), tracker.yaw, arrivalMs)
+        val raw = tracker.track(crop, sensorMs)
+        if (faceReset) {
+            faceReset = false
+            faceFilter.reset()
+            faceMasks.invalidate()
+        }
+        if (raw == null) {
+            // No face: cleared as before; the filter restarts by itself once
+            // the gap exceeds FACE_MAX_AGE_MS.
+            renderer.setFace(null, tracker.yaw, arrivalMs)
+            return
+        }
+        // Smoothed in the 512-px mask space of this (upright, preview-aspect)
+        // crop; the result is a fresh array, so the tracker may reuse its own.
+        val scale = FaceMaskPreparer.MAKEUP_SIZE / maxOf(crop.width, crop.height).coerceAtLeast(1)
+        faceScales[0] = crop.width * scale
+        faceScales[1] = crop.height * scale
+        val points =
+            faceFilter.filter(raw, sensorMs / 1000.0, faceScales, GlRenderer.FACE_MAX_AGE_MS / 1000.0)
+        // Masks are drawn here, from the very points handed over with them,
+        // so the GL thread never pairs landmarks with masks of another frame.
+        val masks = faceMasks.prepare(points, renderer.faceMaskSpec)
+        renderer.setFace(points, tracker.yaw, arrivalMs, masks)
     }
 
     /** Logs the analysis timings every STATS_INTERVAL_NS while any consumer runs. Analyzer thread. */
