@@ -202,11 +202,16 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
       }
     case "startSegment":
       withPipeline(result) { pipeline in
-        do {
-          try pipeline.startSegment()
-          result(nil)
-        } catch {
-          result(FlutterError(code: "record_failed", message: error.localizedDescription, details: nil))
+        pipeline.startSegment { outcome in
+          DispatchQueue.main.async {
+            switch outcome {
+            case .success:
+              result(nil)
+            case .failure(let error):
+              result(
+                FlutterError(code: "record_failed", message: error.localizedDescription, details: nil))
+            }
+          }
         }
       }
     case "stopSegment":

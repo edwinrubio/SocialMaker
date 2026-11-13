@@ -368,6 +368,9 @@ class RecorderController extends ChangeNotifier {
   /// can run alone; [resumeCamera] brings it back.
   Future<void> suspendCamera() async {
     if (preview == null) return;
+    // Disposing the camera cancels (deletes) an in-flight segment; closing
+    // it first saves the take instead.
+    if (_recording) await stopSegment();
     cancelPhotoCountdown();
     preview = null;
     notifyListeners();
@@ -591,6 +594,13 @@ class RecorderController extends ChangeNotifier {
     try {
       await _starting;
       final segment = await camera.stopSegment();
+      if (segment.duration <= Duration.zero) {
+        // An empty clip would only confuse: treat it as a failed take.
+        _deleteSegmentFiles(segment);
+        error = RecorderError.stopFailed;
+        notifyListeners();
+        return;
+      }
       final target = replaceTarget;
       if (target != null) {
         _deleteSegmentFiles(_segments[target]);

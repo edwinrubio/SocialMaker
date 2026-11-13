@@ -137,8 +137,15 @@ class FakeBgCamera implements BgCamera {
     );
   }
 
+  bool failNextStart = false;
+
   @override
-  Future<void> startSegment() async {}
+  Future<void> startSegment() async {
+    if (failNextStart) {
+      failNextStart = false;
+      throw PlatformException(code: 'record_failed', message: 'no frame');
+    }
+  }
 
   int photosTaken = 0;
   bool failNextPhoto = false;
@@ -494,6 +501,38 @@ void main() {
 
     expect(controller.segments, isEmpty);
     expect(controller.error, RecorderError.stopFailed);
+  });
+
+  test('a failed start resets the state and lets the next take record', () async {
+    camera.failNextStart = true;
+    await controller.startSegment();
+
+    expect(controller.isRecording, isFalse);
+    expect(controller.error, RecorderError.startFailed);
+
+    await record(const Duration(seconds: 1));
+    expect(controller.segments, hasLength(1));
+  });
+
+  test('an empty segment is rejected instead of saved', () async {
+    camera.nextDuration = Duration.zero;
+    await controller.startSegment();
+    await controller.stopSegment();
+
+    expect(controller.segments, isEmpty);
+    expect(controller.error, RecorderError.stopFailed);
+  });
+
+  test('suspending the camera mid-recording saves the take first', () async {
+    await controller.startSegment();
+    expect(controller.isRecording, isTrue);
+
+    await controller.suspendCamera();
+
+    expect(controller.isRecording, isFalse);
+    expect(controller.segments, hasLength(1), reason: 'take saved, not canceled');
+    expect(controller.preview, isNull);
+    expect(camera.disposeCount, 1);
   });
 
   test('denied permissions leave no preview and an error', () async {

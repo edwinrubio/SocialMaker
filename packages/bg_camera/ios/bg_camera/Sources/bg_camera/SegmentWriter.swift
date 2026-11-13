@@ -140,6 +140,14 @@ final class SegmentWriter {
   func finish(completion: @escaping (Result<RecordedSegment, Error>) -> Void) {
     lock.lock()
     defer { lock.unlock() }
+    // A fragment without a single video frame is useless; a success here
+    // would surface as an empty clip.
+    guard wroteVideo else {
+      writer.cancelWriting()
+      try? FileManager.default.removeItem(at: writer.outputURL)
+      completion(.failure(CameraError.notRecording))
+      return
+    }
     let durationMs = Int((CMTimeGetSeconds(lastVideoTime - startTime) * 1000).rounded())
     videoInput.markAsFinished()
     audioInput.markAsFinished()

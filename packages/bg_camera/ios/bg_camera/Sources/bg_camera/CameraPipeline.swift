@@ -12,6 +12,7 @@ enum CameraError: LocalizedError {
   case dualUnsupported
   case noFrame
   case badImage
+  case recordStartTimeout
 
   var errorDescription: String? {
     switch self {
@@ -22,6 +23,7 @@ enum CameraError: LocalizedError {
     case .dualUnsupported: return "This device cannot use both cameras at once"
     case .noFrame: return "No camera frame yet"
     case .badImage: return "Cannot decode the image"
+    case .recordStartTimeout: return "The camera produced no frame to start the recording"
     }
   }
 }
@@ -189,7 +191,11 @@ final class CameraPipeline: NSObject, FlutterTexture,
   }
   private var _speech: SpeechFollower?
   private let speechLock = NSLock()
-  private var pendingStart = false
+  /// Completion of a `startSegment` waiting for its first frame; the writer
+  /// is only created once a frame arrives, so the caller is answered then.
+  private var pendingStart: ((Result<Void, Error>) -> Void)?
+  /// Distinguishes the start a timeout was armed for from a newer one.
+  private var startGeneration = 0
 
   /// Looks for a hand in the main camera while on (see `setHandTracking`).
   private let hands = HandTracker()
@@ -493,7 +499,10 @@ final class CameraPipeline: NSObject, FlutterTexture,
       session.stopRunning()
       writer?.cancel()
       writer = nil
-      pendingStart = false
+      if let pending = pendingStart {
+        pendingStart = nil
+        pending(.failure(CameraError.notRecording))
+      }
     }
     if textureId != 0 {
       textures.unregisterTexture(textureId)
@@ -623,18 +632,35 @@ final class CameraPipeline: NSObject, FlutterTexture,
     queue.async { self.pipRect = rect }
   }
 
-  func startSegment() throws {
-    try queue.sync {
-      if writer != nil || pendingStart { throw CameraError.alreadyRecording }
+  /// Answers only once the first frame has been handed to the writer (or the
+  /// writer could not start): a success means the recording really exists.
+  func startSegment(completion: @escaping (Result<Void, Error>) -> Void) {
+    queue.async {
+      if self.writer != nil || self.pendingStart != nil {
+        completion(.failure(CameraError.alreadyRecording))
+        return
+      }
       // The writer is created on the next video frame so its session starts
       // at a real frame timestamp.
-      pendingStart = true
+      self.pendingStart = completion
+      self.startGeneration += 1
+      let generation = self.startGeneration
+      // Heavy looks slow frames down; a stalled session would otherwise
+      // leave the caller "recording" forever.
+      self.queue.asyncAfter(deadline: .now() + 2) {
+        guard generation == self.startGeneration, let pending = self.pendingStart else { return }
+        self.pendingStart = nil
+        pending(.failure(CameraError.recordStartTimeout))
+      }
     }
   }
 
   func stopSegment(completion: @escaping (Result<RecordedSegment, Error>) -> Void) {
     queue.async {
-      self.pendingStart = false
+      if let pending = self.pendingStart {
+        self.pendingStart = nil
+        pending(.failure(CameraError.notRecording))
+      }
       guard let writer = self.writer else {
         completion(.failure(CameraError.notRecording))
         return
@@ -841,13 +867,15 @@ final class CameraPipeline: NSObject, FlutterTexture,
     textures.textureFrameAvailable(textureId)
     if _previewFrames { sendPreviewFrame(frame, at: time) }
 
-    if pendingStart {
-      pendingStart = false
+    if let pending = pendingStart {
+      pendingStart = nil
       do {
         writer = try SegmentWriter(
           width: outputWidth, height: outputHeight, bitRate: bitRate, startTime: time)
+        pending(.success(()))
       } catch {
         NSLog("bg_camera: cannot start segment: \(error)")
+        pending(.failure(error))
       }
     }
     writer?.appendVideo(frame, at: time)
