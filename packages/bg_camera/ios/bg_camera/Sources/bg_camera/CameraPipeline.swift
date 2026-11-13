@@ -198,6 +198,48 @@ final class CameraPipeline: NSObject, FlutterTexture,
   private var pendingStart: ((Result<Void, Error>) -> Void)?
   /// Distinguishes the start a timeout was armed for from a newer one.
   private var startGeneration = 0
+  /// When the pending start was requested, for the diagnostics log. On `queue`.
+  private var startRequestedAt: CFAbsoluteTime = 0
+
+  /// What a writer is built for; a prepared writer is only used if it still
+  /// matches the pipeline's.
+  private struct WriterSpec: Equatable {
+    let width: Int
+    let height: Int
+    let bitRate: Int
+  }
+  private var writerSpec: WriterSpec {
+    WriterSpec(width: outputWidth, height: outputHeight, bitRate: bitRate)
+  }
+  /// A writer whose encoder is already allocated, so a start only has to
+  /// append the next frame: building one under a heavy beauty look took
+  /// 1-2 s and made short takes come out shorter than the user held.
+  /// On `queue` only, like the three fields below.
+  private var preparedWriter: SegmentWriter?
+  private var preparedSpec: WriterSpec?
+  private var preparing = false
+  /// Bumped when prepared writers are discarded, so a build still in flight
+  /// throws its result away instead of storing it.
+  private var prepareToken = 0
+  /// Set when a start found a preparation in flight: that writer goes
+  /// straight to the start instead of building a second encoder.
+  private var startAwaitsPrepared: Int?
+  /// Set by `stop()`: a frame still queued behind it must not prepare an
+  /// encoder for a pipeline that is gone. On `queue`.
+  private var stopped = false
+
+  /// Per-second frame stats for the diagnostics log; touched on `queue` only
+  /// (`process` and the drop callback both run there), so no locking.
+  private struct FrameStats {
+    var since = CFAbsoluteTimeGetCurrent()
+    var frames = 0
+    var totalMs = 0.0
+    var maxMs = 0.0
+    var appended = 0
+    var skipped = 0
+    var dropped = 0
+  }
+  private var frameStats = FrameStats()
 
   /// Looks for a hand in the main camera while on (see `setHandTracking`).
   private let hands = HandTracker()
@@ -507,6 +549,8 @@ final class CameraPipeline: NSObject, FlutterTexture,
       session.stopRunning()
       writer?.cancel()
       writer = nil
+      stopped = true
+      discardPreparedWriter()
       if let pending = pendingStart {
         pendingStart = nil
         pending(.failure(CameraError.notRecording))
@@ -651,37 +695,136 @@ final class CameraPipeline: NSObject, FlutterTexture,
       self.pendingStart = completion
       self.startGeneration += 1
       let generation = self.startGeneration
+      let requested = CFAbsoluteTimeGetCurrent()
+      self.startRequestedAt = requested
+      DiagnosticLog.log(
+        "segment start requested (\(self.outputWidth)x\(self.outputHeight) @\(self.effectiveFrameRate)fps, "
+          + "beautyCap \(self.beautyCap.map(String.init) ?? "none"), "
+          + "thermalCap \(self.thermalCap.map(String.init) ?? "none"))")
       // Heavy looks slow frames down; a stalled session would otherwise
       // leave the caller "recording" forever.
       self.queue.asyncAfter(deadline: .now() + 2) {
         guard generation == self.startGeneration, let pending = self.pendingStart else { return }
         self.pendingStart = nil
+        DiagnosticLog.log(
+          "segment start TIMEOUT after 2 s (writer built: \(self.writer != nil ? "yes" : "no"))")
         pending(.failure(CameraError.recordStartTimeout))
       }
-      // `startWriting()` allocates the encoder, which takes long enough at
-      // high resolutions to drop frames, so it runs off the frame queue; the
-      // writer's session then starts at the first frame's timestamp.
-      let (width, height, bitRate) = (self.outputWidth, self.outputHeight, self.bitRate)
-      DispatchQueue.global(qos: .userInitiated).async {
-        let outcome = Result { try SegmentWriter(width: width, height: height, bitRate: bitRate) }
-        self.queue.async {
-          guard generation == self.startGeneration, self.pendingStart != nil else {
-            // Stopped or timed out while the writer was being built.
-            if case .success(let writer) = outcome { writer.cancel() }
-            return
-          }
-          switch outcome {
-          case .success(let writer):
-            self.writer = writer
-          case .failure(let error):
-            let pending = self.pendingStart
-            self.pendingStart = nil
-            NSLog("bg_camera: cannot start segment: \(error)")
-            pending?(.failure(error))
-          }
+      // The next frame appends to it and confirms, as with a fresh writer.
+      if let prepared = self.preparedWriter, self.preparedSpec == self.writerSpec {
+        self.preparedWriter = nil
+        self.preparedSpec = nil
+        DiagnosticLog.log("segment start: using prepared writer")
+        self.writer = prepared
+        return
+      }
+      // A second encoder built alongside the one in flight would only slow
+      // both down; `prepareWriter` hands its writer to this start instead.
+      if self.preparing {
+        DiagnosticLog.log("segment start: waiting for the writer being prepared")
+        self.startAwaitsPrepared = generation
+        return
+      }
+      self.buildWriter(forStart: generation, requested: requested)
+    }
+  }
+
+  /// Fallback when no prepared writer is at hand. On `queue`.
+  private func buildWriter(forStart generation: Int, requested: CFAbsoluteTime) {
+    // `startWriting()` allocates the encoder, which takes long enough at
+    // high resolutions to drop frames, so it runs off the frame queue; the
+    // writer's session then starts at the first frame's timestamp.
+    let spec = writerSpec
+    DispatchQueue.global(qos: .userInitiated).async {
+      let outcome = Result {
+        try SegmentWriter(width: spec.width, height: spec.height, bitRate: spec.bitRate)
+      }
+      self.queue.async {
+        guard generation == self.startGeneration, self.pendingStart != nil else {
+          // Stopped or timed out while the writer was being built.
+          if case .success(let writer) = outcome { writer.cancel() }
+          return
+        }
+        switch outcome {
+        case .success(let writer):
+          DiagnosticLog.log(
+            "writer ready in \(Int((CFAbsoluteTimeGetCurrent() - requested) * 1000)) ms")
+          self.writer = writer
+        case .failure(let error):
+          let pending = self.pendingStart
+          self.pendingStart = nil
+          DiagnosticLog.log("cannot start segment: \(error)")
+          pending?(.failure(error))
         }
       }
     }
+  }
+
+  /// Builds the next take's writer ahead of time, off `queue` and at
+  /// `.utility` so it doesn't compete with frames. On `queue`.
+  private func prepareWriter() {
+    let spec = writerSpec
+    if stopped || preparing || (preparedWriter != nil && preparedSpec == spec) { return }
+    if let stale = preparedWriter {
+      stale.cancel()
+      preparedWriter = nil
+      preparedSpec = nil
+    }
+    preparing = true
+    let token = prepareToken
+    let began = CFAbsoluteTimeGetCurrent()
+    DispatchQueue.global(qos: .utility).async {
+      let outcome = Result {
+        try SegmentWriter(width: spec.width, height: spec.height, bitRate: spec.bitRate)
+      }
+      self.queue.async {
+        guard token == self.prepareToken else {
+          // Discarded (stop) while it was being built.
+          if case .success(let writer) = outcome { writer.cancel() }
+          return
+        }
+        self.preparing = false
+        let awaiting = self.startAwaitsPrepared
+        self.startAwaitsPrepared = nil
+        let startWaits =
+          awaiting != nil && awaiting == self.startGeneration && self.pendingStart != nil
+          && self.writer == nil
+        switch outcome {
+        case .success(let writer) where spec == self.writerSpec:
+          let ms = Int((CFAbsoluteTimeGetCurrent() - began) * 1000)
+          DiagnosticLog.log("writer prepared in \(ms) ms (\(spec.width)x\(spec.height))")
+          if startWaits {
+            DiagnosticLog.log("segment start: using prepared writer")
+            self.writer = writer
+          } else if self.preparedWriter == nil {
+            self.preparedWriter = writer
+            self.preparedSpec = spec
+          } else {
+            writer.cancel()
+          }
+          return
+        case .success(let writer):
+          // The output changed while it was being built.
+          writer.cancel()
+        case .failure(let error):
+          DiagnosticLog.log("cannot prepare writer: \(error)")
+        }
+        // A start was counting on this writer: build one the usual way.
+        if startWaits, let generation = awaiting {
+          self.buildWriter(forStart: generation, requested: self.startRequestedAt)
+        }
+      }
+    }
+  }
+
+  /// Frees the prepared encoder (and its temp file). On `queue`.
+  private func discardPreparedWriter() {
+    prepareToken += 1
+    preparing = false
+    startAwaitsPrepared = nil
+    preparedWriter?.cancel()
+    preparedWriter = nil
+    preparedSpec = nil
   }
 
   func stopSegment(completion: @escaping (Result<RecordedSegment, Error>) -> Void) {
@@ -699,12 +842,18 @@ final class CameraPipeline: NSObject, FlutterTexture,
         return
       }
       self.writer = nil
+      DiagnosticLog.log("segment stop requested: \(writer.stats)")
       writer.finish { outcome in
         let done = CFAbsoluteTimeGetCurrent()
-        NSLog(
-          "bg_camera: segment finished in %d ms (queue wait %d ms, flush %d ms)",
-          Int((done - requested) * 1000), Int((dequeued - requested) * 1000),
-          Int((done - dequeued) * 1000))
+        let result: String
+        switch outcome {
+        case .success(let segment): result = "ok, \(segment.durationMs) ms long"
+        case .failure(let error): result = "failed: \(error)"
+        }
+        DiagnosticLog.log(
+          "segment finished in \(Int((done - requested) * 1000)) ms "
+            + "(queue wait \(Int((dequeued - requested) * 1000)) ms, "
+            + "flush \(Int((done - dequeued) * 1000)) ms): \(result)")
         completion(outcome)
       }
     }
@@ -918,6 +1067,15 @@ final class CameraPipeline: NSObject, FlutterTexture,
     process(cameraBuffer, at: CMSampleBufferGetPresentationTimeStamp(sampleBuffer))
   }
 
+  func captureOutput(
+    _ output: AVCaptureOutput, didDrop sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection
+  ) {
+    // Audio drops arrive on `audioQueue`; only video drops (on `queue`)
+    // tell whether the frame queue fell behind.
+    guard !(output is AVCaptureAudioDataOutput) else { return }
+    frameStats.dropped += 1
+  }
+
   /// Live face landmarks and the skin mask they produce, so the beauty
   /// smoothing stays on facial skin. Touched on `queue` only.
   private let liveFaces = LiveFaceTracker()
@@ -929,6 +1087,8 @@ final class CameraPipeline: NSObject, FlutterTexture,
 
   /// Composites one camera frame, shows it and records it. Runs on `queue`.
   private func process(_ cameraBuffer: CVPixelBuffer, at time: CMTime) {
+    let began = CFAbsoluteTimeGetCurrent()
+    defer { recordFrameStats(since: began) }
     if handTracking { hands.track(cameraBuffer, on: queue) }
     if _beauty.smoothing > 0 || engineFaceWork, time.isNumeric {
       // The landmarker does not need 4K input; feeding it a small copy keeps
@@ -945,15 +1105,43 @@ final class CameraPipeline: NSObject, FlutterTexture,
     textures.textureFrameAvailable(textureId)
     if _previewFrames { sendPreviewFrame(frame, at: time) }
 
-    if let pending = pendingStart, let writer {
-      // The start is confirmed once the first frame really reached the file.
-      if writer.appendVideo(frame, at: time) {
-        pendingStart = nil
-        pending(.success(()))
-      }
-    } else {
-      writer?.appendVideo(frame, at: time)
+    guard let writer else {
+      // Re-arms the next take's writer after every stop (cheap check per
+      // frame); not while a start is pending, whose first frames would
+      // compete with the encoder allocation.
+      if pendingStart == nil && preparedWriter == nil && !preparing { prepareWriter() }
+      return
     }
+    let result = writer.append(frame, at: time)
+    if case .appended = result { frameStats.appended += 1 } else { frameStats.skipped += 1 }
+    // The start is confirmed once the first frame really reached the file.
+    if let pending = pendingStart, writer.hasVideo {
+      pendingStart = nil
+      DiagnosticLog.log(
+        "segment started: first frame appended "
+          + "\(Int((CFAbsoluteTimeGetCurrent() - startRequestedAt) * 1000)) ms after request")
+      pending(.success(()))
+    }
+  }
+
+  /// Adds one `process` call to the per-second stats and logs them about
+  /// once a second: tells a slow `process` from a stalled writer.
+  private func recordFrameStats(since began: CFAbsoluteTime) {
+    let now = CFAbsoluteTimeGetCurrent()
+    let ms = (now - began) * 1000
+    frameStats.frames += 1
+    frameStats.totalMs += ms
+    frameStats.maxMs = max(frameStats.maxMs, ms)
+    guard now - frameStats.since >= 1 else { return }
+    let stats = frameStats
+    var line =
+      "frames \(stats.frames), avg \(Int(stats.totalMs / Double(stats.frames))) ms, "
+      + "max \(Int(stats.maxMs)) ms, dropped \(stats.dropped)"
+    if stats.appended + stats.skipped > 0 {
+      line += ", appended \(stats.appended), skipped \(stats.skipped)"
+    }
+    DiagnosticLog.log(line)
+    frameStats = FrameStats(since: now)
   }
 
   /// Reused downscaled copy of the camera frame for the face landmarker.
@@ -1149,8 +1337,8 @@ final class CameraPipeline: NSObject, FlutterTexture,
     let cap: Int? = (engineFaceWork || _beauty.smoothing > 0) ? 30 : nil
     guard cap != beautyCap else { return }
     beautyCap = cap
-    NSLog(
-      "bg_camera: live beauty "
+    DiagnosticLog.log(
+      "live beauty "
         + (cap.map { "on: capping the frame rate at \($0)" }
           ?? "off: restoring \(frameRate) fps"))
     reapplyFrameDuration()
@@ -1163,8 +1351,8 @@ final class CameraPipeline: NSObject, FlutterTexture,
       let cap: Int? = (state == .serious || state == .critical) ? 30 : nil
       guard cap != self.thermalCap else { return }
       self.thermalCap = cap
-      NSLog(
-        "bg_camera: thermal state \(state.rawValue): "
+      DiagnosticLog.log(
+        "thermal state \(state.rawValue): "
           + (cap.map { "capping the frame rate at \($0)" }
             ?? "restoring \(self.frameRate) fps"))
       self.reapplyFrameDuration()
