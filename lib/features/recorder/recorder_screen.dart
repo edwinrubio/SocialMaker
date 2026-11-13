@@ -197,14 +197,22 @@ class _RecorderScreenState extends State<RecorderScreen>
     final c = _controller;
     await showSettingsSheet(
       context,
-      current: (resolution: c.resolution, frameRate: c.frameRate),
+      // The sheet shows the user's choice even while the beauty cap holds
+      // the camera at 1080p / 30 fps.
+      current: (
+        resolution: c.configuredResolution,
+        frameRate: c.configuredFrameRate,
+      ),
       onSettings: (choice) async {
-        if (choice.resolution != c.resolution) {
+        if (choice.resolution != c.configuredResolution) {
           await c.changeResolution(choice.resolution);
-        } else if (choice.frameRate != c.frameRate) {
+        } else if (choice.frameRate != c.configuredFrameRate) {
           await c.changeFrameRate(choice.frameRate);
         }
-        return (resolution: c.resolution, frameRate: c.frameRate);
+        return (
+          resolution: c.configuredResolution,
+          frameRate: c.configuredFrameRate,
+        );
       },
       supportedResolutions: c.supportedResolutions,
       frameRatesFor: c.frameRatesFor,
@@ -223,6 +231,7 @@ class _RecorderScreenState extends State<RecorderScreen>
       onGesturesEnabled: _setGestures,
       beautyPersist: c.beautyPersist,
       onBeautyPersist: c.setBeautyPersist,
+      beautyCapped: c.beautyResolutionCapped,
     );
   }
 
@@ -405,6 +414,17 @@ class _RecorderScreenState extends State<RecorderScreen>
     };
   }
 
+  /// The controller's transient heads-up, in the user's language.
+  String? _noticeText(BuildContext context) {
+    final notice = _controller.notice;
+    if (notice == null) return null;
+    final l = AppLocalizations.of(context);
+    return switch (notice) {
+      RecorderNotice.beautyCapped => l.beautyCappedNotice,
+      RecorderNotice.beautyCapRestored => l.beautyCapRestoredNotice,
+    };
+  }
+
   Widget _buildOverlay() {
     final c = _controller;
     final l = AppLocalizations.of(context);
@@ -462,6 +482,24 @@ class _RecorderScreenState extends State<RecorderScreen>
                     vertical: 6,
                   ),
                   child: Text(error, textAlign: TextAlign.center),
+                ),
+              ),
+            ),
+          if (_noticeText(context) case final noticeText?)
+            Padding(
+              key: const Key('recorder-notice'),
+              padding: const EdgeInsets.only(top: 8),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: Colors.black54,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 6,
+                  ),
+                  child: Text(noticeText, textAlign: TextAlign.center),
                 ),
               ),
             ),

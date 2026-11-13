@@ -14,7 +14,6 @@ import Foundation
   final class LiveFaceTracker {
     private var landmarker: FaceLandmarker?
     private var failed = false
-    private var frameCount = 0
     private var lastTimestampMs = -1
     /// Normalized (0..1, y down) landmark points of the last detection, or
     /// nil when no face was seen.
@@ -24,10 +23,9 @@ import Foundation
     /// transformation matrix; the reshape warp fades with it.
     private(set) var yaw: CGFloat = 0
 
-    /// Latest landmarks for [buffer]. Detects every other call.
+    /// Latest landmarks for [buffer]. Detects on every call: skipping frames
+    /// makes makeup visibly trail a fast-moving mouth at 30 fps.
     func track(_ buffer: CVPixelBuffer, atMs timestampMs: Int) -> [CGPoint]? {
-      frameCount += 1
-      if frameCount % 2 == 0 { return points }
       guard timestampMs > lastTimestampMs else { return points }
       guard let landmarker = makeLandmarker() else { return nil }
       lastTimestampMs = timestampMs

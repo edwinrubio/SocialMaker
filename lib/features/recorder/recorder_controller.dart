@@ -48,6 +48,15 @@ enum RecorderError {
   beautyVideoFailed,
 }
 
+/// A transient heads-up (not an error); the screen shows it briefly.
+enum RecorderNotice {
+  /// Live beauty turned on above 1080p: recording dropped to 1080p / 30 fps.
+  beautyCapped,
+
+  /// All live beauty is off again: back to the configured quality.
+  beautyCapRestored,
+}
+
 /// What the shutter makes: video fragments, or single photos of the
 /// composited frame (background, blur, second camera included).
 enum CaptureMode { video, photo }
@@ -485,6 +494,9 @@ class RecorderController extends ChangeNotifier {
             await settings.read(beautyPhotoParamsKey),
           );
         }
+        // Restored live beauty above 1080p starts capped right away (no
+        // notice: the camera is not even up yet).
+        _updateBeautyCapFields();
         dualSupported = await camera.dualCameraSupported();
         dualResolutions = await camera.dualCameraResolutions();
         final saved = (await settings.read(pipOriginKey))?.split(',');
@@ -598,27 +610,30 @@ class RecorderController extends ChangeNotifier {
         // An empty clip would only confuse: treat it as a failed take.
         _deleteSegmentFiles(segment);
         error = RecorderError.stopFailed;
-        notifyListeners();
-        return;
-      }
-      final target = replaceTarget;
-      if (target != null) {
-        _deleteSegmentFiles(_segments[target]);
-        _segments[target] = segment;
-        replaceTarget = null;
       } else {
-        _segments.add(segment);
+        final target = replaceTarget;
+        if (target != null) {
+          _deleteSegmentFiles(_segments[target]);
+          _segments[target] = segment;
+          replaceTarget = null;
+        } else {
+          _segments.add(segment);
+        }
+        error = null;
+        // Fire-and-forget: only the effects the native pipeline doesn't
+        // already render (makeup records directly) need the extra pass.
+        if (dartBeautyActive) unawaited(_retouchSegment(segment));
       }
-      error = null;
-      // Fire-and-forget: only the effects the native pipeline doesn't
-      // already render (makeup records directly) need the extra pass.
-      if (dartBeautyActive) unawaited(_retouchSegment(segment));
     } on PlatformException catch (e) {
       // Usually a release before the first frame arrived: nothing recorded.
       debugPrint('stopSegment failed: ${e.message}');
       error = RecorderError.stopFailed;
     }
     notifyListeners();
+    if (_pendingBeautyCapSync) {
+      _pendingBeautyCapSync = false;
+      await _syncBeautyResolutionCap();
+    }
   }
 
   /// Retouches run one at a time: two readers decoding at once while the
@@ -824,35 +839,159 @@ class RecorderController extends ChangeNotifier {
   /// available at it). Fragments can only be merged in one format, so the
   /// existing ones are deleted; ask the user before calling this.
   Future<void> changeResolution(VideoResolution value) async {
-    if (value == resolution || _recording) return;
+    if (value == configuredResolution || _recording) return;
     if (dualEnabled && !dualResolutions.contains(value)) return;
+    if (beautyResolutionCapped) {
+      // The user's choice is remembered; the cap stays until beauty is off.
+      _userResolution = value;
+      if (!frameRatesFor(value).contains(_userFrameRate)) {
+        _userFrameRate = frameRatesFor(value).last;
+        await settings.write(frameRateKey, _userFrameRate!.name);
+      }
+      await settings.write(resolutionKey, value.name);
+      await _syncBeautyResolutionCap();
+      notifyListeners();
+      return;
+    }
     resolution = value;
     await settings.write(resolutionKey, value.name);
     if (!frameRatesFor(value).contains(frameRate)) {
       frameRate = _pickFrameRate(frameRate.name);
       await settings.write(frameRateKey, frameRate.name);
     }
-    await _reopen();
+    clearSegments();
+    // Raising the resolution with live beauty on caps right back.
+    if (_updateBeautyCapFields() && beautyResolutionCapped) {
+      _showNotice(RecorderNotice.beautyCapped);
+    }
+    await _reopenKeepingSegments();
   }
 
   /// Changes the frames per second; deletes the fragments like
   /// [changeResolution].
   Future<void> changeFrameRate(VideoFrameRate value) async {
-    if (value == frameRate || _recording) return;
-    if (!frameRatesFor(resolution).contains(value)) return;
+    if (value == configuredFrameRate || _recording) return;
+    if (!frameRatesFor(configuredResolution).contains(value)) return;
+    if (beautyResolutionCapped) {
+      _userFrameRate = value;
+      await settings.write(frameRateKey, value.name);
+      final capped = _cappedRateFor(value);
+      if (capped != frameRate) {
+        frameRate = capped;
+        await _reopenKeepingSegments();
+      }
+      notifyListeners();
+      return;
+    }
     frameRate = value;
     await settings.write(frameRateKey, value.name);
     await _reopen();
   }
 
   Future<void> _reopen() async {
+    clearSegments();
+    await _reopenKeepingSegments();
+  }
+
+  /// Reopens the camera at the current in-memory settings without touching
+  /// the recorded fragments (the beauty cap switches mid-session).
+  Future<void> _reopenKeepingSegments() async {
     cancelPhotoCountdown();
     await setGesturesEnabled(false);
-    clearSegments();
     preview = null;
     notifyListeners();
     await camera.dispose();
     await initialize();
+  }
+
+  // --- Automatic 1080p/30 while live beauty is on -------------------------
+
+  /// The user's configured quality while the beauty cap holds it down.
+  VideoResolution? _userResolution;
+  VideoFrameRate? _userFrameRate;
+  bool _pendingBeautyCapSync = false;
+
+  /// Whether recording quality is lowered because live beauty is active.
+  bool get beautyResolutionCapped => _userResolution != null;
+
+  /// The resolution the user picked, whatever the cap did to the camera.
+  VideoResolution get configuredResolution => _userResolution ?? resolution;
+  VideoFrameRate get configuredFrameRate => _userFrameRate ?? frameRate;
+
+  static const _capResolution = VideoResolution.p1080;
+
+  /// Whether any effect runs on the camera frames natively (the costly
+  /// per-frame work; mirrors the native pipeline's own fps cap).
+  bool get _liveBeautyActive =>
+      beautySmoothing > 0 ||
+      beautyPhotoParams.entries.any(
+        (e) => _nativeBeautyKey(e.key) && e.value.abs() >= 1e-3,
+      );
+
+  /// [user]'s rate, lowered to 30 fps while the cap is on.
+  VideoFrameRate _cappedRateFor(VideoFrameRate user) {
+    if (user.fps <= 30) return user;
+    final rates = frameRatesFor(_capResolution).where((r) => r.fps <= 30);
+    return rates.isEmpty ? user : rates.reduce((a, b) => a.fps > b.fps ? a : b);
+  }
+
+  /// Moves the resolution/frame rate fields with the cap state; returns
+  /// whether the effective values changed (the camera needs a reopen).
+  bool _updateBeautyCapFields() {
+    final wasResolution = resolution;
+    final wasRate = frameRate;
+    final want =
+        _liveBeautyActive &&
+        configuredResolution.width > _capResolution.width &&
+        supportedResolutions.contains(_capResolution) &&
+        (!dualEnabled || dualResolutions.contains(_capResolution));
+    if (want && !beautyResolutionCapped) {
+      _userResolution = resolution;
+      _userFrameRate = frameRate;
+    } else if (!want && beautyResolutionCapped) {
+      resolution = _userResolution!;
+      frameRate = _userFrameRate!;
+      _userResolution = null;
+      _userFrameRate = null;
+    }
+    if (beautyResolutionCapped) {
+      resolution = _capResolution;
+      frameRate = _cappedRateFor(_userFrameRate!);
+    }
+    return resolution != wasResolution || frameRate != wasRate;
+  }
+
+  /// Applies or releases the cap, reopening the camera when needed. Waits
+  /// until the current take ends: a reopen would destroy it.
+  Future<void> _syncBeautyResolutionCap() async {
+    if (_recording) {
+      _pendingBeautyCapSync = true;
+      return;
+    }
+    final wasCapped = beautyResolutionCapped;
+    if (!_updateBeautyCapFields()) return;
+    if (beautyResolutionCapped != wasCapped) {
+      _showNotice(
+        beautyResolutionCapped
+            ? RecorderNotice.beautyCapped
+            : RecorderNotice.beautyCapRestored,
+      );
+    }
+    await _reopenKeepingSegments();
+  }
+
+  /// What the screen briefly shows; clears itself.
+  RecorderNotice? notice;
+  Timer? _noticeTimer;
+
+  void _showNotice(RecorderNotice value) {
+    notice = value;
+    _noticeTimer?.cancel();
+    _noticeTimer = Timer(const Duration(seconds: 4), () {
+      notice = null;
+      notifyListeners();
+    });
+    notifyListeners();
   }
 
   /// Zoom while recording; [fraction] 0..1. Small changes are not sent.
@@ -962,7 +1101,11 @@ class RecorderController extends ChangeNotifier {
       beautySmoothing = value;
       await _applyBeauty();
     }
-    if (done) await settings.write(beautySmoothingKey, value.toString());
+    if (done) {
+      await settings.write(beautySmoothingKey, value.toString());
+      // Only once the slider settles: the cap reopens the camera.
+      await _syncBeautyResolutionCap();
+    }
   }
 
   /// Like [setBeautySmoothing], for the tone lift.
@@ -984,6 +1127,7 @@ class RecorderController extends ChangeNotifier {
     await _applyNativeEngineBeauty();
     await settings.write(beautyLookKey, name);
     await settings.write(beautyPhotoParamsKey, jsonEncode(beautyPhotoParams));
+    await _syncBeautyResolutionCap();
   }
 
   /// Sets one engine slider for captured photos. Any manual change makes
@@ -1005,6 +1149,7 @@ class RecorderController extends ChangeNotifier {
     if (done) {
       await settings.write(beautyLookKey, '');
       await settings.write(beautyPhotoParamsKey, jsonEncode(beautyPhotoParams));
+      await _syncBeautyResolutionCap();
     }
   }
 
@@ -1035,6 +1180,7 @@ class RecorderController extends ChangeNotifier {
     await settings.write(beautyBrightnessKey, '0.0');
     await settings.write(beautyLookKey, '');
     await settings.write(beautyPhotoParamsKey, '{}');
+    await _syncBeautyResolutionCap();
   }
 
   Future<void> _applyBeauty() => camera.setBeauty(
@@ -1746,6 +1892,7 @@ class RecorderController extends ChangeNotifier {
     _hands?.cancel();
     _lastGestureTimer?.cancel();
     _countdownTimer?.cancel();
+    _noticeTimer?.cancel();
     camera.dispose();
     super.dispose();
   }

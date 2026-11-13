@@ -332,6 +332,17 @@ class AppLocalizationsEs extends AppLocalizations {
       'Más resolución = más calidad y archivos más grandes.';
 
   @override
+  String get beautyCapHint =>
+      'Con belleza o maquillaje activos se graba en 1080p · 30 fps; tu elección vuelve al quitarlos.';
+
+  @override
+  String get beautyCappedNotice => 'Belleza activa: grabando en 1080p · 30 fps';
+
+  @override
+  String get beautyCapRestoredNotice =>
+      'Belleza desactivada: de vuelta a tu calidad configurada';
+
+  @override
   String get frameRateTitle => 'Fotogramas por segundo';
 
   @override

@@ -48,6 +48,7 @@ Future<void> showSettingsSheet(
   Future<bool> Function(bool enable)? onGesturesEnabled,
   bool beautyPersist = false,
   Future<void> Function(bool enable)? onBeautyPersist,
+  bool beautyCapped = false,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -76,6 +77,7 @@ Future<void> showSettingsSheet(
       onGesturesEnabled: onGesturesEnabled,
       beautyPersist: beautyPersist,
       onBeautyPersist: onBeautyPersist,
+      beautyCapped: beautyCapped,
     ),
   );
 }
@@ -99,6 +101,7 @@ class _SettingsSheet extends StatefulWidget {
     required this.onGesturesEnabled,
     required this.beautyPersist,
     required this.onBeautyPersist,
+    required this.beautyCapped,
   });
 
   final VideoSettings current;
@@ -128,6 +131,10 @@ class _SettingsSheet extends StatefulWidget {
   final Future<bool> Function(bool enable)? onGesturesEnabled;
   final bool beautyPersist;
   final Future<void> Function(bool enable)? onBeautyPersist;
+
+  /// Live beauty is holding the recording at 1080p / 30 fps; the chips show
+  /// the user's choice, with a hint about the limit.
+  final bool beautyCapped;
 
   @override
   State<_SettingsSheet> createState() => _SettingsSheetState();
@@ -275,6 +282,14 @@ class _SettingsSheetState extends State<_SettingsSheet> {
                   : l.resolutionHint,
               style: hint,
             ),
+            if (widget.beautyCapped) ...[
+              const SizedBox(height: 4),
+              Text(
+                l.beautyCapHint,
+                key: const Key('beauty-cap-hint'),
+                style: hint,
+              ),
+            ],
             const SizedBox(height: 20),
             Text(l.frameRateTitle, style: theme.textTheme.titleSmall),
             const SizedBox(height: 8),

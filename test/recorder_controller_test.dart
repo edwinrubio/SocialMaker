@@ -2405,6 +2405,126 @@ void main() {
       expect(looks.applied, isEmpty);
     });
   });
+
+  group('beauty resolution cap', () {
+    late RecorderController c;
+
+    setUp(() async {
+      camera = FakeBgCamera()
+        ..supported = const [
+          VideoResolution.p720,
+          VideoResolution.p1080,
+          VideoResolution.p2160,
+        ];
+      settings = MemorySettingsStore()
+        ..values[RecorderController.resolutionKey] = 'p2160'
+        ..values[RecorderController.resolutionMigratedKey] = 'true';
+      c = RecorderController(
+        camera: camera,
+        settings: settings,
+        photosDirProvider: () async => photosDir,
+        backgroundsDirProvider: () async => backgroundsDir,
+        scriptsDirProvider: () async => scriptsDir,
+        lifecycleState: () => lifecycle,
+      );
+      await c.initialize();
+    });
+
+    tearDown(() => c.dispose());
+
+    test('a look drops 4K to 1080p/30 keeping the setting and takes', () async {
+      expect(c.resolution, VideoResolution.p2160);
+      await c.startSegment();
+      await c.stopSegment();
+      expect(c.segments, hasLength(1));
+
+      await c.setBeautyLook('Foxy Eyes');
+
+      expect(c.resolution, VideoResolution.p1080);
+      expect(c.frameRate.fps, lessThanOrEqualTo(30));
+      expect(c.beautyResolutionCapped, isTrue);
+      expect(c.configuredResolution, VideoResolution.p2160);
+      expect(settings.values[RecorderController.resolutionKey], 'p2160');
+      expect(camera.initializedWith, VideoResolution.p1080);
+      expect(c.segments, hasLength(1), reason: 'takes survive the cap');
+      expect(camera.clearLeftoversCalls.last, isFalse);
+      expect(c.notice, RecorderNotice.beautyCapped);
+    });
+
+    test('turning all beauty off restores the configured quality', () async {
+      await c.setBeautyLook('Foxy Eyes');
+      expect(c.resolution, VideoResolution.p1080);
+
+      await c.resetBeauty();
+
+      expect(c.resolution, VideoResolution.p2160);
+      expect(c.beautyResolutionCapped, isFalse);
+      expect(camera.initializedWith, VideoResolution.p2160);
+      expect(c.notice, RecorderNotice.beautyCapRestored);
+    });
+
+    test('mid-recording the cap waits for the take to end', () async {
+      final reopens = camera.disposeCount;
+      await c.startSegment();
+      await c.setBeautyLook('Foxy Eyes');
+      expect(c.resolution, VideoResolution.p2160, reason: 'no reopen yet');
+      expect(camera.disposeCount, reopens);
+
+      await c.stopSegment();
+      expect(c.segments, hasLength(1));
+      expect(c.resolution, VideoResolution.p1080);
+      expect(c.beautyResolutionCapped, isTrue);
+    });
+
+    test('at 1080p or below beauty changes nothing', () async {
+      await c.changeResolution(VideoResolution.p1080);
+      final reopens = camera.disposeCount;
+
+      await c.setBeautyLook('Foxy Eyes');
+
+      expect(c.resolution, VideoResolution.p1080);
+      expect(c.beautyResolutionCapped, isFalse);
+      expect(camera.disposeCount, reopens, reason: 'no reopen');
+      expect(c.notice, isNull);
+    });
+
+    test('picking 4K while capped stores the choice but stays at 1080p',
+        () async {
+      await c.changeResolution(VideoResolution.p1080);
+      await c.setBeautyLook('Foxy Eyes');
+      expect(c.beautyResolutionCapped, isFalse);
+
+      await c.changeResolution(VideoResolution.p2160);
+
+      expect(settings.values[RecorderController.resolutionKey], 'p2160');
+      expect(c.configuredResolution, VideoResolution.p2160);
+      expect(c.resolution, VideoResolution.p1080);
+      expect(c.beautyResolutionCapped, isTrue);
+      expect(c.notice, RecorderNotice.beautyCapped);
+    });
+
+    test('a restored session with persistent beauty starts capped', () async {
+      await c.setBeautyPersist(true);
+      await c.setBeautyLook('Foxy Eyes');
+
+      final relaunch = FakeBgCamera()..supported = camera.supported;
+      final again = RecorderController(
+        camera: relaunch,
+        settings: settings,
+        photosDirProvider: () async => photosDir,
+        backgroundsDirProvider: () async => backgroundsDir,
+        scriptsDirProvider: () async => scriptsDir,
+        lifecycleState: () => lifecycle,
+      );
+      await again.initialize();
+
+      expect(again.resolution, VideoResolution.p1080);
+      expect(again.configuredResolution, VideoResolution.p2160);
+      expect(relaunch.initializedWith, VideoResolution.p1080);
+      expect(again.notice, isNull, reason: 'no notice at startup');
+      again.dispose();
+    });
+  });
 }
 
 /// The camera refuses to start recording.

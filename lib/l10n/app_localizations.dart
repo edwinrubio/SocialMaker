@@ -634,6 +634,24 @@ abstract class AppLocalizations {
   /// **'More resolution = more quality and bigger files.'**
   String get resolutionHint;
 
+  /// No description provided for @beautyCapHint.
+  ///
+  /// In en, this message translates to:
+  /// **'With beauty or makeup on, video records at 1080p · 30 fps; your choice returns when they are off.'**
+  String get beautyCapHint;
+
+  /// No description provided for @beautyCappedNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Beauty on: recording at 1080p · 30 fps'**
+  String get beautyCappedNotice;
+
+  /// No description provided for @beautyCapRestoredNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Beauty off: back to your configured quality'**
+  String get beautyCapRestoredNotice;
+
   /// No description provided for @frameRateTitle.
   ///
   /// In en, this message translates to:

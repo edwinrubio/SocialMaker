@@ -33,6 +33,9 @@ enum SegmentMerger {
     var audioTrack: AVMutableCompositionTrack?
 
     var cursor = CMTime.zero
+    /// Each inserted piece's place in the composition and its frame size,
+    /// to detect and scale mixed resolutions.
+    var inserted: [(range: CMTimeRange, size: CGSize, fps: Float)] = []
     do {
       for piece in pieces {
         let asset = AVURLAsset(url: piece.url)
@@ -48,6 +51,11 @@ enum SegmentMerger {
             videoTrack?.preferredTransform = video.preferredTransform
           }
           try videoTrack?.insertTimeRange(range, of: video, at: cursor)
+          inserted.append(
+            (
+              range: CMTimeRange(start: cursor, duration: range.duration),
+              size: video.naturalSize, fps: video.nominalFrameRate
+            ))
         }
         if let audio = asset.tracks(withMediaType: .audio).first {
           if audioTrack == nil {
@@ -67,8 +75,39 @@ enum SegmentMerger {
       completion(.failure(error))
       return
     }
-    guard videoTrack != nil else {
+    guard let videoTrack else {
       completion(.failure(MergeError.exportFailed("segments have no video")))
+      return
+    }
+
+    // Segments recorded at different resolutions (the beauty cap lowers 4K
+    // to 1080p mid-session) cannot be stitched as one track as-is: scale
+    // every piece to the first one's size and re-encode.
+    let mixed = inserted.contains { $0.size != inserted[0].size }
+    if mixed {
+      let render = inserted[0].size
+      let videoComposition = AVMutableVideoComposition()
+      videoComposition.renderSize = render
+      let fps = max(30, inserted.map(\.fps).max() ?? 30)
+      videoComposition.frameDuration = CMTime(value: 1, timescale: CMTimeScale(fps.rounded()))
+      videoComposition.instructions = inserted.map { piece in
+        let instruction = AVMutableVideoCompositionInstruction()
+        instruction.timeRange = piece.range
+        let layer = AVMutableVideoCompositionLayerInstruction(assetTrack: videoTrack)
+        // Recorded and imported segments are upright (identity transform)
+        // and share the aspect ratio, so an aspect-fit scale is enough.
+        let scale = min(render.width / piece.size.width, render.height / piece.size.height)
+        let dx = (render.width - piece.size.width * scale) / 2
+        let dy = (render.height - piece.size.height * scale) / 2
+        layer.setTransform(
+          CGAffineTransform(translationX: dx, y: dy).scaledBy(x: scale, y: scale),
+          at: piece.range.start)
+        instruction.layerInstructions = [layer]
+        return instruction
+      }
+      run(
+        preset: AVAssetExportPresetHighestQuality, composition: composition,
+        videoComposition: videoComposition, completion: completion)
       return
     }
 
@@ -89,6 +128,7 @@ enum SegmentMerger {
 
   private static func run(
     preset: String, composition: AVMutableComposition,
+    videoComposition: AVVideoComposition? = nil,
     completion: @escaping (Result<URL, Error>) -> Void
   ) {
     let outputURL = FileManager.default.temporaryDirectory
@@ -97,6 +137,7 @@ enum SegmentMerger {
       completion(.failure(MergeError.exportFailed("cannot create export session")))
       return
     }
+    export.videoComposition = videoComposition
     export.outputURL = outputURL
     export.outputFileType = .mp4
     export.shouldOptimizeForNetworkUse = true
