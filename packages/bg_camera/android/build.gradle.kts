@@ -83,6 +83,8 @@ dependencies {
     implementation("androidx.camera:camera-core:$cameraxVersion")
     implementation("androidx.camera:camera-camera2:$cameraxVersion")
     implementation("androidx.camera:camera-lifecycle:$cameraxVersion")
+    // Closing the camera while the app is in the background (Apache 2.0).
+    implementation("androidx.lifecycle:lifecycle-process:2.8.7")
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     // Converting gallery videos to the recording's format, and merging when formats differ.
     implementation("androidx.media3:media3-transformer:$media3Version")

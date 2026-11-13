@@ -86,7 +86,10 @@ class GlRenderer(
     private var pendingMask: ByteBuffer? = null
     private var pendingMaskSize = 0 to 0
     private var pendingMaskDirty = false
+    private var pendingMaskAtMs = 0L
     private var hasMask = false
+    // When the uploaded mask was segmented (uptime ms); GL thread.
+    private var maskAtMs = 0L
 
     private var background: Background? = null
     private var backgroundTexture = 0
@@ -141,6 +144,18 @@ class GlRenderer(
     private val prepareExecutor = Executors.newSingleThreadExecutor()
     private var preparedRecorder: Future<SegmentRecorder>? = null
 
+    // While the app is in the background the video background is paused
+    // (GL thread).
+    private var backgroundPaused = false
+
+    /**
+     * Called on the GL thread after [STALL_FRAMES] failed frames in a row
+     * (a camera or surface the system took away, e.g. HyperOS revoking the
+     * camera in the background), so the owner can rebind the camera.
+     */
+    @Volatile var onStalled: (() -> Unit)? = null
+    private var failedFrames = 0
+
     private var engine: EngineEffects? = null
 
     init {
@@ -185,10 +200,18 @@ class GlRenderer(
         stream.bufferSize = request.resolution
         stream.mirror = mirror
         stream.hasFrame = false
+        stream.geometry = null
+        stream.geometryLogged = false
         request.setTransformationInfoListener(glExecutor) { info ->
             // With a camera transform the SurfaceTexture matrix already rotates
             // the buffer upright; only rotate ourselves when it doesn't.
+            // Mirroring is decided per frame from the matrix (scaleAndMatrix).
             stream.rotation = if (info.hasCameraTransform()) 0 else info.rotationDegrees
+            stream.geometry =
+                "preview ${request.resolution} crop=${info.cropRect.toShortString()} " +
+                    "rotation=${info.rotationDegrees} cameraTransform=${info.hasCameraTransform()} " +
+                    "isMirroring=${info.isMirroring} mirror=$mirror"
+            stream.geometryLogged = false
         }
         val surface = Surface(surfaceTexture)
         request.provideSurface(surface, glExecutor) { surface.release() }
@@ -229,6 +252,14 @@ class GlRenderer(
             buffer.flip()
             pendingMaskSize = mask.width to mask.height
             pendingMaskDirty = true
+            pendingMaskAtMs = android.os.SystemClock.uptimeMillis()
+        }
+
+    /** Drops the current and any pending mask (the segmented camera changed). */
+    fun clearMask() =
+        handler.post {
+            synchronized(maskLock) { pendingMaskDirty = false }
+            hasMask = false
         }
 
     fun setBackground(background: Background?) =
@@ -247,7 +278,10 @@ class GlRenderer(
                 }
                 is Background.Video -> {
                     backgroundTexture = createTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES)
-                    videoBackground = VideoBackground(context, background.uri, backgroundTexture)
+                    videoBackground =
+                        VideoBackground(context, background.uri, backgroundTexture).also {
+                            if (backgroundPaused) it.setPlaying(false)
+                        }
                 }
                 is Background.Blur, null -> Unit
             }
@@ -351,6 +385,36 @@ class GlRenderer(
             Thread({ callback(runCatching { writePhoto(pixels) }) }, "bg_camera.photo").start()
         }
 
+    /**
+     * Frees the recorder prepared ahead of time (two codecs and an
+     * AudioRecord) while the app is in the background, so the system does not
+     * see the app holding the microphone and encoders. A segment being
+     * recorded is left alone.
+     */
+    fun releasePreparedRecorder() =
+        handler.post {
+            if (released.get()) return@post
+            val prepared = preparedRecorder ?: return@post
+            preparedRecorder = null
+            // On the prepare thread: it runs after the creation finishes, so
+            // the GL thread never waits for it.
+            prepareExecutor.execute { runCatching { prepared.get().cancel() } }
+        }
+
+    /** Prepares the next recorder again after [releasePreparedRecorder]. */
+    fun prepareRecorder() =
+        handler.post {
+            if (released.get() || preparedRecorder != null) return@post
+            prepareNextRecorder()
+        }
+
+    /** Pauses the video background while the app is in the background. */
+    fun setBackgroundPaused(paused: Boolean) =
+        handler.post {
+            backgroundPaused = paused
+            videoBackground?.setPlaying(!paused)
+        }
+
     fun release() {
         if (!released.compareAndSet(false, true)) return
         runOnGl {
@@ -382,24 +446,40 @@ class GlRenderer(
             // The window's camera is drawn along with the main camera's next frame.
             if (slot != mainSlot) return
             val start = System.nanoTime()
-            draw(start)
+            val shown = draw(start)
             drawNanos += System.nanoTime() - start
+            if (shown) failedFrames = 0 else frameFailed(null)
         } catch (e: Exception) {
             // A surface can vanish mid-frame (app backgrounded); skip the frame.
-            Log.w(TAG, "Frame dropped", e)
             egl.makePbufferCurrent()
+            frameFailed(e)
         }
     }
 
-    private fun draw(timestampNanos: Long) {
+    /**
+     * Counts a frame that threw or could not be presented; logs only the
+     * first of a run, and reports a stall after [STALL_FRAMES] in a row.
+     */
+    private fun frameFailed(error: Exception?) {
+        if (failedFrames == 0) Log.w(TAG, "Frames failing", error)
+        failedFrames++
+        if (failedFrames >= STALL_FRAMES) {
+            failedFrames = 0
+            onStalled?.invoke()
+        }
+    }
+
+    /** Returns false when the preview buffer could not be presented. */
+    private fun draw(timestampNanos: Long): Boolean {
         val scene = prepareScene()
+        var shown = true
         previewSurface?.let { surface ->
             egl.makeCurrent(surface)
             drawScene(scene, previewWidth, previewHeight)
             // Finish on this thread so Flutter's consumer never waits on the
             // buffer's GPU fence on the platform thread (seconds on some GPUs).
             GLES20.glFinish()
-            egl.swapBuffers(surface)
+            shown = egl.swapBuffers(surface)
         }
         val recorder = recorder
         val recorderSurface = recorderSurface
@@ -413,6 +493,7 @@ class GlRenderer(
         egl.makePbufferCurrent()
         if (framesEnabled) tapPreviewFrame(scene, timestampNanos)
         logFrameRate(timestampNanos)
+        return shown
     }
 
     /**
@@ -597,8 +678,7 @@ class GlRenderer(
 
         // The target holds the upright frame already cropped by [scale]; undo
         // the crop on the (uncropped, upright) coordinates the shaders use for
-        // the camera and the mask, then flip to the framebuffer's bottom-left
-        // origin.
+        // the camera, then flip to the framebuffer's bottom-left origin.
         Matrix.setIdentityM(uncropMatrix, 0)
         uncropMatrix[0] = 1 / scale[0]
         uncropMatrix[5] = 1 / scale[1]
@@ -725,7 +805,15 @@ class GlRenderer(
     ): Programs.Program {
         val background = background ?: return programs.passthrough
         uploadPendingMask()
-        if (!hasMask) return programs.passthrough
+        // A stale silhouette (analysis stalled or dropped) would cut the
+        // person where they no longer are: draw the camera alone instead.
+        if (!hasMask || android.os.SystemClock.uptimeMillis() - maskAtMs > MASK_MAX_AGE_MS) {
+            return programs.passthrough
+        }
+        // The mask is unmirrored; follow the camera as drawn.
+        val maskFlipX = if (stream.maskFlipX) 1f else 0f
+        programs.compositeImage.maskFlipX = maskFlipX
+        programs.compositeVideo.maskFlipX = maskFlipX
 
         when (background) {
             is Background.Video -> {
@@ -771,6 +859,7 @@ class GlRenderer(
             )
             pendingMaskDirty = false
             hasMask = true
+            maskAtMs = pendingMaskAtMs
         }
 
     /**
@@ -825,11 +914,33 @@ class GlRenderer(
         val sideways = stream.rotation % 180 != 0 || size.width > size.height
         val scale = if (sideways) fillScale(size.height, size.width) else fillScale(size.width, size.height)
         // Upright coords → sensor coords → SurfaceTexture coords (bottom-left origin).
-        uprightToSensor(stream.rotation, stream.mirror, uprightMatrix)
         Matrix.multiplyMM(scratchMatrix, 0, stream.surfaceTextureMatrix, 0, FLIP_Y, 0)
+        // Mirroring without guessing the HAL. The buffer holds the unmirrored
+        // sensor image, top row first; the SurfaceTexture matrix maps
+        // bottom-left display coords to it with a vertical flip of its own
+        // (det -1) times the camera transform. FLIP_Y is det -1 too, so
+        // det(surfaceTextureMatrix × FLIP_Y) < 0 exactly when that transform
+        // mirrors: with a camera transform some HALs bake the front camera's
+        // selfie mirror into it, and mirroring again would cancel it. So we
+        // mirror only when the HAL didn't, and the camera is drawn mirrored
+        // exactly when [CameraStream.mirror] (the front camera).
+        val halDet = det2(scratchMatrix)
+        uprightToSensor(stream.rotation, stream.mirror != (halDet < 0f), uprightMatrix)
         Matrix.multiplyMM(matrix, 0, scratchMatrix, 0, uprightMatrix, 0)
+        // Upright top-left coords → top-left buffer coords: a negative
+        // determinant means the drawn camera is mirrored, so the unmirrored
+        // mask must be flipped to stay on the person.
+        val drawnDet = det2(matrix)
+        stream.maskFlipX = drawnDet < 0f
+        if (!stream.geometryLogged && stream.hasFrame && stream.geometry != null) {
+            stream.geometryLogged = true
+            Log.i(TAG, "${stream.geometry} halDet=$halDet drawnDet=$drawnDet maskFlipX=${stream.maskFlipX}")
+        }
         return scale
     }
+
+    /** Determinant of the 2×2 linear part of column-major 4×4 [m] (its x/y map). */
+    private fun det2(m: FloatArray) = m[0] * m[5] - m[4] * m[1]
 
     /** Draws the window's camera at [pipRect] (GL's origin is bottom-left). */
     private fun drawPip(
@@ -951,6 +1062,13 @@ class GlRenderer(
         var mirror = false
         var hasFrame = false
         val surfaceTextureMatrix = FloatArray(16)
+
+        /** Whether the camera is drawn mirrored relative to the (unmirrored) mask; see scaleAndMatrix. */
+        var maskFlipX = false
+
+        // The surface request's geometry, logged once with the first frame's matrix.
+        var geometry: String? = null
+        var geometryLogged = false
     }
 
     /** One frame's shaders and maps, drawn into each target by [drawScene]. */
@@ -1010,6 +1128,9 @@ class GlRenderer(
     internal companion object {
         const val TAG = "bg_camera"
         const val MAX_PREVIEW_HEIGHT = 1920
+
+        /** Failed frames in a row (about a second) before [onStalled] fires. */
+        const val STALL_FRAMES = 30
         const val PHOTO_QUALITY = 90
 
         /** Slot of the front camera in dual mode. */
@@ -1017,6 +1138,9 @@ class GlRenderer(
 
         /** Landmarks older than this no longer paint (the face left the frame). */
         const val FACE_MAX_AGE_MS = 600L
+
+        /** A mask older than this no longer cuts the person out (it would lag behind). */
+        const val MASK_MAX_AGE_MS = 600L
 
         // The composited-frame tap for the Dart live overlay.
         const val FRAME_TAP_LONG_SIDE = 768f

@@ -60,24 +60,15 @@ class PersonSegmenter(
     }
 
     /**
-     * Segments [frame] (sensor orientation) and returns the person mask in
-     * upright orientation, stretched over the whole frame.
+     * Segments [frame], already upright, unmirrored and cropped to the region
+     * the mask must cover (see CameraPipeline.uprightCrop), and returns the
+     * person mask over that same region, upright and unmirrored. The frame is
+     * only scaled to the model input.
      */
-    fun segment(
-        frame: Bitmap,
-        rotationDegrees: Int,
-        mirror: Boolean,
-    ): Mask {
-        val sideways = rotationDegrees % 180 != 0
-        val uprightWidth = if (sideways) frame.height else frame.width
-        val uprightHeight = if (sideways) frame.width else frame.height
+    fun segment(frame: Bitmap): Mask {
         val matrix =
             Matrix().apply {
-                postTranslate(-frame.width / 2f, -frame.height / 2f)
-                postRotate(rotationDegrees.toFloat())
-                if (mirror) postScale(-1f, 1f)
-                postScale(inputWidth.toFloat() / uprightWidth, inputHeight.toFloat() / uprightHeight)
-                postTranslate(inputWidth / 2f, inputHeight / 2f)
+                setScale(inputWidth.toFloat() / frame.width, inputHeight.toFloat() / frame.height)
             }
         Canvas(modelBitmap).drawBitmap(frame, matrix, paint)
 

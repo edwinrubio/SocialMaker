@@ -507,16 +507,19 @@ void main() {
     expect(controller.error, RecorderError.stopFailed);
   });
 
-  test('a failed start resets the state and lets the next take record', () async {
-    camera.failNextStart = true;
-    await controller.startSegment();
+  test(
+    'a failed start resets the state and lets the next take record',
+    () async {
+      camera.failNextStart = true;
+      await controller.startSegment();
 
-    expect(controller.isRecording, isFalse);
-    expect(controller.error, RecorderError.startFailed);
+      expect(controller.isRecording, isFalse);
+      expect(controller.error, RecorderError.startFailed);
 
-    await record(const Duration(seconds: 1));
-    expect(controller.segments, hasLength(1));
-  });
+      await record(const Duration(seconds: 1));
+      expect(controller.segments, hasLength(1));
+    },
+  );
 
   test('an empty segment is rejected instead of saved', () async {
     camera.nextDuration = Duration.zero;
@@ -534,7 +537,11 @@ void main() {
     await controller.suspendCamera();
 
     expect(controller.isRecording, isFalse);
-    expect(controller.segments, hasLength(1), reason: 'take saved, not canceled');
+    expect(
+      controller.segments,
+      hasLength(1),
+      reason: 'take saved, not canceled',
+    );
     expect(controller.preview, isNull);
     expect(camera.disposeCount, 1);
   });
@@ -661,8 +668,7 @@ void main() {
     final saved = MemorySettingsStore()
       ..values[RecorderController.beautySmoothingKey] = '0.4'
       ..values[RecorderController.beautyLookKey] = 'soft_glam'
-      ..values[RecorderController.beautyPhotoParamsKey] =
-          '{"makeup.lips":0.5}';
+      ..values[RecorderController.beautyPhotoParamsKey] = '{"makeup.lips":0.5}';
     final other = FakeBgCamera();
     final c = RecorderController(
       camera: other,
@@ -1527,6 +1533,63 @@ void main() {
     });
   });
 
+  group('leaving and returning to the app', () {
+    test('leaving turns gestures off and keeps the choice', () async {
+      await controller.toggleGestures();
+      camera.handTrackingCalls.clear();
+
+      lifecycle = AppLifecycleState.paused;
+      await controller.suspendForeground();
+      expect(controller.gesturesEnabled, isFalse);
+      expect(controller.gesturesPreferred, isTrue);
+      expect(camera.handTrackingCalls, [false]);
+    });
+
+    test('leaving mid-take saves it', () async {
+      camera.nextDuration = const Duration(seconds: 1);
+      await controller.startSegment();
+      lifecycle = AppLifecycleState.paused;
+      await controller.suspendForeground();
+      expect(controller.segments, hasLength(1));
+    });
+
+    test('returning turns gestures back on when preferred', () async {
+      await controller.toggleGestures();
+      lifecycle = AppLifecycleState.paused;
+      await controller.suspendForeground();
+      camera.handTrackingCalls.clear();
+
+      lifecycle = AppLifecycleState.resumed;
+      await controller.resumeForeground();
+      expect(controller.gesturesEnabled, isTrue);
+      expect(camera.handTrackingCalls, [true]);
+    });
+
+    test('returning leaves gestures off when not preferred', () async {
+      lifecycle = AppLifecycleState.paused;
+      await controller.suspendForeground();
+
+      lifecycle = AppLifecycleState.resumed;
+      await controller.resumeForeground();
+      expect(controller.gesturesEnabled, isFalse);
+      expect(camera.handTrackingCalls, isEmpty);
+    });
+
+    test(
+      'a resume reported while still in the background does nothing',
+      () async {
+        await controller.toggleGestures();
+        lifecycle = AppLifecycleState.paused;
+        await controller.suspendForeground();
+        camera.handTrackingCalls.clear();
+
+        await controller.resumeForeground();
+        expect(controller.gesturesEnabled, isFalse);
+        expect(camera.handTrackingCalls, isEmpty);
+      },
+    );
+  });
+
   test('a held sign from the camera acts once', () async {
     await controller.setGesturesEnabled(true);
     for (var i = 0; i < 8; i++) {
@@ -2308,44 +2371,46 @@ void main() {
       expect(c.photoLookPending(c.photos.single.path), isFalse);
     });
 
-    test('stopping a segment with effects retouches it and gates actions',
-        () async {
-      final retoucher = FakeVideoRetoucher();
-      final v = RecorderController(
-        camera: camera,
-        settings: settings,
-        lookProcessor: looks,
-        videoRetoucher: retoucher,
-        photosDirProvider: () async => photosDir,
-        backgroundsDirProvider: () async => backgroundsDir,
-        scriptsDirProvider: () async => scriptsDir,
-        lifecycleState: () => lifecycle,
-      );
-      await v.initialize();
-      await v.setCaptureMode(CaptureMode.video);
-      // Only the AI stage still needs the Dart pass over the file.
-      await v.setBeautyPhotoParam('skin.blemishes', 0.5, done: true);
+    test(
+      'stopping a segment with effects retouches it and gates actions',
+      () async {
+        final retoucher = FakeVideoRetoucher();
+        final v = RecorderController(
+          camera: camera,
+          settings: settings,
+          lookProcessor: looks,
+          videoRetoucher: retoucher,
+          photosDirProvider: () async => photosDir,
+          backgroundsDirProvider: () async => backgroundsDir,
+          scriptsDirProvider: () async => scriptsDir,
+          lifecycleState: () => lifecycle,
+        );
+        await v.initialize();
+        await v.setCaptureMode(CaptureMode.video);
+        // Only the AI stage still needs the Dart pass over the file.
+        await v.setBeautyPhotoParam('skin.blemishes', 0.5, done: true);
 
-      retoucher.gate = Completer<String?>();
-      await v.startSegment();
-      await v.stopSegment();
-      // The retouch queue starts the job on the next microtask.
-      await Future<void>.delayed(Duration.zero);
-      final path = v.segments.single.path;
-      expect(retoucher.retouched.single.$1, path);
-      expect(v.segmentRetouchProgress(path), 0.5);
-      expect(v.retouchBusy, isTrue);
+        retoucher.gate = Completer<String?>();
+        await v.startSegment();
+        await v.stopSegment();
+        // The retouch queue starts the job on the next microtask.
+        await Future<void>.delayed(Duration.zero);
+        final path = v.segments.single.path;
+        expect(retoucher.retouched.single.$1, path);
+        expect(v.segmentRetouchProgress(path), 0.5);
+        expect(v.retouchBusy, isTrue);
 
-      // Mid-retouch the segment can't be deleted.
-      v.removeSegmentAt(0);
-      expect(v.segments, hasLength(1));
+        // Mid-retouch the segment can't be deleted.
+        v.removeSegmentAt(0);
+        expect(v.segments, hasLength(1));
 
-      retoucher.gate!.complete(null);
-      await Future<void>.delayed(Duration.zero);
-      expect(v.retouchBusy, isFalse);
-      expect(v.segmentRetouchProgress(path), isNull);
-      v.dispose();
-    });
+        retoucher.gate!.complete(null);
+        await Future<void>.delayed(Duration.zero);
+        expect(v.retouchBusy, isFalse);
+        expect(v.segmentRetouchProgress(path), isNull);
+        v.dispose();
+      },
+    );
 
     test('a failed retouch keeps the segment and reports it', () async {
       final retoucher = FakeVideoRetoucher();
@@ -2492,20 +2557,22 @@ void main() {
       expect(c.notice, isNull);
     });
 
-    test('picking 4K while capped stores the choice but stays at 1080p',
-        () async {
-      await c.changeResolution(VideoResolution.p1080);
-      await c.setBeautyLook('Foxy Eyes');
-      expect(c.beautyResolutionCapped, isFalse);
+    test(
+      'picking 4K while capped stores the choice but stays at 1080p',
+      () async {
+        await c.changeResolution(VideoResolution.p1080);
+        await c.setBeautyLook('Foxy Eyes');
+        expect(c.beautyResolutionCapped, isFalse);
 
-      await c.changeResolution(VideoResolution.p2160);
+        await c.changeResolution(VideoResolution.p2160);
 
-      expect(settings.values[RecorderController.resolutionKey], 'p2160');
-      expect(c.configuredResolution, VideoResolution.p2160);
-      expect(c.resolution, VideoResolution.p1080);
-      expect(c.beautyResolutionCapped, isTrue);
-      expect(c.notice, RecorderNotice.beautyCapped);
-    });
+        expect(settings.values[RecorderController.resolutionKey], 'p2160');
+        expect(c.configuredResolution, VideoResolution.p2160);
+        expect(c.resolution, VideoResolution.p1080);
+        expect(c.beautyResolutionCapped, isTrue);
+        expect(c.notice, RecorderNotice.beautyCapped);
+      },
+    );
 
     test('photo mode escapes the cap; video mode brings it back', () async {
       await c.setBeautyLook('Foxy Eyes');

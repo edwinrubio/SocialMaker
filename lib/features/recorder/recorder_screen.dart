@@ -56,10 +56,10 @@ class _RecorderScreenState extends State<RecorderScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state != AppLifecycleState.resumed) {
-      _controller.stopSegment();
-      _controller.cancelPhotoCountdown();
-      _controller.setGesturesEnabled(false);
+    if (state == AppLifecycleState.resumed) {
+      _controller.resumeForeground();
+    } else {
+      _controller.suspendForeground();
     }
   }
 
@@ -109,9 +109,7 @@ class _RecorderScreenState extends State<RecorderScreen>
     await c.suspendCamera();
     if (!mounted) return;
     await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => TeleprompterScreen(controller: c),
-      ),
+      MaterialPageRoute(builder: (_) => TeleprompterScreen(controller: c)),
     );
     if (!mounted) return;
     c.gesturesSuspended = false;

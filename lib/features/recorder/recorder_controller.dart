@@ -1279,6 +1279,25 @@ class RecorderController extends ChangeNotifier {
     await setGesturesEnabled(enabled);
   }
 
+  /// The app left the foreground: the take in progress is saved, a photo
+  /// countdown stops and the camera stops watching hands. The remembered
+  /// gesture choice is kept for [resumeForeground].
+  Future<void> suspendForeground() async {
+    // Started first, but gestures go off without waiting for the save.
+    final stopping = stopSegment();
+    cancelPhotoCountdown();
+    await setGesturesEnabled(false);
+    await stopping;
+  }
+
+  /// The app is back in front: gestures come back on if the user had them
+  /// on, with the same rule as [initialize].
+  Future<void> resumeForeground() async {
+    if (preview != null && gesturesPreferred && _inForeground) {
+      await setGesturesEnabled(true);
+    }
+  }
+
   /// Starts or stops watching the camera for hand signs, without changing
   /// the remembered choice (e.g. when leaving the app).
   Future<void> setGesturesEnabled(bool enabled) async {

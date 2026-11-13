@@ -87,6 +87,12 @@ class VideoBackground(
         return width > 0 && height > 0
     }
 
+    /** Pauses or resumes playback (the app going to the background and back). */
+    fun setPlaying(playing: Boolean) {
+        // Posted after the player's creation, so it always finds the player.
+        mainHandler.post { player?.playWhenReady = playing }
+    }
+
     fun release() {
         mainHandler.post {
             player?.release()
