@@ -36,8 +36,11 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.ProcessLifecycleOwner
 import io.flutter.view.TextureRegistry
 import java.nio.ByteBuffer
+import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.roundToInt
 
 /**
@@ -175,7 +178,33 @@ class CameraPipeline(
     val textureId: Long get() = producer.id()
 
     private val renderer = GlRenderer(context, resolution, frameRate)
-    private val analysisExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+
+    // The CameraX analyzer only copies the frame, builds each consumer's input
+    // and hands it over; face landmarks, segmentation and hands then run in
+    // parallel on their own threads, so the mask no longer waits for the face
+    // (and the other way round). Each consumer is latest-wins: a frame that
+    // arrives while it is busy is skipped for it, never queued.
+    private val analysisExecutor: ExecutorService = singleThread("bg_camera-analysis")
+    private val faceExecutor: ExecutorService = singleThread("bg_camera-face")
+    private val segmentExecutor: ExecutorService = singleThread("bg_camera-segment")
+    private val handExecutor: ExecutorService = singleThread("bg_camera-hand")
+    private val faceBusy = AtomicBoolean(false)
+    private val segmentBusy = AtomicBoolean(false)
+    private val handBusy = AtomicBoolean(false)
+
+    // Double-buffered inputs: the analyzer draws into the buffer its consumer
+    // is not reading.
+    private val faceSlots = BitmapPair()
+    private val segmentSlots = BitmapPair()
+    private val handSlots = BitmapPair()
+
+    // Timings, logged every STATS_INTERVAL_NS (see [logTimings]).
+    private val faceStats = TimingStats()
+    private val segmentStats = TimingStats()
+    private val maskLatencyStats = TimingStats()
+    private val handStats = TimingStats()
+    private var statsFrames = 0 // Analyzer thread.
+    private var statsSinceNs = 0L // Analyzer thread.
     private var cameraProvider: ProcessCameraProvider? = null
     private var camera: Camera? = null
     private var front = true
@@ -183,28 +212,38 @@ class CameraPipeline(
     private var dualCameras: Map<Boolean, Camera> = emptyMap()
 
     @Volatile private var segmentationEnabled = false
+
+    // Segmentation thread only.
     private var segmenter: PersonSegmenter? = null
     private var segmenterUnavailable = false
+
+    // Analyzer thread only.
     private var analysisBitmap: Bitmap? = null
-    private var maskBitmap: Bitmap? = null
 
     // The last analysis geometry logged (size, rotation, crop), so it is logged once per change.
     private var loggedAnalysisGeometry: String? = null
 
     /** Looks for a hand in the analysed camera while on (see [setHandTracking]). */
     @Volatile private var handTracking = false
+
+    // Hand thread only.
     private var handTracker: HandTracker? = null
     private var handTrackerUnavailable = false
+
+    // Analyzer thread only.
     private var lastHandMs = 0L
 
     /** Face landmarks feed the engine beauty effects while any is active. */
     @Volatile private var faceNeeded = false
+
+    // Face thread only.
     private var faceTracker: LiveFaceTracker? = null
     private var faceTrackerUnavailable = false
-    private var faceBitmap: Bitmap? = null
+
+    // Analyzer thread only.
     private val cropPaint = Paint(Paint.FILTER_BITMAP_FLAG)
 
-    /** Gets each hand reading (42 numbers, x and y per joint) or null. Analysis thread. */
+    /** Gets each hand reading (42 numbers, x and y per joint) or null. Hand thread. */
     @Volatile var onHand: ((List<Double>?) -> Unit)? = null
 
     // Our own lifecycle stays RESUMED while the app is visible, so CameraX
@@ -213,7 +252,9 @@ class CameraPipeline(
     // the camera is closed on the process going to the background and
     // reopened when it returns. Main thread.
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var released = false
+
+    // Set on the main thread, read by the analysis threads (no new work after release).
+    @Volatile private var released = false
     private var inBackground = false
     private val processObserver =
         LifecycleEventObserver { _, event ->
@@ -375,15 +416,26 @@ class CameraPipeline(
         lifecycleRegistry.currentState = Lifecycle.State.DESTROYED
         cameraProvider?.unbindAll()
         handTracking = false
-        analysisExecutor.execute {
+        // Each model is closed on its own single thread, queued behind any
+        // inference still running there, so it is never closed under one.
+        // Work dispatched afterwards sees [released] and skips (or is rejected
+        // once the executor is shut down), so nothing re-creates a model.
+        segmentExecutor.execute {
             segmenter?.close()
             segmenter = null
-            handTracker?.close()
-            handTracker = null
+        }
+        faceExecutor.execute {
             faceTracker?.close()
             faceTracker = null
         }
+        handExecutor.execute {
+            handTracker?.close()
+            handTracker = null
+        }
         analysisExecutor.shutdown()
+        segmentExecutor.shutdown()
+        faceExecutor.shutdown()
+        handExecutor.shutdown()
         renderer.release()
         producer.release()
     }
@@ -559,42 +611,183 @@ class CameraPipeline(
         camera = dualCameras[front]
     }
 
+    /**
+     * CameraX analyzer: copies the frame, builds each active consumer's input
+     * (double-buffered), dispatches it to the consumer's thread and closes the
+     * image right away, so the camera never waits on an inference.
+     */
     private fun analyze(
         image: ImageProxy,
         mirror: Boolean,
-    ) = image.use {
-            val now = SystemClock.uptimeMillis()
-            val hands = handTracking && now - lastHandMs >= HAND_INTERVAL_MS
-            val face = faceNeeded
-            if (!segmentationEnabled && !hands && !face) return@use
-            try {
-                logAnalysisGeometry(it, mirror)
-                val bitmap = copyToBitmap(it)
-                if (hands) {
-                    lastHandMs = now
-                    trackHand(bitmap, it.imageInfo.rotationDegrees)
-                }
-                if (face) trackFace(bitmap, it.imageInfo.rotationDegrees, mirror, now)
-                if (!segmentationEnabled) return@use
-                val mask = segment(bitmap, it.imageInfo.rotationDegrees) ?: return@use
-                renderer.submitMask(mask)
-            } catch (e: Exception) {
-                Log.w(TAG, "Analysis failed", e)
-            }
+    ) {
+        val startNs = SystemClock.elapsedRealtimeNanos()
+        val arrivalMs = SystemClock.uptimeMillis()
+        val hands = handTracking && arrivalMs - lastHandMs >= HAND_INTERVAL_MS
+        val face = faceNeeded
+        val segment = segmentationEnabled
+        if (released || (!segment && !hands && !face)) {
+            // Idle: restart the timing window so the next log's fps is not diluted.
+            statsSinceNs = 0L
+            statsFrames = 0
+            return image.close()
         }
+        val rotation = image.imageInfo.rotationDegrees
+        // Capture time (sensor clock, ns) for MediaPipe's VIDEO timestamps.
+        val sensorMs = image.imageInfo.timestamp / 1_000_000
+        val frame =
+            try {
+                logAnalysisGeometry(image, mirror)
+                copyToBitmap(image)
+            } catch (e: Exception) {
+                Log.w(TAG, "Analysis copy failed", e)
+                null
+            } finally {
+                image.close()
+            }
+        if (frame != null) {
+            statsFrames++
+            if (hands && dispatchHand(frame, rotation)) lastHandMs = arrivalMs
+            if (face) dispatchFace(frame, rotation, mirror, sensorMs, arrivalMs)
+            if (segment) dispatchSegment(frame, rotation, startNs)
+        }
+        logTimings(startNs)
+    }
 
     /**
-     * Detects face landmarks on [frame] (sensor orientation) and hands them to
-     * the renderer. The frame is cropped upright like the person mask, but
-     * mirrored when [mirror]: GlRenderer draws the camera mirrored exactly
-     * when its stream is (the front camera), so the normalized landmarks are
-     * in preview space and land directly on the composited frame.
+     * Hands [work] the input [draw] wrote into a free buffer of [slots], on
+     * [executor], unless that consumer is still busy with an earlier frame
+     * (or both its buffers are taken): then the frame is skipped for it.
+     * Returns whether the work was dispatched. Analyzer thread.
      */
-    private fun trackFace(
+    private fun dispatch(
+        executor: ExecutorService,
+        busy: AtomicBoolean,
+        slots: BitmapPair,
+        stats: TimingStats,
+        width: Int,
+        height: Int,
+        draw: (Bitmap) -> Unit,
+        work: (Bitmap) -> Unit,
+    ): Boolean {
+        if (!busy.compareAndSet(false, true)) {
+            stats.skip()
+            return false
+        }
+        val slot = slots.acquire(width, height)
+        if (slot == null) {
+            busy.set(false)
+            stats.skip()
+            return false
+        }
+        return try {
+            draw(slot.bitmap)
+            executor.execute {
+                val workStartNs = SystemClock.elapsedRealtimeNanos()
+                try {
+                    if (!released) {
+                        work(slot.bitmap)
+                        stats.record(SystemClock.elapsedRealtimeNanos() - workStartNs)
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Analysis failed", e)
+                } finally {
+                    slots.release(slot)
+                    busy.set(false)
+                }
+            }
+            true
+        } catch (e: Exception) {
+            // Rejected after release(), or the draw failed.
+            if (e !is RejectedExecutionException) Log.w(TAG, "Analysis dispatch failed", e)
+            slots.release(slot)
+            busy.set(false)
+            false
+        }
+    }
+
+    /** HandTracker takes the whole frame in sensor orientation (it rotates via MediaPipe). */
+    private fun dispatchHand(
+        frame: Bitmap,
+        rotationDegrees: Int,
+    ) = dispatch(
+        handExecutor,
+        handBusy,
+        handSlots,
+        handStats,
+        frame.width,
+        frame.height,
+        draw = { Canvas(it).drawBitmap(frame, 0f, 0f, null) },
+        work = { trackHand(it, rotationDegrees) },
+    )
+
+    /**
+     * Face landmarks over the upright crop of the frame, mirrored when
+     * [mirror]: GlRenderer draws the camera mirrored exactly when its stream
+     * is (the front camera), so the normalized landmarks are in preview space
+     * and land directly on the composited frame.
+     */
+    private fun dispatchFace(
         frame: Bitmap,
         rotationDegrees: Int,
         mirror: Boolean,
-        timestampMs: Long,
+        sensorMs: Long,
+        arrivalMs: Long,
+    ) {
+        val crop = uprightCrop(frame, rotationDegrees, mirror)
+        dispatch(
+            faceExecutor,
+            faceBusy,
+            faceSlots,
+            faceStats,
+            crop.width,
+            crop.height,
+            draw = { Canvas(it).drawBitmap(frame, crop.matrix, cropPaint) },
+            work = { trackFace(it, sensorMs, arrivalMs) },
+        )
+    }
+
+    /**
+     * Person mask over the same upright crop as the composited frame,
+     * unmirrored: GlRenderer flips the mask to match however the camera ends
+     * up drawn, so it never has to guess the HAL's mirroring.
+     */
+    private fun dispatchSegment(
+        frame: Bitmap,
+        rotationDegrees: Int,
+        analysisStartNs: Long,
+    ) {
+        val crop = uprightCrop(frame, rotationDegrees, mirror = false)
+        dispatch(
+            segmentExecutor,
+            segmentBusy,
+            segmentSlots,
+            segmentStats,
+            crop.width,
+            crop.height,
+            draw = { Canvas(it).drawBitmap(frame, crop.matrix, cropPaint) },
+            work = { bitmap ->
+                segment(bitmap)?.let { mask ->
+                    renderer.submitMask(mask)
+                    maskLatencyStats.record(SystemClock.elapsedRealtimeNanos() - analysisStartNs)
+                }
+            },
+        )
+    }
+
+    /**
+     * Detects face landmarks on [crop] (upright, in preview space) and hands
+     * them to the renderer; every call is a fresh detection, so stale points
+     * are never re-stamped. Two clocks on purpose: MediaPipe gets the capture
+     * time [sensorMs] (VIDEO mode wants frame time, monotonic-guarded by
+     * LiveFaceTracker), while the renderer gets [arrivalMs], the frame's
+     * arrival on the uptime clock, because GlRenderer ages the landmarks
+     * against SystemClock.uptimeMillis() (FACE_MAX_AGE_MS). A null result
+     * (no face, or no landmarker) clears the face as before. Face thread.
+     */
+    private fun trackFace(
+        crop: Bitmap,
+        sensorMs: Long,
+        arrivalMs: Long,
     ) {
         if (faceTrackerUnavailable) return
         val tracker =
@@ -605,13 +798,29 @@ class CameraPipeline(
                 faceTrackerUnavailable = true
                 return
             }
-        val crop = uprightCrop(frame, rotationDegrees, mirror)
-        val bitmap =
-            faceBitmap?.takeIf { it.width == crop.width && it.height == crop.height }
-                ?: Bitmap.createBitmap(crop.width, crop.height, Bitmap.Config.ARGB_8888).also { faceBitmap = it }
-        Canvas(bitmap).drawBitmap(frame, crop.matrix, cropPaint)
-        val points = tracker.track(bitmap, timestampMs)
-        renderer.setFace(points?.copyOf(), tracker.yaw, timestampMs)
+        val points = tracker.track(crop, sensorMs)
+        renderer.setFace(points?.copyOf(), tracker.yaw, arrivalMs)
+    }
+
+    /** Logs the analysis timings every STATS_INTERVAL_NS while any consumer runs. Analyzer thread. */
+    private fun logTimings(nowNs: Long) {
+        if (statsSinceNs == 0L) {
+            statsSinceNs = nowNs
+            return
+        }
+        val elapsedNs = nowNs - statsSinceNs
+        if (elapsedNs < STATS_INTERVAL_NS) return
+        val fps = statsFrames * 1e9 / elapsedNs
+        statsFrames = 0
+        statsSinceNs = nowNs
+        val stats = listOf(faceStats, segmentStats, maskLatencyStats, handStats)
+        if (stats.all { it.isEmpty() }) return
+        Log.i(
+            TAG,
+            String.format(Locale.US, "analysis fps %.1f, ", fps) +
+                "face ${faceStats.drain()}, segment ${segmentStats.drain()}, " +
+                "mask latency ${maskLatencyStats.drain()}, hand ${handStats.drain()}",
+        )
     }
 
     /**
@@ -662,6 +871,7 @@ class CameraPipeline(
         Log.i(TAG, geometry)
     }
 
+    /** Hand thread. */
     private fun trackHand(
         frame: Bitmap,
         rotationDegrees: Int,
@@ -695,15 +905,8 @@ class CameraPipeline(
         return bitmap
     }
 
-    /**
-     * Segments [frame] (sensor orientation) over the same upright crop as the
-     * composited frame, unmirrored: GlRenderer flips the mask to match however
-     * the camera ends up drawn, so it never has to guess the HAL's mirroring.
-     */
-    private fun segment(
-        frame: Bitmap,
-        rotationDegrees: Int,
-    ): Mask? {
+    /** Segments [crop] (see [dispatchSegment]). Segmentation thread. */
+    private fun segment(crop: Bitmap): Mask? {
         if (segmenterUnavailable) return null
         val segmenter =
             segmenter ?: try {
@@ -714,12 +917,71 @@ class CameraPipeline(
                 segmenterUnavailable = true
                 return null
             }
-        val crop = uprightCrop(frame, rotationDegrees, mirror = false)
-        val bitmap =
-            maskBitmap?.takeIf { it.width == crop.width && it.height == crop.height }
-                ?: Bitmap.createBitmap(crop.width, crop.height, Bitmap.Config.ARGB_8888).also { maskBitmap = it }
-        Canvas(bitmap).drawBitmap(frame, crop.matrix, cropPaint)
-        return segmenter.segment(bitmap)
+        return segmenter.segment(crop)
+    }
+
+    /** Two reusable bitmaps; a buffer is handed out only while its consumer is not reading it. */
+    private class BitmapPair {
+        class Slot(
+            val index: Int,
+            val bitmap: Bitmap,
+        )
+
+        private val bitmaps = arrayOfNulls<Bitmap>(2)
+        private val inUse = arrayOf(AtomicBoolean(false), AtomicBoolean(false))
+        private var next = 0 // Analyzer thread.
+
+        /** A free buffer of [width]×[height] (re-created on a size change), or null if both are taken. Analyzer thread. */
+        fun acquire(
+            width: Int,
+            height: Int,
+        ): Slot? {
+            for (n in 0..1) {
+                val i = (next + n) % 2
+                if (!inUse[i].compareAndSet(false, true)) continue
+                next = 1 - i
+                val bitmap =
+                    bitmaps[i]?.takeIf { it.width == width && it.height == height }
+                        ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmaps[i] = it }
+                return Slot(i, bitmap)
+            }
+            return null
+        }
+
+        /** Any thread. */
+        fun release(slot: Slot) = inUse[slot.index].set(false)
+    }
+
+    /** Durations (or skips) recorded from any thread, summarized and reset by [drain]. */
+    private class TimingStats {
+        private var count = 0
+        private var totalNs = 0L
+        private var maxNs = 0L
+        private var skipped = 0
+
+        @Synchronized fun record(ns: Long) {
+            count++
+            totalNs += ns
+            if (ns > maxNs) maxNs = ns
+        }
+
+        @Synchronized fun skip() {
+            skipped++
+        }
+
+        @Synchronized fun isEmpty() = count == 0 && skipped == 0
+
+        /** "avg/max A/M ms (n N, skipped K)", then resets. */
+        @Synchronized fun drain(): String {
+            val avgMs = if (count > 0) totalNs / count / 1e6 else 0.0
+            val text =
+                String.format(Locale.US, "avg/max %.1f/%.1f ms (n %d, skipped %d)", avgMs, maxNs / 1e6, count, skipped)
+            count = 0
+            totalNs = 0L
+            maxNs = 0L
+            skipped = 0
+            return text
+        }
     }
 
     companion object {
@@ -731,6 +993,9 @@ class CameraPipeline(
         // About ten hand readings a second are enough for gestures.
         private const val HAND_INTERVAL_MS = 100L
 
+        // Analysis timing log period.
+        private const val STATS_INTERVAL_NS = 2_000_000_000L
+
         // Minimum time between two stall rebinds.
         private const val REBIND_BACKOFF_MS = 1000L
 
@@ -738,6 +1003,8 @@ class CameraPipeline(
         private val DUAL_PREVIEW_SIZE = Size(1920, 1080)
 
         private fun slotOf(front: Boolean) = if (front) 1 else 0
+
+        private fun singleThread(name: String): ExecutorService = Executors.newSingleThreadExecutor { Thread(it, name) }
 
         /**
          * Whether the device can stream a front and a back camera at once. The

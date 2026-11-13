@@ -100,6 +100,51 @@ void main() {
     expect(find.byKey(const Key('gestures')), findsNothing);
   });
 
+  InkWell dualPillInk(WidgetTester tester) => tester.widget<InkWell>(
+    find.descendant(
+      of: find.byKey(const Key('dual-cameras-pill')),
+      matching: find.byType(InkWell),
+    ),
+  );
+
+  Tooltip dualPillTooltip(WidgetTester tester) => tester.widget<Tooltip>(
+    find.descendant(
+      of: find.byKey(const Key('dual-cameras-pill')),
+      matching: find.byType(Tooltip),
+    ),
+  );
+
+  testWidgets('the dual cameras pill is disabled without support', (
+    tester,
+  ) async {
+    camera.dualSupported = false;
+    await pumpScreen(tester);
+    final l = AppLocalizations.of(
+      tester.element(find.byType(RecorderScreen)),
+    );
+
+    expect(find.byKey(const Key('dual-cameras-pill')), findsOneWidget);
+    expect(dualPillInk(tester).onTap, isNull);
+    expect(dualPillTooltip(tester).message, l.errorDualUnsupported);
+
+    await tester.tap(find.byKey(const Key('dual-cameras-pill')));
+    await tester.pumpAndSettle();
+    expect(find.text(l.errorDualUnsupported), findsNothing);
+    expect(camera.dualCalls, isEmpty);
+  });
+
+  testWidgets('the dual cameras pill is enabled with support', (tester) async {
+    camera.dualSupported = true;
+    await pumpScreen(tester);
+    final l = AppLocalizations.of(
+      tester.element(find.byType(RecorderScreen)),
+    );
+
+    expect(controller.preview, isNotNull);
+    expect(dualPillInk(tester).onTap, isNotNull);
+    expect(dualPillTooltip(tester).message, l.dualCamerasTooltip);
+  });
+
   testWidgets('the filters pill opens the filters sheet', (tester) async {
     await pumpScreen(tester);
     await tester.tap(find.byKey(const Key('open-filters-pill')));

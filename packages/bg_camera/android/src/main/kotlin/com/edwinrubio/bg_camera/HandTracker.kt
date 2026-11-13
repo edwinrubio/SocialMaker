@@ -15,7 +15,7 @@ import java.io.Closeable
  * Finds one hand with MediaPipe's hand landmarker on the CPU (the GPU path
  * fails on some devices, like the segmenter's did).
  *
- * Not thread-safe: use from the analysis thread only.
+ * Not thread-safe: use from one thread only (CameraPipeline's hand thread).
  */
 class HandTracker(
     context: Context,

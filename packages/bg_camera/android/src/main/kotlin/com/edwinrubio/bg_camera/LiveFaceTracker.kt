@@ -14,16 +14,16 @@ import kotlin.math.sqrt
 
 /**
  * MediaPipe face landmarks for the live pipeline: one FaceLandmarker in
- * VIDEO mode, largest face only, detecting on every other frame and reusing
- * the last result in between. Mirrors the iOS LiveFaceTracker. Analysis
- * thread only.
+ * VIDEO mode, largest face only, detecting on every call (like the iOS
+ * LiveFaceTracker): reusing a previous result would leave the makeup behind a
+ * moving face. Not thread-safe: use from one thread only (CameraPipeline's
+ * face thread).
  */
 class LiveFaceTracker(
     private val context: Context,
 ) : Closeable {
     private var landmarker: FaceLandmarker? = null
     private var failed = false
-    private var frameCount = 0
     private var lastTimestampMs = -1L
 
     /**
@@ -37,18 +37,21 @@ class LiveFaceTracker(
     var yaw: Float = 0f
         private set
 
-    /** Latest landmarks for [frame] (upright). Detects every other call. */
+    /**
+     * Detects the landmarks of [frame] (upright) and returns them, or null
+     * without a face (or a landmarker). [timestampMs] is the frame's capture
+     * time; VIDEO mode needs strictly increasing timestamps, so one that does
+     * not advance (camera switch, clock quirks) is nudged past the last.
+     */
     fun track(
         frame: Bitmap,
         timestampMs: Long,
     ): FloatArray? {
-        frameCount++
-        if (frameCount % 2 == 0) return points
-        if (timestampMs <= lastTimestampMs) return points
         val landmarker = makeLandmarker() ?: return null
-        lastTimestampMs = timestampMs
+        val timestamp = if (timestampMs > lastTimestampMs) timestampMs else lastTimestampMs + 1
+        lastTimestampMs = timestamp
         try {
-            val result = landmarker.detectForVideo(BitmapImageBuilder(frame).build(), timestampMs)
+            val result = landmarker.detectForVideo(BitmapImageBuilder(frame).build(), timestamp)
             val face = result.faceLandmarks().firstOrNull()
             points =
                 face?.let { landmarks ->

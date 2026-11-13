@@ -672,12 +672,19 @@ class _RecorderScreenState extends State<RecorderScreen>
                 ),
                 const SizedBox(width: 8),
                 _PillButton(
+                  key: const Key('dual-cameras-pill'),
                   icon: Icons.picture_in_picture_alt_outlined,
                   label: l.dualCameras,
-                  tooltip: l.dualCamerasTooltip,
+                  tooltip: c.dualSupported
+                      ? l.dualCamerasTooltip
+                      : l.errorDualUnsupported,
                   active: c.dualEnabled,
                   busy: c.switchingDual,
-                  onPressed: idle && c.preview != null && !c.switchingDual
+                  onPressed:
+                      c.dualSupported &&
+                          idle &&
+                          c.preview != null &&
+                          !c.switchingDual
                       ? c.toggleDual
                       : null,
                 ),

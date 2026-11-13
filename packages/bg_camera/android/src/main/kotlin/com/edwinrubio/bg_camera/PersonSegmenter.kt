@@ -10,6 +10,7 @@ import java.io.Closeable
 import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.FloatBuffer
 import java.nio.channels.FileChannel
 import kotlin.math.roundToInt
 
@@ -18,7 +19,8 @@ import kotlin.math.roundToInt
  * (MediaPipe Tasks post-processes with OpenGL, which fails on some GPUs and on
  * emulators.)
  *
- * Not thread-safe: use from the analysis thread only.
+ * Not thread-safe: use from one thread only (CameraPipeline's segmentation
+ * thread).
  */
 class PersonSegmenter(
     context: Context,
@@ -29,7 +31,14 @@ class PersonSegmenter(
     private val outputChannels: Int
     private val input: ByteBuffer
     private val output: ByteBuffer
+    private val inputFloats: FloatBuffer
+    private val outputFloats: FloatBuffer
     private val pixels: IntArray
+
+    // Packed on the JVM heap, then copied into the direct buffers in one bulk call.
+    private val inputArray: FloatArray
+    private val outputArray: FloatArray
+    private val maskArray: ByteArray
     private val modelBitmap: Bitmap
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
 
@@ -43,7 +52,9 @@ class PersonSegmenter(
                     it.map(FileChannel.MapMode.READ_ONLY, fd.startOffset, fd.declaredLength)
                 }
             }
-        interpreter = Interpreter(model, Interpreter.Options().setNumThreads(2))
+        // Half the cores (2..4): the face tracker and the GL thread run alongside.
+        val threads = minOf(4, Runtime.getRuntime().availableProcessors() / 2).coerceAtLeast(2)
+        interpreter = Interpreter(model, Interpreter.Options().setNumThreads(threads).setUseXNNPACK(true))
         // Input [1, height, width, 3] in 0..1; output [1, height, width, channels]
         // whose last channel is the person confidence.
         val inputShape = interpreter.getInputTensor(0).shape()
@@ -54,7 +65,12 @@ class PersonSegmenter(
         input = ByteBuffer.allocateDirect(inputWidth * inputHeight * 3 * 4).order(ByteOrder.nativeOrder())
         output =
             ByteBuffer.allocateDirect(inputWidth * inputHeight * outputChannels * 4).order(ByteOrder.nativeOrder())
+        inputFloats = input.asFloatBuffer()
+        outputFloats = output.asFloatBuffer()
         pixels = IntArray(inputWidth * inputHeight)
+        inputArray = FloatArray(inputWidth * inputHeight * 3)
+        outputArray = FloatArray(inputWidth * inputHeight * outputChannels)
+        maskArray = ByteArray(inputWidth * inputHeight)
         modelBitmap = Bitmap.createBitmap(inputWidth, inputHeight, Bitmap.Config.ARGB_8888)
         maskBytes = ByteBuffer.allocateDirect(inputWidth * inputHeight)
     }
@@ -73,23 +89,29 @@ class PersonSegmenter(
         Canvas(modelBitmap).drawBitmap(frame, matrix, paint)
 
         modelBitmap.getPixels(pixels, 0, inputWidth, 0, 0, inputWidth, inputHeight)
-        input.rewind()
+        val inv = 1f / 255f
+        var j = 0
         for (pixel in pixels) {
-            input.putFloat((pixel shr 16 and 0xFF) / 255f)
-            input.putFloat((pixel shr 8 and 0xFF) / 255f)
-            input.putFloat((pixel and 0xFF) / 255f)
+            inputArray[j] = (pixel shr 16 and 0xFF) * inv
+            inputArray[j + 1] = (pixel shr 8 and 0xFF) * inv
+            inputArray[j + 2] = (pixel and 0xFF) * inv
+            j += 3
         }
+        inputFloats.rewind()
+        inputFloats.put(inputArray)
         input.rewind()
         output.rewind()
         interpreter.run(input, output)
 
-        output.rewind()
-        val confidence = output.asFloatBuffer()
-        maskBytes.clear()
-        for (i in 0 until inputWidth * inputHeight) {
-            val person = confidence.get(i * outputChannels + outputChannels - 1)
-            maskBytes.put((person.coerceIn(0f, 1f) * 255f).roundToInt().toByte())
+        outputFloats.rewind()
+        outputFloats.get(outputArray)
+        var k = outputChannels - 1
+        for (i in maskArray.indices) {
+            maskArray[i] = (outputArray[k].coerceIn(0f, 1f) * 255f).roundToInt().toByte()
+            k += outputChannels
         }
+        maskBytes.clear()
+        maskBytes.put(maskArray)
         maskBytes.flip()
         return Mask(maskBytes, inputWidth, inputHeight)
     }
