@@ -24,6 +24,16 @@ final class SegmentWriter {
   private var wroteVideo = false
   /// Where the written audio ends; a later sample means audio was lost.
   private var audioEnd: CMTime?
+  /// The thumbnail is written from the first appended frame while recording,
+  /// so `finish` doesn't decode the finished .mp4 before answering.
+  /// `thumbnailLock` (not `lock`) guards the two fields below: the write
+  /// lands on a background queue and must never wait on the writer.
+  private let thumbnailLock = NSLock()
+  private var thumbnailURL: URL?
+  /// Set by `cancel` or a failed fragment; a write landing later deletes
+  /// its own file.
+  private var thumbnailDiscarded = false
+  private let thumbnailGroup = DispatchGroup()
 
   init(width: Int, height: Int, bitRate: Int) throws {
     let url = FileManager.default.temporaryDirectory
@@ -85,11 +95,48 @@ final class SegmentWriter {
     guard !wroteVideo || time > lastVideoTime else { return wroteVideo }
     if adaptor.append(buffer, withPresentationTime: time) {
       lastVideoTime = time
-      wroteVideo = true
+      if !wroteVideo {
+        wroteVideo = true
+        startThumbnail(from: buffer)
+      }
     } else {
       NSLog("bg_camera: video frame rejected: \(String(describing: writer.error))")
     }
     return wroteVideo
+  }
+
+  /// Copies [buffer] (already upright and mirrored) on the caller's thread,
+  /// so the pool can reuse it, then encodes the JPEG off the frame queue.
+  private func startThumbnail(from buffer: CVPixelBuffer) {
+    thumbnailGroup.enter()
+    guard let image = ImageWriting.cgImage(from: buffer) else {
+      thumbnailGroup.leave()
+      return
+    }
+    let url = Self.thumbnailURL(for: writer.outputURL)
+    DispatchQueue.global(qos: .utility).async { [self] in
+      let written = ImageWriting.writeThumbnail(image, to: url)
+      thumbnailLock.lock()
+      if thumbnailDiscarded {
+        try? FileManager.default.removeItem(at: url)
+      } else {
+        thumbnailURL = written
+      }
+      thumbnailLock.unlock()
+      thumbnailGroup.leave()
+    }
+  }
+
+  private static func thumbnailURL(for video: URL) -> URL {
+    video.deletingPathExtension().appendingPathExtension("jpg")
+  }
+
+  private func discardThumbnail() {
+    thumbnailLock.lock()
+    thumbnailDiscarded = true
+    thumbnailURL = nil
+    thumbnailLock.unlock()
+    try? FileManager.default.removeItem(at: Self.thumbnailURL(for: writer.outputURL))
   }
 
   func appendAudio(_ sample: CMSampleBuffer) {
@@ -162,19 +209,35 @@ final class SegmentWriter {
     videoInput.markAsFinished()
     audioInput.markAsFinished()
     writer.endSession(atSourceTime: lastVideoTime)
-    writer.finishWriting { [writer] in
+    // Runs in AVFoundation's completion, outside `lock`, so waiting on the
+    // thumbnail never blocks the frame or audio queues.
+    writer.finishWriting { [self, writer] in
       if writer.status == .completed {
-        let thumbnail = Self.writeThumbnail(for: writer.outputURL)
+        let thumbnail: URL?
+        switch thumbnailGroup.wait(timeout: .now() + .milliseconds(300)) {
+        case .success:
+          thumbnailLock.lock()
+          thumbnail = thumbnailURL
+          thumbnailLock.unlock()
+        case .timedOut:
+          // Still pass the expected path: the JPEG lands milliseconds later
+          // and the strip loads thumbnails by path, so answering now beats
+          // holding the fragment back.
+          thumbnail = Self.thumbnailURL(for: writer.outputURL)
+        }
         completion(
           .success(RecordedSegment(url: writer.outputURL, durationMs: durationMs, thumbnailURL: thumbnail)))
       } else {
         NSLog("bg_camera: segment failed: \(String(describing: writer.error))")
+        discardThumbnail()
         completion(.failure(writer.error ?? CameraError.notRecording))
       }
     }
   }
 
-  /// Saves the first frame next to the video as a small JPEG.
+  /// Saves the first frame next to the video as a small JPEG. Decodes the
+  /// file, so it suits finished videos (imports, retouches); live
+  /// recordings take theirs from the first appended frame instead.
   static func writeThumbnail(for video: URL) -> URL? {
     let generator = AVAssetImageGenerator(asset: AVURLAsset(url: video))
     generator.appliesPreferredTrackTransform = true
@@ -191,5 +254,6 @@ final class SegmentWriter {
     defer { lock.unlock() }
     writer.cancelWriting()
     try? FileManager.default.removeItem(at: writer.outputURL)
+    discardThumbnail()
   }
 }

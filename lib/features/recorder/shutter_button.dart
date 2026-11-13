@@ -30,8 +30,22 @@ class _ShutterButtonState extends State<ShutterButton> {
     if (widget.enabled) widget.onCapture();
   }
 
+  // Releasing is always allowed: the button can be disabled while the finger
+  // is still down (a countdown or the 👌 sign fires a photo), and the disc
+  // must not stay dipped.
   void _press(bool pressed) {
-    if (_active && pressed != _pressed) setState(() => _pressed = pressed);
+    if (pressed && !_active) return;
+    if (pressed != _pressed) setState(() => _pressed = pressed);
+  }
+
+  @override
+  void didUpdateWidget(ShutterButton oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Disabled mid-press: let the disc go back up right away instead of
+    // waiting for the release.
+    if (oldWidget.enabled && !widget.enabled && _pressed) {
+      setState(() => _pressed = false);
+    }
   }
 
   @override

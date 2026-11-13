@@ -13,6 +13,7 @@ enum CameraError: LocalizedError {
   case noFrame
   case badImage
   case recordStartTimeout
+  case cannotWriteImage
 
   var errorDescription: String? {
     switch self {
@@ -24,6 +25,7 @@ enum CameraError: LocalizedError {
     case .noFrame: return "No camera frame yet"
     case .badImage: return "Cannot decode the image"
     case .recordStartTimeout: return "The camera produced no frame to start the recording"
+    case .cannotWriteImage: return "Cannot write the image"
     }
   }
 }
@@ -683,7 +685,11 @@ final class CameraPipeline: NSObject, FlutterTexture,
   }
 
   func stopSegment(completion: @escaping (Result<RecordedSegment, Error>) -> Void) {
+    // Timed so a late fragment in the strip can be blamed on the frame queue
+    // (beauty load) or on the encoder flush.
+    let requested = CFAbsoluteTimeGetCurrent()
     queue.async {
+      let dequeued = CFAbsoluteTimeGetCurrent()
       if let pending = self.pendingStart {
         self.pendingStart = nil
         pending(.failure(CameraError.notRecording))
@@ -693,53 +699,96 @@ final class CameraPipeline: NSObject, FlutterTexture,
         return
       }
       self.writer = nil
-      writer.finish(completion: completion)
+      writer.finish { outcome in
+        let done = CFAbsoluteTimeGetCurrent()
+        NSLog(
+          "bg_camera: segment finished in %d ms (queue wait %d ms, flush %d ms)",
+          Int((done - requested) * 1000), Int((dequeued - requested) * 1000),
+          Int((done - dequeued) * 1000))
+        completion(outcome)
+      }
     }
   }
 
   /// Writes the latest composited frame (background and picture in picture
   /// included, already upright and mirrored) as a JPEG at the pipeline's
-  /// full resolution. Runs on `queue`, so it never races `process`.
+  /// full resolution. Reads `latestBuffer` under `latestLock` (which
+  /// `process` also takes) instead of hopping through `queue`: under live
+  /// beauty the frame queue is backed up and the shutter would wait on it.
   func takePhoto(completion: @escaping (Result<CapturedPhoto, Error>) -> Void) {
-    queue.async {
-      self.latestLock.lock()
-      let buffer = self.latestBuffer
-      self.latestLock.unlock()
-      guard let buffer else {
-        completion(.failure(CameraError.noFrame))
-        return
-      }
-      // Encoding a 4K JPEG takes long enough to drop frames, so it runs off
-      // the frame queue. Holding the buffer keeps the pool from reusing it.
-      // The user is waiting at the shutter: at .utility the live beauty load
-      // starves this for seconds.
-      let context = self.ciContext
-      DispatchQueue.global(qos: .userInitiated).async {
-        let image = CIImage(cvPixelBuffer: buffer)
-        let colorSpace = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
-        do {
-          // Photos persist across launches until the user saves or deletes
-          // them, so they live outside `tmp`, which the system purges.
-          let directory = try Self.photosDirectory()
-          // Epoch milliseconds first so sorting by name keeps capture order.
-          let millis = Int64(Date().timeIntervalSince1970 * 1000)
-          let base = "photo_\(millis)_\(Int.random(in: 0..<1_000_000))"
-          let url = directory.appendingPathComponent("\(base).jpg")
+    let start = CFAbsoluteTimeGetCurrent()
+    latestLock.lock()
+    let buffer = latestBuffer
+    latestLock.unlock()
+    guard let buffer else {
+      completion(.failure(CameraError.noFrame))
+      return
+    }
+    // Encoding a 4K JPEG takes long enough to drop frames, so it runs off
+    // the frame queue. Holding the buffer keeps the pool from reusing it.
+    // The user is waiting at the shutter: at .utility the live beauty load
+    // starves this for seconds.
+    DispatchQueue.global(qos: .userInitiated).async {
+      do {
+        // Photos persist across launches until the user saves or deletes
+        // them, so they live outside `tmp`, which the system purges.
+        let directory = try Self.photosDirectory()
+        // Epoch milliseconds first so sorting by name keeps capture order.
+        let millis = Int64(Date().timeIntervalSince1970 * 1000)
+        let base = "photo_\(millis)_\(Int.random(in: 0..<1_000_000))"
+        let url = directory.appendingPathComponent("\(base).jpg")
+        let thumbnailURL = directory.appendingPathComponent("\(base)_thumb.jpg")
+        let thumbnail: URL?
+        let size: (width: Int, height: Int)
+        // CPU copy + ImageIO: the shared `ciContext` is saturated by the live
+        // beauty rendering, and encoding through it took seconds.
+        if let image = ImageWriting.cgImage(from: buffer) {
+          try Self.writeAtomically(to: url) { partial in
+            try ImageWriting.writeJPEG(image, to: partial, quality: Self.photoQuality)
+          }
+          // Atomic like the photo; a missing thumbnail is tolerated.
+          do {
+            try Self.writeAtomically(to: thumbnailURL) { partial in
+              guard
+                ImageWriting.writeThumbnail(
+                  image, to: partial, longestSide: Self.photoThumbnailSize,
+                  quality: Self.photoThumbnailQuality) != nil
+              else { throw CameraError.cannotWriteImage }
+            }
+            thumbnail = thumbnailURL
+          } catch {
+            thumbnail = nil
+          }
+          size = (image.width, image.height)
+        } else {
+          // Unusual pixel format: fall back to Core Image, on a context of
+          // its own so it never queues behind the live frames.
+          let image = CIImage(cvPixelBuffer: buffer)
+          let colorSpace = image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+          let context = Self.photoContext
           try Self.writeAtomically(to: url) { partial in
             try context.writeJPEGRepresentation(
               of: image, to: partial, colorSpace: colorSpace,
               options: [Self.jpegQualityKey: Self.photoQuality])
           }
-          let thumbnail = Self.writePhotoThumbnail(
-            of: image, to: directory.appendingPathComponent("\(base)_thumb.jpg"),
-            colorSpace: colorSpace, context: context)
-          completion(.success(CapturedPhoto(url: url, thumbnailURL: thumbnail)))
-        } catch {
-          completion(.failure(error))
+          thumbnail = Self.writePhotoThumbnail(
+            of: image, to: thumbnailURL, colorSpace: colorSpace, context: context)
+          size = (Int(image.extent.width), Int(image.extent.height))
         }
+        NSLog(
+          "bg_camera: photo encoded in %d ms (%dx%d)",
+          Int((CFAbsoluteTimeGetCurrent() - start) * 1000), size.width, size.height)
+        completion(.success(CapturedPhoto(url: url, thumbnailURL: thumbnail)))
+      } catch {
+        completion(.failure(error))
       }
     }
   }
+
+  /// Core Image context for the rare photo `ImageWriting` cannot convert.
+  /// Never `ciContext`: that one renders the live frames. A static `let` is
+  /// created lazily and thread-safely, unlike a `lazy var` read off-queue.
+  private static let photoContext = CIContext()
 
   /// Replaces the photo at [url] with the encoded image [data] (the beauty
   /// editor's PNG), re-encoded as a JPEG written atomically over the same
