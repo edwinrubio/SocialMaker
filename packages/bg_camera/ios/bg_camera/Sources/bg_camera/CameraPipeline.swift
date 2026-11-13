@@ -228,6 +228,96 @@ final class CameraPipeline: NSObject, FlutterTexture,
   /// encoder for a pipeline that is gone. On `queue`.
   private var stopped = false
 
+  // MARK: - Control mailbox
+
+  /// Public-API work waiting to run on `queue`. A saturated frame queue
+  /// starved blocks enqueued from other threads for tens of seconds (a
+  /// stop waited 28 s on a 15 s beauty take): AVFoundation's delivery queue
+  /// targets ours and keeps winning. So `process()` drains this mailbox on
+  /// every frame, and a plain async covers an idle queue.
+  private let controlLock = NSLock()
+  private var control: [() -> Void] = []
+  private static let queueKey = DispatchSpecificKey<Void>()
+  /// True while `process()` drains the mailbox, for the diagnostics log. On `queue`.
+  private var drainingFromFrame = false
+
+  /// Runs [work] on `queue` at the first opportunity: the next frame's
+  /// `process()` drains the mailbox, and a plain async covers an idle queue.
+  /// Needed because a saturated frame queue starves blocks enqueued from
+  /// other threads for tens of seconds (28 s observed on a 15 s take).
+  private func onQueue(_ work: @escaping () -> Void) {
+    controlLock.lock()
+    control.append(work)
+    controlLock.unlock()
+    // A no-op if a frame got there first.
+    queue.async { self.drainControl() }
+  }
+
+  /// Runs every pending block in order, including ones they enqueue. The
+  /// lock is never held while a block runs, so blocks may call `onQueue`.
+  /// On `queue`.
+  private func drainControl() {
+    while true {
+      controlLock.lock()
+      guard !control.isEmpty else {
+        controlLock.unlock()
+        return
+      }
+      let work = control.removeFirst()
+      controlLock.unlock()
+      work()
+    }
+  }
+
+  /// On `queue`, from `process()`.
+  private func drainControlFromFrame() {
+    drainingFromFrame = true
+    drainControl()
+    drainingFromFrame = false
+  }
+
+  /// Session-level ops in flight; frames skip all work while any is (see
+  /// `onQueuePausingFrames`). On `queue`.
+  private var framesPaused = 0
+
+  /// Two-phase path for work that reconfigures the session or a device's
+  /// inputs/outputs, which must not run inside a capture callback (where a
+  /// frame drain would put it). Phase one, via the mailbox, pauses frames:
+  /// each then costs microseconds, the delivery queue gets idle gaps, and
+  /// the plain async of phase two runs within about a frame. A counter, so
+  /// overlapping ops don't resume frames under each other.
+  private func onQueuePausingFrames(_ name: String, _ work: @escaping () -> Void) {
+    onQueue {
+      self.framesPaused += 1
+      DiagnosticLog.log("frames paused for \(name)")
+    }
+    let requested = CFAbsoluteTimeGetCurrent()
+    queue.async {
+      work()
+      self.framesPaused -= 1
+      DiagnosticLog.log(
+        "frames resumed after \(name) "
+          + "(\(Int((CFAbsoluteTimeGetCurrent() - requested) * 1000)) ms since request)")
+    }
+  }
+
+  /// Synchronous `onQueue` for getters and `stop()`. Inline when already on
+  /// `queue` (including AVFoundation's delivery queue, which targets it),
+  /// where waiting would deadlock.
+  private func syncOnQueue<T>(_ work: () -> T) -> T {
+    if DispatchQueue.getSpecific(key: Self.queueKey) != nil { return work() }
+    return withoutActuallyEscaping(work) { work in
+      var result: T?
+      let done = DispatchSemaphore(value: 0)
+      onQueue {
+        result = work()
+        done.signal()
+      }
+      done.wait()
+      return result!
+    }
+  }
+
   /// Per-second frame stats for the diagnostics log; touched on `queue` only
   /// (`process` and the drop callback both run there), so no locking.
   private struct FrameStats {
@@ -252,8 +342,8 @@ final class CameraPipeline: NSObject, FlutterTexture,
 
   private var _background: BackgroundSource?
   var background: BackgroundSource? {
-    get { queue.sync { _background } }
-    set { queue.async { self._background = newValue } }
+    get { syncOnQueue { _background } }
+    set { onQueue { self._background = newValue } }
   }
 
   /// Downscaled composited frames for Dart's live beauty overlay. The
@@ -261,8 +351,8 @@ final class CameraPipeline: NSObject, FlutterTexture,
   var onPreviewFrame: (([String: Any]) -> Void)?
   private var _previewFrames = false
   var previewFrames: Bool {
-    get { queue.sync { _previewFrames } }
-    set { queue.async { self._previewFrames = newValue } }
+    get { syncOnQueue { _previewFrames } }
+    set { onQueue { self._previewFrames = newValue } }
   }
   /// Longest side of the frames sent to Dart: the engine's speed caps it,
   /// but below ~768 the upscaled overlay looks visibly soft on the screen.
@@ -279,7 +369,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
   private var _engineParams: [String: Double] = [:]
   private var _makeupColors: [String: UInt32] = [:]
   func setEngineBeauty(params: [String: Double], colors: [String: UInt32]) {
-    queue.async {
+    onQueue {
       self._engineParams = params
       self._makeupColors = colors
       self.updateBeautyCap()
@@ -294,9 +384,9 @@ final class CameraPipeline: NSObject, FlutterTexture,
   private var _beauty = BeautySettings.identity
   /// Applied to the front camera only, before the background is replaced.
   var beauty: BeautySettings {
-    get { queue.sync { _beauty } }
+    get { syncOnQueue { _beauty } }
     set {
-      queue.async {
+      onQueue {
         self._beauty = newValue
         self.updateBeautyCap()
       }
@@ -308,6 +398,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
     self.resolution = resolution
     self.frameRate = frameRate
     super.init()
+    queue.setSpecific(key: Self.queueKey, value: ())
     makeOutputs()
     // 4K with effects heats the device up; capping the frame rate under
     // thermal pressure keeps the preview fluid instead of stuttering.
@@ -360,7 +451,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
 
     textureId = textures.register(self)
     observeSession()
-    queue.async { self.session.startRunning() }
+    onQueuePausingFrames("session start") { self.session.startRunning() }
   }
 
   /// How many times in a row the session died without a healthy stretch;
@@ -386,7 +477,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
       ) { [weak self] _ in
         NSLog("bg_camera: session interruption ended")
         guard let self else { return }
-        self.queue.async {
+        self.onQueuePausingFrames("interruption ended") {
           self.sessionRestarts = 0
           if !self.session.isRunning { self.session.startRunning() }
         }
@@ -395,14 +486,14 @@ final class CameraPipeline: NSObject, FlutterTexture,
         forName: AVCaptureSession.wasInterruptedNotification, object: session, queue: nil
       ) { [weak self] note in
         NSLog("bg_camera: session interrupted: \(String(describing: note.userInfo))")
-        self?.queue.async { self?.dropPreparedWriter(reason: "session interrupted") }
+        self?.onQueue { self?.dropPreparedWriter(reason: "session interrupted") }
         // A phone call owns the audio hardware; capturing audio tied to the
         // call's clock makes the whole video stutter. Let the microphone go
         // (the poller brings it back once the call ends).
         let reason = (note.userInfo?[AVCaptureSessionInterruptionReasonKey] as? Int)
           .flatMap(AVCaptureSession.InterruptionReason.init)
         if reason == .audioDeviceInUseByAnotherClient {
-          self?.queue.async {
+          self?.onQueuePausingFrames("mic detach (interrupted)") {
             guard let self, !self.micDetached else { return }
             self.detachMic()
           }
@@ -413,7 +504,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
       NotificationCenter.default.addObserver(
         forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: nil
       ) { [weak self] _ in
-        self?.queue.async { self?.dropPreparedWriter(reason: "app in background") }
+        self?.onQueue { self?.dropPreparedWriter(reason: "app in background") }
       },
       NotificationCenter.default.addObserver(
         forName: AVAudioSession.interruptionNotification,
@@ -425,7 +516,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
           .flatMap(AVAudioSession.InterruptionType.init)
         guard type == .began else { return }
         NSLog("bg_camera: audio session interrupted (call?); detaching the microphone")
-        self?.queue.async {
+        self?.onQueuePausingFrames("mic detach (audio interruption)") {
           guard let self, !self.micDetached else { return }
           self.detachMic()
         }
@@ -436,7 +527,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
   /// Restarts a session the system stopped, waiting 1, 2, 4... up to 8
   /// seconds while the cause (say, another app on the microphone) persists.
   private func restartSession() {
-    queue.async {
+    onQueuePausingFrames("session restart") {
       self.sessionRestarts += 1
       // Three strikes: the microphone is being held by something with
       // higher priority ('!pri' kills the whole session), so give it up and
@@ -547,6 +638,12 @@ final class CameraPipeline: NSObject, FlutterTexture,
       NotificationCenter.default.removeObserver(thermalObserver)
       self.thermalObserver = nil
     }
+    // Two-phase like `onQueuePausingFrames`, but synchronous; frames never
+    // resume (`stopped` keeps them skipped). Never called on `queue`.
+    onQueue {
+      self.framesPaused += 1
+      DiagnosticLog.log("frames paused for stop")
+    }
     queue.sync {
       #if targetEnvironment(simulator)
         simulatorFeed?.stop()
@@ -573,7 +670,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
   /// Works while recording. In dual mode it swaps the main and the
   /// picture-in-picture cameras.
   func switchCamera() {
-    queue.async {
+    onQueuePausingFrames("camera switch") {
       self.applyTorch(false)
       let next: AVCaptureDevice.Position = self.position == .front ? .back : .front
       if self.dual {
@@ -600,14 +697,14 @@ final class CameraPipeline: NSObject, FlutterTexture,
   /// on `queue`, after any start or switch in progress, without blocking
   /// the caller.
   func torchAvailable(_ completion: @escaping (Bool) -> Void) {
-    queue.async {
+    onQueue {
       completion(self.cameraInputs[self.position]?.device.isTorchModeSupported(.on) ?? false)
     }
   }
 
   /// Turns the main camera's torch on or off; nothing without one.
   func setTorch(_ on: Bool) {
-    queue.async { self.applyTorch(on) }
+    onQueue { self.applyTorch(on) }
   }
 
   /// On `queue`.
@@ -621,7 +718,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
   }
 
   func setHandTracking(_ enabled: Bool) {
-    queue.async {
+    onQueue {
       self.handTracking = enabled
       if !enabled { self.hands.reset() }
     }
@@ -629,7 +726,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
 
   /// [fraction] 0...1 over the useful zoom range (capped at 10×).
   func setZoom(_ fraction: Double) {
-    queue.async {
+    onQueue {
       guard let device = self.cameraInputs[self.position]?.device,
         (try? device.lockForConfiguration()) != nil
       else {
@@ -643,7 +740,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
 
   /// Rebuilds the capture session with one or both cameras. Not while recording.
   func setDual(_ enabled: Bool, completion: @escaping (Error?) -> Void) {
-    queue.async {
+    onQueuePausingFrames("dual mode") {
       guard enabled != self.dual else { return completion(nil) }
       #if targetEnvironment(simulator)
         if self.simulatorFeed != nil {
@@ -689,7 +786,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
 
   /// [rect]: fractions of the frame, top-left origin.
   func setPictureInPicture(_ rect: CGRect) {
-    queue.async { self.pipRect = rect }
+    onQueue { self.pipRect = rect }
   }
 
   /// Answers only once the first frame has been handed to the writer (or the
@@ -697,7 +794,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
   func startSegment(completion: @escaping (Result<Void, Error>) -> Void) {
     // Logged before the hop so the file separates the call from the queue wait.
     DiagnosticLog.log("segment start: entry (main thread: \(Thread.isMainThread))")
-    queue.async {
+    onQueue {
       if self.writer != nil || self.pendingStart != nil {
         completion(.failure(CameraError.alreadyRecording))
         return
@@ -710,7 +807,8 @@ final class CameraPipeline: NSObject, FlutterTexture,
       DiagnosticLog.log(
         "segment start requested (\(self.outputWidth)x\(self.outputHeight) @\(self.effectiveFrameRate)fps, "
           + "beautyCap \(self.beautyCap.map(String.init) ?? "none"), "
-          + "thermalCap \(self.thermalCap.map(String.init) ?? "none"))")
+          + "thermalCap \(self.thermalCap.map(String.init) ?? "none"), "
+          + "via \(self.drainingFromFrame ? "frame" : "async"))")
       // Heavy looks slow frames down; a stalled session would otherwise
       // leave the caller "recording" forever.
       self.queue.asyncAfter(deadline: .now() + 2) {
@@ -764,7 +862,9 @@ final class CameraPipeline: NSObject, FlutterTexture,
       let outcome = Result {
         try SegmentWriter(width: spec.width, height: spec.height, bitRate: spec.bitRate)
       }
-      self.queue.async {
+      // A start is waiting on this hop: a plain async would sit behind the
+      // frames for seconds.
+      self.onQueue {
         guard generation == self.startGeneration, self.pendingStart != nil else {
           // Stopped or timed out while the writer was being built.
           if case .success(let writer) = outcome { writer.cancel() }
@@ -803,7 +903,8 @@ final class CameraPipeline: NSObject, FlutterTexture,
       let outcome = Result {
         try SegmentWriter(width: spec.width, height: spec.height, bitRate: spec.bitRate)
       }
-      self.queue.async {
+      // A start may be waiting on this hop (see `startAwaitsPrepared`).
+      self.onQueue {
         guard token == self.prepareToken else {
           // Discarded (stop) while it was being built.
           if case .success(let writer) = outcome { writer.cancel() }
@@ -873,7 +974,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
     // (beauty load) or on the encoder flush.
     let requested = CFAbsoluteTimeGetCurrent()
     DiagnosticLog.log("segment stop: entry (main thread: \(Thread.isMainThread))")
-    queue.async {
+    onQueue {
       let dequeued = CFAbsoluteTimeGetCurrent()
       if let pending = self.pendingStart {
         self.pendingStart = nil
@@ -884,7 +985,8 @@ final class CameraPipeline: NSObject, FlutterTexture,
         return
       }
       self.writer = nil
-      DiagnosticLog.log("segment stop requested: \(writer.stats)")
+      DiagnosticLog.log(
+        "segment stop requested via \(self.drainingFromFrame ? "frame" : "async"): \(writer.stats)")
       writer.finish { outcome in
         let done = CFAbsoluteTimeGetCurrent()
         let result: String
@@ -1131,7 +1233,11 @@ final class CameraPipeline: NSObject, FlutterTexture,
   private func process(_ cameraBuffer: CVPixelBuffer, at time: CMTime) {
     let began = CFAbsoluteTimeGetCurrent()
     defer { recordFrameStats(since: began) }
-    if handTracking { hands.track(cameraBuffer, on: queue) }
+    drainControlFromFrame()
+    // Stopped: nothing may reach a texture being unregistered. Paused: a
+    // session op waits for the idle gaps this early return leaves.
+    if stopped || framesPaused > 0 { return }
+    if handTracking { hands.track(cameraBuffer, hop: onQueue) }
     if _beauty.smoothing > 0 || engineFaceWork, time.isNumeric {
       // The landmarker does not need 4K input; feeding it a small copy keeps
       // the neural engine free for Vision's person segmentation (otherwise
@@ -1164,6 +1270,9 @@ final class CameraPipeline: NSObject, FlutterTexture,
           + "\(Int((CFAbsoluteTimeGetCurrent() - startRequestedAt) * 1000)) ms after request")
       pending(.success(()))
     }
+    // A stop tapped during this (up to ~50 ms) frame should not wait for
+    // the next one; after the confirmation, so a start lands before it.
+    drainControlFromFrame()
   }
 
   /// Adds one `process` call to the per-second stats and logs them about
@@ -1311,7 +1420,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
       simulatorFeed = feed
 
       textureId = textures.register(self)
-      queue.async { feed.start() }
+      onQueue { feed.start() }
     }
   #endif
 
@@ -1391,7 +1500,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
 
   private func updateThermalCap() {
     let state = ProcessInfo.processInfo.thermalState
-    queue.async { [weak self] in
+    onQueue { [weak self] in
       guard let self else { return }
       let cap: Int? = (state == .serious || state == .critical) ? 30 : nil
       guard cap != self.thermalCap else { return }
@@ -1621,11 +1730,11 @@ final class CameraPipeline: NSObject, FlutterTexture,
     // Vision only needs a small input; the copy is made just when a new run
     // starts (the previous run has released the scratch by then).
     if isWindow {
-      return windowMasks.mask(on: queue) {
+      return windowMasks.mask(hop: onQueue) {
         self.downscaled(cameraBuffer, into: &self.windowSegmentationScratch)
       }
     }
-    return mainMasks.mask(on: queue) {
+    return mainMasks.mask(hop: onQueue) {
       self.downscaled(cameraBuffer, into: &self.mainSegmentationScratch)
     }
   }
@@ -1743,7 +1852,11 @@ private final class LatestMask {
   /// Starts segmenting a new frame unless one is already being segmented,
   /// and returns the latest finished mask. [input] is evaluated only when a
   /// run starts, so it may reuse a scratch buffer. Always called on [queue].
-  func mask(on queue: DispatchQueue, input: () -> CVPixelBuffer) -> CVPixelBuffer? {
+  /// [hop] runs a block back on the caller's queue (the pipeline's
+  /// `onQueue`, which a saturated frame queue cannot starve).
+  func mask(
+    hop: @escaping (@escaping () -> Void) -> Void, input: () -> CVPixelBuffer
+  ) -> CVPixelBuffer? {
     if !segmenting {
       segmenting = true
       let started = generation
@@ -1761,7 +1874,7 @@ private final class LatestMask {
           // turn the background effect off.
           NSLog("bg_camera: person segmentation failed: \(error)")
         }
-        queue.async {
+        hop {
           self.segmenting = false
           guard started == self.generation else { return }
           // A failed run keeps the previous mask: a slightly stale person
@@ -1807,8 +1920,8 @@ private final class HandTracker {
   ]
 
   /// Looks at [buffer] unless the last look is recent or still running.
-  /// Always called on [queue].
-  func track(_ buffer: CVPixelBuffer, on queue: DispatchQueue) {
+  /// Always called on the caller's queue; [hop] runs a block back on it.
+  func track(_ buffer: CVPixelBuffer, hop: @escaping (@escaping () -> Void) -> Void) {
     let now = CACurrentMediaTime()
     guard !busy, now - lastRun >= Self.interval else { return }
     busy = true
@@ -1817,7 +1930,7 @@ private final class HandTracker {
     visionQueue.async { [request] in
       try? VNImageRequestHandler(cvPixelBuffer: buffer).perform([request])
       let reading = request.results?.first.flatMap(Self.reading)
-      queue.async {
+      hop {
         self.busy = false
         guard started == self.generation, let onHand = self.onHand else { return }
         DispatchQueue.main.async { onHand(reading) }
