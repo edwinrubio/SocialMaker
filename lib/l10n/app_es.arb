@@ -222,5 +222,6 @@
   "beautyPersistTitle": "Mantener belleza entre sesiones",
   "beautyPersistHint": "Apagado: los filtros y el maquillaje empiezan limpios en cada inicio.",
   "teleprompterScreenMode": "Modo pantalla",
-  "teleprompterInvertColors": "Invertir colores"
+  "teleprompterInvertColors": "Invertir colores",
+  "teleprompterHide": "Ocultar teleprompter"
 }

@@ -382,5 +382,6 @@
   "beautyPersistTitle": "Keep beauty between sessions",
   "beautyPersistHint": "Off: filters and makeup start clean on every launch.",
   "teleprompterScreenMode": "Screen mode",
-  "teleprompterInvertColors": "Invert colors"
+  "teleprompterInvertColors": "Invert colors",
+  "teleprompterHide": "Hide teleprompter"
 }

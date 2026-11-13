@@ -67,6 +67,9 @@ void main() {
     expect(controller.prompterScreenActive, isTrue);
     expect(controller.teleprompterVisible, isTrue);
     expect(find.textContaining('One line.'), findsOneWidget);
+    // Hiding would leave a blank screen; the close button leaves instead.
+    expect(find.byKey(const Key('teleprompter-hide')), findsNothing);
+    expect(find.byKey(const Key('prompter-close')), findsOneWidget);
 
     // Photo mode would normally hide the prompter; the screen mode doesn't.
     await controller.setCaptureMode(CaptureMode.photo);

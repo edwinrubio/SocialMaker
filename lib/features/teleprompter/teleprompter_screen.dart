@@ -64,6 +64,8 @@ class _TeleprompterScreenState extends State<TeleprompterScreen> {
                   controller: _c,
                   style: style,
                   onOpenScripts: _openScripts,
+                  // Hiding here would leave a blank screen; close leaves.
+                  showHideButton: false,
                 ),
                 Positioned(
                   left: 4,

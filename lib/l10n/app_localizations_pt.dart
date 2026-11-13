@@ -766,4 +766,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get teleprompterInvertColors => 'Inverter cores';
+
+  @override
+  String get teleprompterHide => 'Ocultar teleprompter';
 }

@@ -195,6 +195,16 @@ void main() {
     expect(opened, 1);
   });
 
+  testWidgets('the hide button turns the teleprompter off', (tester) async {
+    await pumpOverlay(tester);
+    expect(controller.teleprompterVisible, isTrue);
+    await tester.tap(find.byKey(const Key('teleprompter-hide')));
+    await tester.pump();
+    expect(controller.teleprompterEnabled, isFalse);
+    expect(controller.teleprompterVisible, isFalse);
+    expect(settings.values[RecorderController.teleprompterEnabledKey], 'false');
+  });
+
   testWidgets('covers the whole area: no box, a reading line, side buttons', (
     tester,
   ) async {
@@ -239,6 +249,7 @@ void main() {
       'teleprompter-voice',
       'teleprompter-tune',
       'teleprompter-scripts',
+      'teleprompter-hide',
     ];
     final rects = [for (final k in keys) tester.getRect(find.byKey(Key(k)))];
     for (var i = 0; i < rects.length; i++) {

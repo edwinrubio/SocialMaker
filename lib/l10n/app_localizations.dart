@@ -1437,6 +1437,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Invert colors'**
   String get teleprompterInvertColors;
+
+  /// No description provided for @teleprompterHide.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide teleprompter'**
+  String get teleprompterHide;
 }
 
 class _AppLocalizationsDelegate

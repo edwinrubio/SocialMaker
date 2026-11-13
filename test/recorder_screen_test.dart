@@ -610,5 +610,23 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('teleprompter-quick')), findsOneWidget);
     });
+
+    testWidgets('the hide button turns it off, even while recording', (
+      tester,
+    ) async {
+      await pumpScreen(tester);
+      await showScript(tester);
+      await controller.startSegment();
+      await tester.pump();
+      expect(controller.isRecording, isTrue);
+
+      await tester.tap(find.byKey(const Key('teleprompter-hide')));
+      await tester.pump();
+      expect(controller.teleprompterEnabled, isFalse);
+      expect(find.byType(TeleprompterOverlay), findsNothing);
+      expect(controller.isRecording, isTrue, reason: 'recording untouched');
+      await controller.stopSegment();
+      await tester.pump();
+    });
   });
 }

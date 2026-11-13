@@ -61,6 +61,7 @@ class TeleprompterOverlay extends StatefulWidget {
     required this.controller,
     this.onOpenScripts,
     this.onOpenScreenMode,
+    this.showHideButton = true,
     this.style = const TeleprompterStyle(),
     this.autoContrast = false,
     this.contrastFrames,
@@ -74,6 +75,10 @@ class TeleprompterOverlay extends StatefulWidget {
 
   /// Opens the camera-free, full-screen prompter; no button without it.
   final VoidCallback? onOpenScreenMode;
+
+  /// Shows the button that turns the teleprompter off. Off where hiding
+  /// would leave nothing on screen (the full-screen prompter).
+  final bool showHideButton;
 
   /// Text and chrome colors.
   final TeleprompterStyle style;
@@ -482,6 +487,14 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
             icon: Icons.smart_display_outlined,
             tooltip: l.teleprompterScreenMode,
             onPressed: widget.onOpenScreenMode,
+          ),
+        // Only hides the overlay; a recording in progress keeps going.
+        if (widget.showHideButton)
+          button(
+            key: const Key('teleprompter-hide'),
+            icon: Icons.visibility_off,
+            tooltip: l.teleprompterHide,
+            onPressed: () => c.setTeleprompterEnabled(false),
           ),
       ],
     );

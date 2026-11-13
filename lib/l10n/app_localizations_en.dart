@@ -759,4 +759,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get teleprompterInvertColors => 'Invert colors';
+
+  @override
+  String get teleprompterHide => 'Hide teleprompter';
 }
