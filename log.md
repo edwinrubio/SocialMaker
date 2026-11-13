@@ -244,3 +244,4 @@
 - Evidencia: 251 tests, analyze limpio, release instalada y LANZADA. Pendiente físico: toma de 15-30 s con Foxy → fragmento al instante al parar; cambiar de cámara / dual durante belleza sin cuelgue.
 
 ## [2026-11-13] publicar | 1.2.1 (6): bump desde 1.2.0+5 (foto instantánea, fragmento inmediato, cola saturada). `flutter build ipa` OK (archivo 290 MB, IPA 63,4 MB en build/ios/ipa). `xcodebuild -exportArchive` destination=upload FALLÓ: "You do not have required contracts to perform an operation" (ID a39d40c2). Apple exige aceptar el acuerdo de licencia actualizado en developer.apple.com (Account Holder) antes de subir. Pendiente (usuario): aceptar acuerdo → reintentar subida.
+- Acuerdo aceptado por el usuario → reintento: "Upload succeeded", build 1.2.1 (6) procesándose en App Store Connect. NO enviado a revisión. Pendiente (usuario): crear versión 1.2.1 en la ficha, novedades, elegir build 6 y enviar.
