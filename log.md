@@ -202,3 +202,9 @@
 - Fix iOS: startSegment ahora responde cuando el primer frame llegó al writer (completion con timeout de 2s → record_failed); errores de creación del writer llegan a Dart; stop()/stopSegment fallan un start pendiente. SegmentWriter.finish rechaza fragmentos sin ningún frame de video (cancela y borra) en vez de devolver un clip vacío "exitoso".
 - Dart: stopSegment descarta segmentos de duración 0 (stopFailed); suspendCamera con grabación en curso cierra el segmento primero (antes el dispose nativo CANCELABA el writer y borraba la toma).
 - Evidencia: analyze limpio, 242 tests (3 nuevos: start fallido resetea estado, segmento vacío rechazado, suspend guarda la toma), build iOS ✓. Pendiente físico: iPhone desconectado al instalar — tomas cortas repetidas con Soft Glam ×10 y toma normal de 10s.
+
+## [2026-11-12] belleza-30fps | cap de fps con belleza y arranque de grabación sin congelón
+- Usuario confirmó: con belleza activa a resolución alta el fps real caía (~18-30) y crear el fragmento congelaba el preview.
+- Cap de belleza (iOS): cualquier belleza en vivo (engineFaceWork o smoothing) capa la captura a 30 fps en caliente (mismo mecanismo que el cap térmico, extraído a reapplyFrameDuration); al apagar la belleza vuelve el fps configurado sin reconfigurar la sesión.
+- Writer fuera de la cola de frames: startWriting() reserva el encoder H.264 (cientos de ms a 4K) — ahora el SegmentWriter nace en una cola global y su sesión arranca con el timestamp del primer frame (startSession perezoso en appendVideo). El start se confirma cuando el primer frame llegó al archivo; carreras con stop/timeout cancelan el writer tardío.
+- Evidencia: 242 tests verdes, build release instalada y LANZADA en iPhone. Pendiente físico: preview estable a 30 con Soft Glam (NSLog "capping"), vuelta al fps configurado al quitar belleza, grabar sin congelón y confirmación <0.5s, tomas cortas ×10 + 10s con audio.
