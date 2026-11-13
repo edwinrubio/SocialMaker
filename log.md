@@ -215,3 +215,7 @@
 - Merge mixto (iOS): SegmentMerger detecta naturalSize distintos → AVMutableVideoComposition con renderSize del primer fragmento y escala centrada por pieza, export HighestQuality (sin passthrough) — una sesión que cruza el cambio sigue exportando un solo video.
 - Lag de maquillaje (iOS): FaceSkinMask detectaba frame por medio (15 Hz a 30 fps) — ahora cada frame; labios siguen la boca.
 - Evidencia: analyze limpio, 248 tests (6 nuevos del cap), build release instalada en iPhone (bloqueado al lanzar: abrir a mano). Pendiente físico: look en 4K → aviso y fluidez, labios sin retraso, export mixto 4K+1080, restore al quitar belleza.
+
+## [2026-11-12] foto-rapida | obturador con belleza: rápido y a tamaño completo
+- Usuario: con belleza activa la foto tardaba segundos y "parecía video". Causas: (1) el encode JPEG corría a QoS .utility — la carga de belleza lo dejaba hambriento segundos; ahora .userInitiated (el usuario espera en el obturador). (2) El cap de 1080p aplicaba también en modo foto: las fotos con belleza salían a 1080 en vez de 4K; el cap ahora es solo de modo video (predicado con captureMode y sync en setCaptureMode) — fotos a tamaño configurado, preview algo menos fluido al encuadrar.
+- Evidencia: 249 tests (1 nuevo: foto escapa el cap, video lo recupera), analyze limpio, release instalada y LANZADA en iPhone. Pendiente físico: foto con Soft Glam casi instantánea y a 4K; volver a video re-capa a 1080p30.
