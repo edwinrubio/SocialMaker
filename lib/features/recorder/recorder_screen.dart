@@ -1,6 +1,7 @@
 import 'package:bg_camera/bg_camera.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../export/export_screen.dart';
 import '../filters/filters_sheet.dart';
@@ -44,7 +45,14 @@ class _RecorderScreenState extends State<RecorderScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _keepScreenOn(true);
     _controller.initialize();
+  }
+
+  /// Like the system camera, the screen stays on while the camera is open:
+  /// the user frames, reads the prompter or records without touching it.
+  void _keepScreenOn(bool on) {
+    (on ? WakelockPlus.enable() : WakelockPlus.disable()).catchError((_) {});
   }
 
   @override
@@ -57,6 +65,7 @@ class _RecorderScreenState extends State<RecorderScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
+      _keepScreenOn(true);
       _controller.resumeForeground();
     } else {
       _controller.suspendForeground();
@@ -66,6 +75,7 @@ class _RecorderScreenState extends State<RecorderScreen>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _keepScreenOn(false);
     _controller.dispose();
     super.dispose();
   }
@@ -112,6 +122,8 @@ class _RecorderScreenState extends State<RecorderScreen>
       MaterialPageRoute(builder: (_) => TeleprompterScreen(controller: c)),
     );
     if (!mounted) return;
+    // The prompter screen releases the wake lock when it closes.
+    _keepScreenOn(true);
     c.gesturesSuspended = false;
     await c.resumeCamera();
   }
