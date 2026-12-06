@@ -952,6 +952,12 @@ abstract class AppLocalizations {
   /// **'Temporary — erased when the app closes'**
   String get teleprompterQuickHint;
 
+  /// No description provided for @teleprompterClearText.
+  ///
+  /// In en, this message translates to:
+  /// **'Clear all text'**
+  String get teleprompterClearText;
+
   /// No description provided for @teleprompterScriptName.
   ///
   /// In en, this message translates to:

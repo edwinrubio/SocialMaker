@@ -288,6 +288,7 @@
   "teleprompterNewScript": "New script",
   "teleprompterQuickPaste": "Quick paste",
   "teleprompterQuickHint": "Temporary — erased when the app closes",
+  "teleprompterClearText": "Clear all text",
   "teleprompterScriptName": "Name",
   "teleprompterScriptText": "Script",
   "teleprompterSave": "Save",

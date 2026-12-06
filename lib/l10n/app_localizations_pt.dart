@@ -517,6 +517,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get teleprompterQuickHint => 'Temporário — apagado ao fechar o app';
 
   @override
+  String get teleprompterClearText => 'Apagar todo o texto';
+
+  @override
   String get teleprompterScriptName => 'Nome';
 
   @override

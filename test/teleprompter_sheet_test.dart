@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:social_maker/features/recorder/recorder_controller.dart';
 import 'package:social_maker/features/teleprompter/teleprompter_sheet.dart';
@@ -51,6 +52,27 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Makes the platform clipboard hold [text] (null: nothing copied).
+  void mockClipboard(WidgetTester tester, String? text) {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+      SystemChannels.platform,
+      (call) async => call.method == 'Clipboard.getData'
+          ? (text == null ? null : {'text': text})
+          : null,
+    );
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        SystemChannels.platform,
+        null,
+      ),
+    );
+  }
+
+  String fieldText(WidgetTester tester) => tester
+      .widget<TextField>(find.byKey(const Key('script-text')))
+      .controller!
+      .text;
+
   /// Taps save once the button has caught up with the text entered.
   Future<void> save(WidgetTester tester) async {
     await tester.pump();
@@ -61,6 +83,7 @@ void main() {
   testWidgets('quick paste is marked temporary and has no name', (
     tester,
   ) async {
+    mockClipboard(tester, null);
     await openSheet(tester);
     final quick = find.byKey(const Key('teleprompter-quick'));
     expect(
@@ -186,5 +209,66 @@ void main() {
     await tester.tap(toggle);
     await tester.pumpAndSettle();
     expect(controller.teleprompterEnabled, isFalse);
+  });
+
+  testWidgets('quick paste opens with what is on the clipboard', (
+    tester,
+  ) async {
+    mockClipboard(tester, 'Copied script');
+    await openSheet(tester);
+    await tester.tap(find.byKey(const Key('teleprompter-quick')));
+    await tester.pumpAndSettle();
+    expect(fieldText(tester), 'Copied script');
+
+    await save(tester);
+    expect(controller.quickScriptText, 'Copied script');
+    expect(controller.selectedScriptId, '');
+  });
+
+  testWidgets('quick paste keeps the last text when the clipboard is empty', (
+    tester,
+  ) async {
+    await controller.setQuickScript('Earlier');
+    mockClipboard(tester, '  ');
+    await openSheet(tester);
+    await tester.tap(find.byKey(const Key('teleprompter-quick')));
+    await tester.pumpAndSettle();
+    expect(fieldText(tester), 'Earlier');
+  });
+
+  testWidgets('clear all empties the text without saving', (tester) async {
+    mockClipboard(tester, 'Copied script');
+    await openSheet(tester);
+    await tester.tap(find.byKey(const Key('teleprompter-quick')));
+    await tester.pumpAndSettle();
+
+    final clear = find.byKey(const Key('script-clear'));
+    expect(tester.widget<IconButton>(clear).onPressed, isNotNull);
+    await tester.tap(clear);
+    await tester.pump();
+    expect(fieldText(tester), isEmpty);
+    expect(tester.widget<IconButton>(clear).onPressed, isNull);
+    expect(
+      tester
+          .widget<FilledButton>(find.byKey(const Key('script-save')))
+          .onPressed,
+      isNull,
+    );
+
+    await tester.tap(find.byKey(const Key('script-cancel')));
+    await tester.pumpAndSettle();
+    expect(controller.quickScriptText, isNull);
+  });
+
+  testWidgets('clear all also works on a saved script', (tester) async {
+    final script = await controller.saveScript(name: 'Intro', text: 'Hello');
+    await openSheet(tester);
+    await tester.tap(find.byKey(Key('edit-script-${script.id}')));
+    await tester.pumpAndSettle();
+    expect(fieldText(tester), 'Hello');
+
+    await tester.tap(find.byKey(const Key('script-clear')));
+    await tester.pump();
+    expect(fieldText(tester), isEmpty);
   });
 }

@@ -142,6 +142,7 @@
   "teleprompterNewScript": "Nuevo guion",
   "teleprompterQuickPaste": "Pegar rápido",
   "teleprompterQuickHint": "Temporal — se borra al cerrar la app",
+  "teleprompterClearText": "Borrar todo el texto",
   "teleprompterScriptName": "Nombre",
   "teleprompterScriptText": "Guion",
   "teleprompterSave": "Guardar",

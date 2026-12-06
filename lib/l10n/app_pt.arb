@@ -142,6 +142,7 @@
   "teleprompterNewScript": "Novo roteiro",
   "teleprompterQuickPaste": "Colar rápido",
   "teleprompterQuickHint": "Temporário — apagado ao fechar o app",
+  "teleprompterClearText": "Apagar todo o texto",
   "teleprompterScriptName": "Nome",
   "teleprompterScriptText": "Roteiro",
   "teleprompterSave": "Salvar",

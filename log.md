@@ -252,3 +252,5 @@
 - Pantalla se apagaba grabando: solo la pantalla completa del teleprompter pedía wakelock → la pantalla de cámara lo mantiene mientras está abierta, lo retoma al volver a primer plano y tras cerrar el teleprompter. Instalado en iPhone; APK listo para el Xiaomi (no conectado).
 
 ## [2026-12-05] publicar | 1.2.2 (7) subido a App Store Connect ("Upload succeeded", procesándose). Incluye desde 1.2.1 (6): pantalla encendida mientras la cámara está abierta (bf9ebf3), botón ocultar teleprompter (390d037); los cambios Android no afectan al binario iOS. NO enviado a revisión. Pendiente (usuario): crear versión 1.2.2 en la ficha, novedades, elegir build 7, enviar. Prueba física en iPhone de la pantalla encendida aún sin confirmar por el usuario.
+
+## [2026-12-06] teleprompter | "Pegar rápido": al tocarlo el editor abre con el texto del portapapeles (si hay; si no, el texto rápido anterior) y el editor de guiones tiene botón "Borrar todo el texto" (deshabilitado si está vacío; no guarda hasta Guardar). iOS 16+ muestra el aviso del sistema "Permitir pegar" al leer el portapapeles. 264 tests, analyze limpio. Pendiente: prueba física iPhone/Android.

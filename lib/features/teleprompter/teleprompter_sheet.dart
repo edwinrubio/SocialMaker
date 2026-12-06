@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../l10n/app_localizations.dart';
 import '../recorder/recorder_controller.dart';
@@ -53,10 +54,21 @@ class _TeleprompterSheet extends StatelessWidget {
     }
   }
 
+  /// Opens the quick editor with whatever text is on the clipboard (that is
+  /// what "paste" means), or the current quick text when there is none.
   Future<void> _editQuick(BuildContext context) async {
+    String? copied;
+    try {
+      copied = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    } catch (e) {
+      debugPrint('reading the clipboard failed: $e');
+    }
+    if (!context.mounted) return;
     final draft = await showScriptEditor(
       context,
-      text: controller.quickScriptText ?? '',
+      text: copied != null && copied.trim().isNotEmpty
+          ? copied
+          : controller.quickScriptText ?? '',
       quick: true,
     );
     if (draft == null) return;
@@ -236,12 +248,20 @@ class _ScriptEditor extends StatefulWidget {
 class _ScriptEditorState extends State<_ScriptEditor> {
   late final _name = TextEditingController(text: widget.name);
   late final _text = TextEditingController(text: widget.text);
+  final _textFocus = FocusNode();
 
   @override
   void dispose() {
     _name.dispose();
     _text.dispose();
+    _textFocus.dispose();
     super.dispose();
+  }
+
+  /// Empties the text in one tap; nothing is lost until Save.
+  void _clear() {
+    _text.clear();
+    _textFocus.requestFocus();
   }
 
   /// A script saved without a name is called by its first line.
@@ -291,6 +311,15 @@ class _ScriptEditorState extends State<_ScriptEditor> {
                         style: theme.textTheme.titleLarge,
                       ),
                     ),
+                    ListenableBuilder(
+                      listenable: _text,
+                      builder: (context, _) => IconButton(
+                        key: const Key('script-clear'),
+                        tooltip: l.teleprompterClearText,
+                        icon: const Icon(Icons.delete_sweep_outlined),
+                        onPressed: _text.text.isEmpty ? null : _clear,
+                      ),
+                    ),
                   ],
                 ),
                 if (widget.quick)
@@ -323,6 +352,7 @@ class _ScriptEditorState extends State<_ScriptEditor> {
                   child: TextField(
                     key: const Key('script-text'),
                     controller: _text,
+                    focusNode: _textFocus,
                     autofocus: widget.quick,
                     minLines: 6,
                     maxLines: null,
