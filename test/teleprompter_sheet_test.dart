@@ -271,4 +271,31 @@ void main() {
     await tester.pump();
     expect(fieldText(tester), isEmpty);
   });
+
+  testWidgets('landscape with the keyboard up fits the editor', (tester) async {
+    mockClipboard(tester, 'Line one\nLine two\nLine three');
+    await openSheet(tester);
+    // An iPhone turned sideways with the keyboard showing.
+    tester.view.physicalSize = const Size(2556, 1179);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 600);
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('teleprompter-quick')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull, reason: 'no overflow');
+
+    final screen = tester.getSize(find.byType(MaterialApp));
+    final keyboardTop = screen.height - 200;
+    final field = tester.getRect(find.byKey(const Key('script-text')));
+    expect(field.bottom, lessThanOrEqualTo(keyboardTop));
+    expect(field.height, greaterThan(80), reason: 'fills the strip left');
+    expect(field.width, greaterThan(screen.width * 0.8), reason: 'full width');
+    for (final key in ['script-save', 'script-cancel', 'script-clear']) {
+      final rect = tester.getRect(find.byKey(Key(key)));
+      expect(rect.bottom, lessThanOrEqualTo(keyboardTop), reason: key);
+    }
+
+    await save(tester);
+    expect(controller.quickScriptText, 'Line one\nLine two\nLine three');
+  });
 }

@@ -35,8 +35,10 @@ Future<ScriptDraft?> showScriptEditor(
   return showModalBottomSheet<ScriptDraft>(
     context: context,
     isScrollControlled: true,
+    // Full width in landscape too (Material caps sheets at 640 px).
+    constraints: const BoxConstraints(),
     backgroundColor: const Color(0xFF161616),
-    showDragHandle: true,
+    showDragHandle: MediaQuery.orientationOf(context) == Orientation.portrait,
     builder: (_) => _ScriptEditor(name: name, text: text, quick: quick),
   );
 }
@@ -246,6 +248,12 @@ class _ScriptEditor extends StatefulWidget {
 }
 
 class _ScriptEditorState extends State<_ScriptEditor> {
+  /// Below this much height above the keyboard the editor goes compact.
+  static const _compactHeight = 420.0;
+
+  /// Room left above a compact editor so the sheet never reaches the top.
+  static const _compactTopGap = 8.0;
+
   late final _name = TextEditingController(text: widget.name);
   late final _text = TextEditingController(text: widget.text);
   final _textFocus = FocusNode();
@@ -284,112 +292,156 @@ class _ScriptEditorState extends State<_ScriptEditor> {
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
     final theme = Theme.of(context);
+    final media = MediaQuery.of(context);
+    final keyboard = media.viewInsets.bottom;
+    // What is left above the keyboard, minus the status bar. The sheet route
+    // strips the top padding from MediaQuery, so it is read from the view.
+    final view = View.of(context);
+    final statusBar = view.padding.top / view.devicePixelRatio;
+    final available = media.size.height - keyboard - statusBar;
+    // Landscape with the keyboard up leaves a strip: the field fills it and
+    // the buttons move up next to the title.
+    final compact = available < _compactHeight;
+    final clear = ListenableBuilder(
+      listenable: _text,
+      builder: (context, _) => IconButton(
+        key: const Key('script-clear'),
+        tooltip: l.teleprompterClearText,
+        icon: const Icon(Icons.delete_sweep_outlined),
+        onPressed: _text.text.isEmpty ? null : _clear,
+      ),
+    );
+    final actions = [
+      TextButton(
+        key: const Key('script-cancel'),
+        onPressed: () => Navigator.pop(context),
+        child: Text(l.cancel),
+      ),
+      const SizedBox(width: 8),
+      ListenableBuilder(
+        listenable: _text,
+        builder: (context, _) => FilledButton(
+          key: const Key('script-save'),
+          onPressed: _text.text.trim().isEmpty ? null : _save,
+          child: Text(l.teleprompterSave),
+        ),
+      ),
+    ];
+    final field = TextField(
+      key: const Key('script-text'),
+      controller: _text,
+      focusNode: _textFocus,
+      autofocus: widget.quick,
+      minLines: compact ? null : 6,
+      maxLines: null,
+      expands: compact,
+      textAlignVertical: TextAlignVertical.top,
+      keyboardType: TextInputType.multiline,
+      textCapitalization: TextCapitalization.sentences,
+      decoration: InputDecoration(
+        labelText: compact ? null : l.teleprompterScriptText,
+        hintText: compact ? l.teleprompterScriptText : null,
+        alignLabelWithHint: true,
+        filled: true,
+        border: const OutlineInputBorder(),
+        isDense: compact,
+      ),
+    );
+    final name = TextField(
+      key: const Key('script-name'),
+      controller: _name,
+      textCapitalization: TextCapitalization.sentences,
+      decoration: InputDecoration(
+        labelText: l.teleprompterScriptName,
+        filled: true,
+        border: const OutlineInputBorder(),
+        isDense: true,
+      ),
+    );
     return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-      child: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
-        ),
-        child: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  children: [
-                    if (widget.quick) ...[
-                      const Icon(Icons.hourglass_empty, size: 20),
-                      const SizedBox(width: 8),
+      padding: EdgeInsets.only(bottom: keyboard),
+      child: SafeArea(
+        child: compact
+            ? SizedBox(
+                height: available - _compactTopGap,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          if (widget.quick) ...[
+                            const Icon(Icons.hourglass_empty, size: 20),
+                            const SizedBox(width: 8),
+                          ],
+                          Expanded(
+                            child: widget.quick
+                                ? Text(
+                                    l.teleprompterQuickPaste,
+                                    style: theme.textTheme.titleMedium,
+                                    overflow: TextOverflow.ellipsis,
+                                  )
+                                : name,
+                          ),
+                          clear,
+                          ...actions,
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Expanded(child: field),
                     ],
-                    Expanded(
-                      child: Text(
-                        widget.quick
-                            ? l.teleprompterQuickPaste
-                            : l.teleprompterScriptText,
-                        style: theme.textTheme.titleLarge,
-                      ),
-                    ),
-                    ListenableBuilder(
-                      listenable: _text,
-                      builder: (context, _) => IconButton(
-                        key: const Key('script-clear'),
-                        tooltip: l.teleprompterClearText,
-                        icon: const Icon(Icons.delete_sweep_outlined),
-                        onPressed: _text.text.isEmpty ? null : _clear,
-                      ),
-                    ),
-                  ],
-                ),
-                if (widget.quick)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Text(
-                      l.teleprompterQuickHint,
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: Colors.white60,
-                        fontStyle: FontStyle.italic,
-                      ),
-                    ),
-                  ),
-                const SizedBox(height: 12),
-                if (!widget.quick) ...[
-                  TextField(
-                    key: const Key('script-name'),
-                    controller: _name,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: InputDecoration(
-                      labelText: l.teleprompterScriptName,
-                      filled: true,
-                      border: const OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                ],
-                Flexible(
-                  child: TextField(
-                    key: const Key('script-text'),
-                    controller: _text,
-                    focusNode: _textFocus,
-                    autofocus: widget.quick,
-                    minLines: 6,
-                    maxLines: null,
-                    keyboardType: TextInputType.multiline,
-                    textCapitalization: TextCapitalization.sentences,
-                    decoration: InputDecoration(
-                      labelText: l.teleprompterScriptText,
-                      alignLabelWithHint: true,
-                      filled: true,
-                      border: const OutlineInputBorder(),
-                    ),
                   ),
                 ),
-                const SizedBox(height: 12),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    TextButton(
-                      key: const Key('script-cancel'),
-                      onPressed: () => Navigator.pop(context),
-                      child: Text(l.cancel),
-                    ),
-                    const SizedBox(width: 8),
-                    ListenableBuilder(
-                      listenable: _text,
-                      builder: (context, _) => FilledButton(
-                        key: const Key('script-save'),
-                        onPressed: _text.text.trim().isEmpty ? null : _save,
-                        child: Text(l.teleprompterSave),
+              )
+            : ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: available * 0.95),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Row(
+                        children: [
+                          if (widget.quick) ...[
+                            const Icon(Icons.hourglass_empty, size: 20),
+                            const SizedBox(width: 8),
+                          ],
+                          Expanded(
+                            child: Text(
+                              widget.quick
+                                  ? l.teleprompterQuickPaste
+                                  : l.teleprompterScriptText,
+                              style: theme.textTheme.titleLarge,
+                            ),
+                          ),
+                          clear,
+                        ],
                       ),
-                    ),
-                  ],
+                      if (widget.quick)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            l.teleprompterQuickHint,
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: Colors.white60,
+                              fontStyle: FontStyle.italic,
+                            ),
+                          ),
+                        ),
+                      const SizedBox(height: 12),
+                      if (!widget.quick) ...[name, const SizedBox(height: 12)],
+                      Flexible(child: field),
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: actions,
+                      ),
+                    ],
+                  ),
                 ),
-              ],
-            ),
-          ),
-        ),
+              ),
       ),
     );
   }
