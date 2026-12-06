@@ -248,8 +248,10 @@ class _ScriptEditor extends StatefulWidget {
 }
 
 class _ScriptEditorState extends State<_ScriptEditor> {
-  /// Below this much height above the keyboard the editor goes compact.
-  static const _compactHeight = 420.0;
+  /// Below this much screen height (keyboard ignored) the editor goes
+  /// compact: phones in landscape. It must not depend on the keyboard, or
+  /// the keyboard coming up would switch layouts and close itself again.
+  static const _compactHeight = 500.0;
 
   /// Room left above a compact editor so the sheet never reaches the top.
   static const _compactTopGap = 8.0;
@@ -257,6 +259,11 @@ class _ScriptEditorState extends State<_ScriptEditor> {
   late final _name = TextEditingController(text: widget.name);
   late final _text = TextEditingController(text: widget.text);
   final _textFocus = FocusNode();
+
+  // Keep the fields (and their focus) when the layout switches, e.g. on a
+  // rotation with the keyboard up.
+  final _textKey = GlobalKey();
+  final _nameKey = GlobalKey();
 
   @override
   void dispose() {
@@ -298,10 +305,11 @@ class _ScriptEditorState extends State<_ScriptEditor> {
     // strips the top padding from MediaQuery, so it is read from the view.
     final view = View.of(context);
     final statusBar = view.padding.top / view.devicePixelRatio;
-    final available = media.size.height - keyboard - statusBar;
-    // Landscape with the keyboard up leaves a strip: the field fills it and
+    final screen = media.size.height - statusBar;
+    final available = screen - keyboard;
+    // Landscape leaves a strip above the keyboard: the field fills it and
     // the buttons move up next to the title.
-    final compact = available < _compactHeight;
+    final compact = screen < _compactHeight;
     final clear = ListenableBuilder(
       listenable: _text,
       builder: (context, _) => IconButton(
@@ -327,35 +335,41 @@ class _ScriptEditorState extends State<_ScriptEditor> {
         ),
       ),
     ];
-    final field = TextField(
-      key: const Key('script-text'),
-      controller: _text,
-      focusNode: _textFocus,
-      autofocus: widget.quick,
-      minLines: compact ? null : 6,
-      maxLines: null,
-      expands: compact,
-      textAlignVertical: TextAlignVertical.top,
-      keyboardType: TextInputType.multiline,
-      textCapitalization: TextCapitalization.sentences,
-      decoration: InputDecoration(
-        labelText: compact ? null : l.teleprompterScriptText,
-        hintText: compact ? l.teleprompterScriptText : null,
-        alignLabelWithHint: true,
-        filled: true,
-        border: const OutlineInputBorder(),
-        isDense: compact,
+    final field = KeyedSubtree(
+      key: _textKey,
+      child: TextField(
+        key: const Key('script-text'),
+        controller: _text,
+        focusNode: _textFocus,
+        autofocus: widget.quick,
+        minLines: compact ? null : 6,
+        maxLines: null,
+        expands: compact,
+        textAlignVertical: TextAlignVertical.top,
+        keyboardType: TextInputType.multiline,
+        textCapitalization: TextCapitalization.sentences,
+        decoration: InputDecoration(
+          labelText: compact ? null : l.teleprompterScriptText,
+          hintText: compact ? l.teleprompterScriptText : null,
+          alignLabelWithHint: true,
+          filled: true,
+          border: const OutlineInputBorder(),
+          isDense: compact,
+        ),
       ),
     );
-    final name = TextField(
-      key: const Key('script-name'),
-      controller: _name,
-      textCapitalization: TextCapitalization.sentences,
-      decoration: InputDecoration(
-        labelText: l.teleprompterScriptName,
-        filled: true,
-        border: const OutlineInputBorder(),
-        isDense: true,
+    final name = KeyedSubtree(
+      key: _nameKey,
+      child: TextField(
+        key: const Key('script-name'),
+        controller: _name,
+        textCapitalization: TextCapitalization.sentences,
+        decoration: InputDecoration(
+          labelText: l.teleprompterScriptName,
+          filled: true,
+          border: const OutlineInputBorder(),
+          isDense: true,
+        ),
       ),
     );
     return Padding(

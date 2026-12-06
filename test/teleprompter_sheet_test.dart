@@ -298,4 +298,70 @@ void main() {
     await save(tester);
     expect(controller.quickScriptText, 'Line one\nLine two\nLine three');
   });
+
+  bool fieldFocused(WidgetTester tester) => tester
+      .widget<EditableText>(
+        find.descendant(
+          of: find.byKey(const Key('script-text')),
+          matching: find.byType(EditableText),
+        ),
+      )
+      .focusNode
+      .hasFocus;
+
+  testWidgets('the keyboard coming up keeps the layout and the focus', (
+    tester,
+  ) async {
+    final script = await controller.saveScript(name: 'Intro', text: 'Hello');
+    await openSheet(tester);
+    // iPhone 16 Pro Max sideways: 956 x 440 pt.
+    tester.view.physicalSize = const Size(2868, 1320);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(Key('edit-script-${script.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('script-text')));
+    await tester.pump();
+    expect(fieldFocused(tester), isTrue);
+    final saveTop = tester.getRect(find.byKey(const Key('script-save'))).top;
+
+    // The keyboard slides up over a few frames.
+    for (final inset in [150.0, 400.0, 630.0]) {
+      tester.view.viewInsets = FakeViewPadding(bottom: inset);
+      await tester.pump(const Duration(milliseconds: 16));
+      expect(fieldFocused(tester), isTrue, reason: 'inset $inset');
+    }
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(fieldFocused(tester), isTrue);
+    expect(
+      tester.getRect(find.byKey(const Key('script-save'))).top,
+      saveTop,
+      reason: 'same layout with and without the keyboard',
+    );
+  });
+
+  testWidgets('rotating with the keyboard up keeps the focus and the text', (
+    tester,
+  ) async {
+    final script = await controller.saveScript(name: 'Intro', text: 'Hello');
+    await openSheet(tester);
+    await tester.tap(find.byKey(Key('edit-script-${script.id}')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('script-text')));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 1140);
+    await tester.pumpAndSettle();
+    expect(fieldFocused(tester), isTrue);
+
+    tester.view.physicalSize = const Size(2868, 1320);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 630);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(fieldFocused(tester), isTrue);
+    expect(fieldText(tester), 'Hello');
+    // Compact layout: the actions moved up beside the title.
+    expect(
+      tester.getRect(find.byKey(const Key('script-save'))).bottom,
+      lessThan(tester.getRect(find.byKey(const Key('script-text'))).top),
+    );
+  });
 }
