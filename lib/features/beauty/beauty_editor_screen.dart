@@ -311,7 +311,8 @@ class _BeautyEditorScreenState extends State<BeautyEditorScreen> {
 
   String _sliderLabel(String key) => beautySliderLabel(_l, key);
 
-  String _presetLabel(BeautyPreset preset) => beautyPresetLabel(_l, preset.name);
+  String _presetLabel(BeautyPreset preset) =>
+      beautyPresetLabel(_l, preset.name);
 
   @override
   Widget build(BuildContext context) {
@@ -384,7 +385,7 @@ class _BeautyEditorScreenState extends State<BeautyEditorScreen> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const CircularProgressIndicator(color: Brand.pink),
+                        const CircularProgressIndicator(),
                         const SizedBox(height: 16),
                         Text(l.beautySaving),
                       ],
@@ -526,7 +527,6 @@ class _BeautyEditorScreenState extends State<BeautyEditorScreen> {
           max: spec.max,
           divisions: spec.signed ? 200 : 100,
           label: (value * 100).round().toString(),
-          activeColor: Brand.pink,
           onChanged: works ? (v) => _set(spec.key, v) : null,
         ),
         Expanded(

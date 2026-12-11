@@ -15,7 +15,6 @@ Future<void> showTeleprompterSheet(
   return showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: const Color(0xEE161616),
     showDragHandle: true,
     builder: (_) => _TeleprompterSheet(controller: controller),
   );
@@ -37,7 +36,6 @@ Future<ScriptDraft?> showScriptEditor(
     isScrollControlled: true,
     // Full width in landscape too (Material caps sheets at 640 px).
     constraints: const BoxConstraints(),
-    backgroundColor: const Color(0xFF161616),
     showDragHandle: MediaQuery.orientationOf(context) == Orientation.portrait,
     builder: (_) => _ScriptEditor(name: name, text: text, quick: quick),
   );

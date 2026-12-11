@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:gal/gal.dart';
 import 'package:share_plus/share_plus.dart';
 
-import '../../brand.dart';
 import '../../l10n/app_localizations.dart';
 import '../beauty/beauty_editor_screen.dart';
 import 'photo_decision.dart';
@@ -242,7 +241,6 @@ class _PhotoPreviewScreenState extends State<PhotoPreviewScreen> {
                         key: const Key('photo-save'),
                         onPressed: ready && !saved ? _save : null,
                         style: FilledButton.styleFrom(
-                          backgroundColor: Brand.pink,
                           padding: const EdgeInsets.symmetric(vertical: 16),
                         ),
                         icon: _busy

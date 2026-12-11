@@ -113,8 +113,12 @@ class BeautyLiveOverlayState extends State<BeautyLiveOverlay> {
     try {
       // Inline conversion (a frame this small takes a few ms) keeps the
       // end-to-end latency low: the landmarker wants RGBA.
-      final rgba = bgraToRgba(frame.bytes, frame.width, frame.height,
-          frame.width * 4);
+      final rgba = bgraToRgba(
+        frame.bytes,
+        frame.width,
+        frame.height,
+        frame.width * 4,
+      );
 
       var ts = frame.timestampMs;
       if (ts <= _lastTimestamp) ts = _lastTimestamp + 1;
@@ -171,8 +175,7 @@ class BeautyLiveOverlayState extends State<BeautyLiveOverlay> {
     final base = _base;
     if (base == null) return null;
     final colors = widget.controller.lookColors;
-    if (!identical(colors, _colors) &&
-        !(colors.isEmpty && _colors.isEmpty)) {
+    if (!identical(colors, _colors) && !(colors.isEmpty && _colors.isEmpty)) {
       _pipeline = colors.isEmpty ? base : base.withMakeupColors(colors);
       _colors = colors;
     }

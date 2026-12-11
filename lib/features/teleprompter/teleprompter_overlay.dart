@@ -325,7 +325,8 @@ class _TeleprompterOverlayState extends State<TeleprompterOverlay>
     final style = widget.style;
     // Against a bright camera frame the text flips to dark with a light
     // outline, and back; hysteresis in the probe keeps it from flickering.
-    final lightBackground = widget.autoContrast && _background == Brightness.light;
+    final lightBackground =
+        widget.autoContrast && _background == Brightness.light;
     final textColor = lightBackground ? Colors.black : style.textColor;
     final textShadow = lightBackground
         ? const Shadow(blurRadius: 6, color: Colors.white70)

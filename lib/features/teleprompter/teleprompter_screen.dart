@@ -72,9 +72,8 @@ class _TeleprompterScreenState extends State<TeleprompterScreen> {
                   top: 4,
                   child: IconButton(
                     key: const Key('prompter-close'),
-                    tooltip: MaterialLocalizations.of(
-                      context,
-                    ).closeButtonTooltip,
+                    tooltip: MaterialLocalizations.of(context)
+                        .closeButtonTooltip,
                     color: onBackground,
                     onPressed: () => Navigator.of(context).maybePop(),
                     icon: const Icon(Icons.close),

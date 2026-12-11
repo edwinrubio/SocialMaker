@@ -12,7 +12,6 @@ Future<List<Caption>?> showCaptionsEditor(
   return showModalBottomSheet<List<Caption>>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: const Color(0xFF161616),
     showDragHandle: true,
     builder: (_) => _CaptionsEditor(captions: captions),
   );

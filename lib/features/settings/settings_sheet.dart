@@ -52,7 +52,6 @@ Future<void> showSettingsSheet(
 }) {
   return showModalBottomSheet<void>(
     context: context,
-    backgroundColor: const Color(0xEE161616),
     showDragHandle: true,
     isScrollControlled: true,
     // Always leaves a strip of barrier above the sheet to dismiss it.
@@ -356,9 +355,8 @@ class _BeautyPersistSwitchState extends State<_BeautyPersistSwitch> {
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
-    final hint = Theme.of(
-      context,
-    ).textTheme.bodySmall?.copyWith(color: Colors.white60);
+    final hint = Theme.of(context).textTheme.bodySmall
+        ?.copyWith(color: Colors.white60);
     return SwitchListTile(
       key: const Key('beauty-persist'),
       contentPadding: EdgeInsets.zero,

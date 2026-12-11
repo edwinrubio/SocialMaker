@@ -321,8 +321,6 @@ class _SegmentViewerState extends State<_SegmentViewer> {
               key: const Key('segment-trimmer'),
               values: trim,
               max: _fileMs,
-              activeColor: Brand.pink,
-              inactiveColor: Colors.white24,
               semanticFormatterCallback: (value) => _clock(ms(value)),
               onChanged: _moveTrim,
               onChangeEnd: _trimMoved,
@@ -392,8 +390,6 @@ class _SegmentViewerState extends State<_SegmentViewer> {
                 value: position,
                 min: min,
                 max: max,
-                activeColor: Brand.pink,
-                inactiveColor: Colors.white24,
                 semanticFormatterCallback: (ms) =>
                     _clock(Duration(milliseconds: ms.round())),
                 onChangeStart: _scrubStart,
@@ -543,7 +539,6 @@ class _SegmentViewerState extends State<_SegmentViewer> {
                       Expanded(
                         child: FilledButton.icon(
                           style: FilledButton.styleFrom(
-                            backgroundColor: Brand.pink,
                             minimumSize: const Size.fromHeight(52),
                           ),
                           onPressed: trimming ? _applyTrim : _keep,

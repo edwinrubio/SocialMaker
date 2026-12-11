@@ -20,9 +20,10 @@ class PhotoLookProcessor {
   static void trace(String message) {
     debugPrint('beauty: $message');
     try {
-      File(
-        '${Directory.systemTemp.path}/beauty.log',
-      ).writeAsStringSync('${DateTime.now()} $message\n', mode: FileMode.append);
+      File('${Directory.systemTemp.path}/beauty.log').writeAsStringSync(
+        '${DateTime.now()} $message\n',
+        mode: FileMode.append,
+      );
     } catch (_) {}
   }
 

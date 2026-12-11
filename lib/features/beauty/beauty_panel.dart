@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 
 import '../../brand.dart';
 import '../../l10n/app_localizations.dart';
-import '../filters/filters_sheet.dart' show BeautyParamCallback,
-    SliderValueCallback;
+import '../filters/filters_sheet.dart'
+    show BeautyParamCallback, SliderValueCallback;
 import 'beauty_labels.dart';
 
 /// TikTok-style beauty panel: tabs on top (Appearance / Makeup / Looks),
@@ -26,7 +26,6 @@ Future<void> showBeautyPanel(
 }) {
   return showModalBottomSheet<void>(
     context: context,
-    backgroundColor: const Color(0xEE161616),
     barrierColor: Colors.transparent,
     showDragHandle: true,
     builder: (_) => _BeautyPanel(
@@ -175,7 +174,10 @@ class _BeautyPanelState extends State<_BeautyPanel> {
   }
 
   bool get _anythingOn =>
-      _smoothing > 0 || _brightness > 0 || _look.isNotEmpty || _params.isNotEmpty;
+      _smoothing > 0 ||
+      _brightness > 0 ||
+      _look.isNotEmpty ||
+      _params.isNotEmpty;
 
   @override
   Widget build(BuildContext context) {
@@ -272,7 +274,6 @@ class _BeautyPanelState extends State<_BeautyPanel> {
       value: value,
       min: min,
       max: max,
-      activeColor: Brand.pink,
       semanticFormatterCallback: (v) =>
           l.beautyAmount(label, (v * 100).round()),
       onChanged: (v) => _setValue(key, v),
@@ -422,7 +423,9 @@ class _EffectButton extends StatelessWidget {
                 height: 52,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: selected ? Brand.pink.withValues(alpha: 0.25) : Colors.white10,
+                  color: selected
+                      ? Brand.pink.withValues(alpha: 0.25)
+                      : Colors.white10,
                   border: Border.all(
                     color: active || selected ? Brand.pink : Colors.transparent,
                     width: 2,

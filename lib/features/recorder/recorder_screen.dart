@@ -193,7 +193,6 @@ class _RecorderScreenState extends State<RecorderScreen>
             child: Text(l.cancel),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Brand.pink),
             onPressed: () => Navigator.pop(context, true),
             child: Text(l.deleteAll),
           ),
@@ -285,7 +284,6 @@ class _RecorderScreenState extends State<RecorderScreen>
             child: Text(l.cancel),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: Brand.pink),
             onPressed: () => Navigator.pop(context, true),
             child: Text(l.deleteAll),
           ),
@@ -529,10 +527,7 @@ class _RecorderScreenState extends State<RecorderScreen>
                 children: [
                   const SizedBox.square(
                     dimension: 16,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Brand.pink,
-                    ),
+                    child: CircularProgressIndicator(strokeWidth: 2),
                   ),
                   const SizedBox(width: 10),
                   Text(l.preparingVideo),
@@ -965,10 +960,7 @@ class _PillButton extends StatelessWidget {
                   dimension: 20,
                   child: Padding(
                     padding: EdgeInsets.all(2),
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Brand.pink,
-                    ),
+                    child: CircularProgressIndicator(strokeWidth: 2),
                   ),
                 )
               else
@@ -1064,7 +1056,6 @@ class _GesturesHelp extends StatelessWidget {
               child: FilledButton(
                 key: const Key('gestures-help-ok'),
                 style: FilledButton.styleFrom(
-                  backgroundColor: Brand.pink,
                   minimumSize: const Size.fromHeight(48),
                 ),
                 onPressed: () => Navigator.pop(context, true),

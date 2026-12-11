@@ -12,8 +12,11 @@ typedef BackgroundChoice = ({BackgroundType type, String? path});
 typedef SliderValueCallback = Future<void> Function(double value, {bool done});
 
 /// Like [SliderValueCallback], for one engine slider (photo capture).
-typedef BeautyParamCallback =
-    Future<void> Function(String key, double value, {bool done});
+typedef BeautyParamCallback = Future<void> Function(
+  String key,
+  double value, {
+  bool done,
+});
 
 /// TikTok-style background panel. Choices apply immediately while the panel
 /// stays open over the live preview. Beauty moved to the side button's
@@ -27,7 +30,6 @@ Future<void> showFiltersSheet(
 }) {
   return showModalBottomSheet<void>(
     context: context,
-    backgroundColor: const Color(0xEE161616),
     barrierColor: Colors.transparent,
     showDragHandle: true,
     builder: (_) => _FiltersSheet(
@@ -104,9 +106,8 @@ class _FiltersSheetState extends State<_FiltersSheet> {
             const SizedBox(height: 12),
             Text(
               l.filtersHint,
-              style: Theme.of(
-                context,
-              ).textTheme.bodySmall?.copyWith(color: Colors.white60),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: Colors.white60),
             ),
             const SizedBox(height: 12),
             Row(
@@ -114,8 +115,16 @@ class _FiltersSheetState extends State<_FiltersSheet> {
               children: [
                 for (final (type, icon, label) in [
                   (BackgroundType.none, Icons.block, l.backgroundNone),
-                  (BackgroundType.image, Icons.image_outlined, l.backgroundPhoto),
-                  (BackgroundType.video, Icons.movie_outlined, l.backgroundVideo),
+                  (
+                    BackgroundType.image,
+                    Icons.image_outlined,
+                    l.backgroundPhoto,
+                  ),
+                  (
+                    BackgroundType.video,
+                    Icons.movie_outlined,
+                    l.backgroundVideo,
+                  ),
                   (BackgroundType.blur, Icons.blur_on, l.backgroundBlur),
                 ])
                   _FilterOption(
@@ -135,7 +144,6 @@ class _FiltersSheetState extends State<_FiltersSheet> {
                     child: Slider(
                       key: const Key('blur-strength'),
                       value: _blurStrength,
-                      activeColor: Brand.pink,
                       semanticFormatterCallback: (v) =>
                           l.blurAmount((v * 100).round()),
                       onChanged: (value) {
