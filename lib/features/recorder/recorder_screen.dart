@@ -634,9 +634,12 @@ class _RecorderScreenState extends State<RecorderScreen>
               ),
             ],
           ),
-          _ModeSelector(
-            mode: c.captureMode,
-            onChanged: c.canChangeMode ? c.setCaptureMode : null,
+          // Its own layer, so flipping the pill repaints only the selector.
+          RepaintBoundary(
+            child: _ModeSelector(
+              mode: c.captureMode,
+              onChanged: c.canChangeMode ? c.setCaptureMode : null,
+            ),
           ),
           const SizedBox(height: 8),
           // One line; shrinks a little on narrow phones instead of overflowing.
@@ -706,27 +709,38 @@ class _ModeSelector extends StatelessWidget {
     final onChanged = this.onChanged;
     Widget tab(CaptureMode value, String label) {
       final selected = value == mode;
+      // Material, not a decorated box: a plain DecoratedBox pill left a
+      // ghost copy high up on the screen on the iOS simulator and the
+      // Android emulator; with Material the iOS render is clean. The
+      // emulator still shows compositing artifacts of its own, so the
+      // phones are the reference.
       return Semantics(
         button: true,
         selected: selected,
         enabled: onChanged != null,
-        child: InkWell(
-          key: Key('mode-${value.name}'),
-          customBorder: const StadiumBorder(),
-          onTap: onChanged == null || selected ? null : () => onChanged(value),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-            child: AnimatedDefaultTextStyle(
-              duration: const Duration(milliseconds: 150),
-              style: TextStyle(
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: selected
-                    ? Colors.black
-                    : onChanged == null
-                    ? Colors.white30
-                    : Colors.white70,
+        child: Material(
+          color: selected ? Colors.white : Colors.transparent,
+          shape: const StadiumBorder(),
+          child: InkWell(
+            key: Key('mode-${value.name}'),
+            customBorder: const StadiumBorder(),
+            onTap: onChanged == null || selected
+                ? null
+                : () => onChanged(value),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+              child: AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 150),
+                style: TextStyle(
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected
+                      ? Colors.black
+                      : onChanged == null
+                      ? Colors.white30
+                      : Colors.white70,
+                ),
+                child: Text(label),
               ),
-              child: Text(label),
             ),
           ),
         ),
@@ -735,10 +749,11 @@ class _ModeSelector extends StatelessWidget {
 
     return Padding(
       padding: const EdgeInsets.only(top: Tokens.space2),
-      child: Material(
-        color: Tokens.scrim,
-        shape: const StadiumBorder(),
-        clipBehavior: Clip.antiAlias,
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          color: Tokens.scrim,
+          borderRadius: BorderRadius.all(Radius.circular(22)),
+        ),
         child: Padding(
           padding: const EdgeInsets.all(3),
           child: Row(
@@ -748,15 +763,7 @@ class _ModeSelector extends StatelessWidget {
                 (CaptureMode.video, l.modeVideo),
                 (CaptureMode.photo, l.modePhoto),
               ])
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  curve: Curves.easeOut,
-                  decoration: ShapeDecoration(
-                    shape: const StadiumBorder(),
-                    color: value == mode ? Colors.white : Colors.transparent,
-                  ),
-                  child: tab(value, label),
-                ),
+                tab(value, label),
             ],
           ),
         ),
