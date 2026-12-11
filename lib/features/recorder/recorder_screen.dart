@@ -25,6 +25,11 @@ import 'recorder_controller.dart';
 import 'segment_bar.dart';
 import 'shutter_button.dart';
 import '../../brand.dart';
+import '../../ui/control_button.dart';
+import '../../ui/notice.dart';
+import '../../ui/pill_button.dart';
+import '../../ui/side_button.dart';
+import '../../ui/tokens.dart';
 
 class RecorderScreen extends StatefulWidget {
   const RecorderScreen({super.key, this.controller});
@@ -162,7 +167,6 @@ class _RecorderScreenState extends State<RecorderScreen>
       if (!mounted) return;
       final ok = await showModalBottomSheet<bool>(
         context: context,
-        backgroundColor: Brand.night,
         showDragHandle: true,
         builder: (context) => _GesturesHelp(actions: c.gestureActions),
       );
@@ -369,7 +373,7 @@ class _RecorderScreenState extends State<RecorderScreen>
                     alignment: const Alignment(1, -0.5),
                     child: Padding(
                       padding: const EdgeInsets.only(right: 8),
-                      child: _SideButton(
+                      child: SideButton(
                         key: const Key('open-beauty-panel'),
                         icon: Icons.face_retouching_natural,
                         label: AppLocalizations.of(context).beauty,
@@ -464,7 +468,7 @@ class _RecorderScreenState extends State<RecorderScreen>
           ),
           Align(
             alignment: Alignment.centerRight,
-            child: _ControlButton(
+            child: ControlButton(
               key: const Key('torch'),
               icon: c.torchOn ? Icons.flash_on : Icons.flash_off,
               tooltip: !c.torchSupported
@@ -479,36 +483,14 @@ class _RecorderScreenState extends State<RecorderScreen>
           if (error != null && c.preview != null)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: Colors.black54,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  child: Text(error, textAlign: TextAlign.center),
-                ),
-              ),
+              child: Notice(child: Text(error, textAlign: TextAlign.center)),
             ),
           if (_noticeText(context) case final noticeText?)
             Padding(
               key: const Key('recorder-notice'),
               padding: const EdgeInsets.only(top: 8),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: Colors.black54,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 6,
-                  ),
-                  child: Text(noticeText, textAlign: TextAlign.center),
-                ),
+              child: Notice(
+                child: Text(noticeText, textAlign: TextAlign.center),
               ),
             ),
           const Spacer(),
@@ -521,35 +503,41 @@ class _RecorderScreenState extends State<RecorderScreen>
               style: const TextStyle(fontSize: 64),
             ),
           if (c.importing)
-            _Banner(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const SizedBox.square(
-                    dimension: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                  const SizedBox(width: 10),
-                  Text(l.preparingVideo),
-                ],
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Notice(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(l.preparingVideo),
+                  ],
+                ),
               ),
             ),
           if (c.replaceTarget case final target?)
-            _Banner(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(l.recordToReplace(target + 1)),
-                  if (idle)
-                    TextButton(
-                      key: const Key('cancel-replace'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: Brand.orange,
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Notice(
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(l.recordToReplace(target + 1)),
+                    if (idle)
+                      TextButton(
+                        key: const Key('cancel-replace'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: Brand.orange,
+                        ),
+                        onPressed: c.cancelReplace,
+                        child: Text(l.cancel),
                       ),
-                      onPressed: c.cancelReplace,
-                      child: Text(l.cancel),
-                    ),
-                ],
+                  ],
+                ),
               ),
             ),
           if (hasSegments && video) ...[
@@ -568,7 +556,7 @@ class _RecorderScreenState extends State<RecorderScreen>
                   ),
                 ),
                 const SizedBox(width: 8),
-                _ControlButton(
+                ControlButton(
                   key: const Key('delete-all-segments'),
                   icon: Icons.delete_sweep_outlined,
                   tooltip: l.deleteAllTooltip,
@@ -590,7 +578,7 @@ class _RecorderScreenState extends State<RecorderScreen>
                   ),
                 ),
                 const SizedBox(width: 8),
-                _ControlButton(
+                ControlButton(
                   key: const Key('delete-all-photos'),
                   icon: Icons.delete_sweep_outlined,
                   tooltip: l.deleteAllPhotosTooltip,
@@ -607,7 +595,7 @@ class _RecorderScreenState extends State<RecorderScreen>
                 _Timer(duration: c.liveDuration, recording: c.isRecording),
               ),
               videoOnly(
-                _ControlButton(
+                ControlButton(
                   icon: Icons.backspace_outlined,
                   tooltip: c.selectedIndex == null
                       ? l.deleteLastSegment
@@ -628,7 +616,7 @@ class _RecorderScreenState extends State<RecorderScreen>
               else
                 ShutterButton(enabled: c.canTakePhoto, onCapture: c.takePhoto),
               videoOnly(
-                _ControlButton(
+                ControlButton(
                   icon: Icons.check_circle,
                   tooltip: l.finishTooltip,
                   color: Brand.pink,
@@ -639,7 +627,7 @@ class _RecorderScreenState extends State<RecorderScreen>
                       : null,
                 ),
               ),
-              _ControlButton(
+              ControlButton(
                 icon: Icons.cameraswitch_outlined,
                 tooltip: c.dualEnabled ? l.swapCameras : l.switchCamera,
                 onPressed: c.preview != null ? c.switchCamera : null,
@@ -660,7 +648,7 @@ class _RecorderScreenState extends State<RecorderScreen>
                 // Open during recording too: beauty and background apply to
                 // the frames as they are composited, so changes land in the
                 // video being recorded.
-                _PillButton(
+                PillButton(
                   key: const Key('open-filters-pill'),
                   icon: Icons.auto_awesome,
                   label: l.filters,
@@ -670,7 +658,7 @@ class _RecorderScreenState extends State<RecorderScreen>
                   onPressed: c.preview != null ? _openFilters : null,
                 ),
                 const SizedBox(width: 8),
-                _PillButton(
+                PillButton(
                   key: const Key('settings'),
                   icon: Icons.settings_outlined,
                   label: l.settings,
@@ -678,7 +666,7 @@ class _RecorderScreenState extends State<RecorderScreen>
                   onPressed: idle && c.preview != null ? _openSettings : null,
                 ),
                 const SizedBox(width: 8),
-                _PillButton(
+                PillButton(
                   key: const Key('dual-cameras-pill'),
                   icon: Icons.picture_in_picture_alt_outlined,
                   label: l.dualCameras,
@@ -825,186 +813,14 @@ class _Timer extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: recording ? Brand.pink : Colors.black45,
-        borderRadius: BorderRadius.circular(8),
+        color: recording ? Brand.pink : Tokens.scrim,
+        borderRadius: BorderRadius.circular(Tokens.radiusS),
       ),
       child: Text(
         '$minutes:$seconds',
         style: const TextStyle(
           fontWeight: FontWeight.w600,
           fontFeatures: [FontFeature.tabularFigures()],
-        ),
-      ),
-    );
-  }
-}
-
-class _ControlButton extends StatelessWidget {
-  const _ControlButton({
-    super.key,
-    required this.icon,
-    required this.tooltip,
-    required this.onPressed,
-    this.color = Colors.white,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback? onPressed;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return IconButton(
-      tooltip: tooltip,
-      onPressed: onPressed,
-      iconSize: 32,
-      color: color,
-      disabledColor: Colors.white30,
-      icon: Icon(icon, shadows: const [Shadow(blurRadius: 6)]),
-    );
-  }
-}
-
-/// Round side-column button (TikTok style): icon in a dark circle with a
-/// small label below; pink when its feature is on.
-class _SideButton extends StatelessWidget {
-  const _SideButton({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.active,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool active;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: label,
-      child: InkResponse(
-        onTap: onTap,
-        radius: 32,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.black45,
-                border: Border.all(
-                  color: active ? Brand.pink : Colors.transparent,
-                  width: 2,
-                ),
-              ),
-              child: Icon(icon, size: 24, color: Colors.white),
-            ),
-            const SizedBox(height: 2),
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 11,
-                color: active ? Brand.pink : Colors.white,
-                shadows: const [Shadow(blurRadius: 4)],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _PillButton extends StatelessWidget {
-  const _PillButton({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.onPressed,
-    this.active = false,
-    this.busy = false,
-    this.tooltip,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool active;
-
-  /// Shows a spinner in place of the icon while the change takes effect.
-  final bool busy;
-  final String? tooltip;
-  final VoidCallback? onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    final button = Material(
-      color: Colors.black45,
-      shape: const StadiumBorder(),
-      child: InkWell(
-        customBorder: const StadiumBorder(),
-        onTap: onPressed,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (busy)
-                const SizedBox.square(
-                  dimension: 20,
-                  child: Padding(
-                    padding: EdgeInsets.all(2),
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  ),
-                )
-              else
-                Icon(icon, size: 20, color: active ? Brand.pink : Colors.white),
-              const SizedBox(width: 8),
-              Text(
-                label,
-                style: TextStyle(
-                  color: onPressed == null && !busy
-                      ? Colors.white38
-                      : Colors.white,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-    final tooltip = this.tooltip;
-    return tooltip == null ? button : Tooltip(message: tooltip, child: button);
-  }
-}
-
-/// Short notice above the fragment strip.
-class _Banner extends StatelessWidget {
-  const _Banner({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: Colors.black54,
-          borderRadius: BorderRadius.circular(8),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(minHeight: 32),
-            child: Center(widthFactor: 1, child: child),
-          ),
         ),
       ),
     );
