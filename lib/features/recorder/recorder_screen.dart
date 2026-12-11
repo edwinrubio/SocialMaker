@@ -692,7 +692,8 @@ class _RecorderScreenState extends State<RecorderScreen>
   }
 }
 
-/// TikTok-style "Video · Photo" text tabs; null [onChanged] locks them.
+/// "Video · Photo" tabs in one translucent track; a white pill slides under
+/// the selected one. Null [onChanged] locks them.
 class _ModeSelector extends StatelessWidget {
   const _ModeSelector({required this.mode, required this.onChanged});
 
@@ -711,48 +712,55 @@ class _ModeSelector extends StatelessWidget {
         enabled: onChanged != null,
         child: InkWell(
           key: Key('mode-${value.name}'),
-          borderRadius: BorderRadius.circular(8),
+          customBorder: const StadiumBorder(),
           onTap: onChanged == null || selected ? null : () => onChanged(value),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    color: selected
-                        ? Colors.white
-                        : onChanged == null
-                        ? Colors.white30
-                        : Colors.white60,
-                    shadows: const [Shadow(blurRadius: 6)],
-                  ),
-                ),
-                const SizedBox(height: 4),
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 150),
-                  width: selected ? 5 : 0,
-                  height: 5,
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
-                    shape: BoxShape.circle,
-                  ),
-                ),
-              ],
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
+            child: AnimatedDefaultTextStyle(
+              duration: const Duration(milliseconds: 150),
+              style: TextStyle(
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected
+                    ? Colors.black
+                    : onChanged == null
+                    ? Colors.white30
+                    : Colors.white70,
+              ),
+              child: Text(label),
             ),
           ),
         ),
       );
     }
 
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        tab(CaptureMode.video, l.modeVideo),
-        tab(CaptureMode.photo, l.modePhoto),
-      ],
+    return Padding(
+      padding: const EdgeInsets.only(top: Tokens.space2),
+      child: Material(
+        color: Tokens.scrim,
+        shape: const StadiumBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: Padding(
+          padding: const EdgeInsets.all(3),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (value, label) in [
+                (CaptureMode.video, l.modeVideo),
+                (CaptureMode.photo, l.modePhoto),
+              ])
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 150),
+                  curve: Curves.easeOut,
+                  decoration: ShapeDecoration(
+                    shape: const StadiumBorder(),
+                    color: value == mode ? Colors.white : Colors.transparent,
+                  ),
+                  child: tab(value, label),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

@@ -2,6 +2,9 @@ import 'dart:io';
 
 import 'package:bg_camera/bg_camera.dart';
 import 'package:flutter/material.dart';
+
+import '../../ui/tokens.dart';
+
 import 'package:video_player/video_player.dart' hide Caption;
 
 import '../../brand.dart';
@@ -490,7 +493,7 @@ class _SegmentViewerState extends State<_SegmentViewer> {
                           key: const Key('segment-replace'),
                           style: TextButton.styleFrom(
                             foregroundColor: Colors.white,
-                            backgroundColor: Colors.black38,
+                            backgroundColor: Tokens.scrim,
                           ),
                           onPressed: _chooseReplacement,
                           icon: const Icon(Icons.autorenew, size: 18),
@@ -500,7 +503,7 @@ class _SegmentViewerState extends State<_SegmentViewer> {
                         TextButton.icon(
                           style: TextButton.styleFrom(
                             foregroundColor: Colors.white,
-                            backgroundColor: Colors.black38,
+                            backgroundColor: Tokens.scrim,
                           ),
                           onPressed: _startTrimming,
                           icon: const Icon(Icons.content_cut, size: 18),

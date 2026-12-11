@@ -3,6 +3,8 @@ import 'dart:io';
 import 'package:bg_camera/bg_camera.dart';
 import 'package:flutter/material.dart';
 
+import '../../ui/tokens.dart';
+
 import '../../brand.dart';
 import '../../l10n/app_localizations.dart';
 import 'photo_revisions.dart';
@@ -115,7 +117,7 @@ class _Thumbnail extends StatelessWidget {
                           const ColoredBox(color: Colors.white24),
                     ),
                   ),
-                  if (selected) const ColoredBox(color: Color(0x55FE2C55)),
+                  if (selected) const ColoredBox(color: Tokens.selectedTint),
                   Center(
                     child: processing
                         ? const SizedBox.square(

@@ -178,9 +178,14 @@ class _RecordButtonState extends State<RecordButton>
                 width: recording ? 36 : 70,
                 height: recording ? 36 : 70,
                 decoration: BoxDecoration(
-                  color: enabled || recording
+                  // Idle and ready, the disc carries the brand gradient; while
+                  // recording it collapses into the plain pink stop sign.
+                  color: recording
                       ? red
+                      : enabled
+                      ? null
                       : red.withValues(alpha: 0.4),
+                  gradient: !recording && enabled ? Brand.gradient : null,
                   borderRadius: BorderRadius.circular(recording ? 9 : 35),
                 ),
               ),
