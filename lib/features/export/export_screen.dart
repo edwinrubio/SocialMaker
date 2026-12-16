@@ -305,27 +305,35 @@ class _ExportScreenState extends State<ExportScreen> {
     );
   }
 
-  static const _speeds = [1.0, 1.2, 1.5, 1.7];
-
   Widget _buildSpeedRow() {
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       child: Row(
         children: [
           Icon(Icons.speed, size: 20, semanticLabel: _l.speedLabel),
-          const Spacer(),
-          for (final speed in _speeds)
-            Padding(
-              padding: EdgeInsets.only(left: speed == _speeds.first ? 0 : 6),
-              child: ChoiceChip(
-                key: Key('speed-$speed'),
-                label: Text('$speed×'.replaceFirst('.0×', '×')),
-                visualDensity: VisualDensity.compact,
-                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                selected: _speed == speed,
-                onSelected: _busy ? null : (_) => _setSpeed(speed),
-              ),
+          const SizedBox(width: 8),
+          SizedBox(
+            width: 44,
+            child: Text(
+              '${_speed.toStringAsFixed(1)}×',
+              style: const TextStyle(fontWeight: FontWeight.w600),
             ),
+          ),
+          Expanded(
+            child: Slider(
+              key: const Key('speed-slider'),
+              min: 1,
+              max: 2,
+              divisions: 10,
+              value: _speed,
+              label: '${_speed.toStringAsFixed(1)}×',
+              onChanged: _busy
+                  ? null
+                  // One decimal, so 1.3000000004 never reaches the engine.
+                  : (value) =>
+                        _setSpeed(double.parse(value.toStringAsFixed(1))),
+            ),
+          ),
         ],
       ),
     );

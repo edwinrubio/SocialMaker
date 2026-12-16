@@ -129,18 +129,26 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('speed chips preview the speed without rendering', (
+  Future<void> setSpeed(WidgetTester tester, double speed) async {
+    final slider = tester.widget<Slider>(
+      find.byKey(const Key('speed-slider')),
+    );
+    slider.onChanged!(speed);
+    await tester.pump();
+  }
+
+  testWidgets('the speed slider previews the speed without rendering', (
     tester,
   ) async {
     await pumpExport(tester);
 
-    expect(find.byKey(const Key('speed-1.0')), findsOneWidget);
-    await tester.tap(find.byKey(const Key('speed-1.5')));
-    await tester.pump();
+    expect(find.byKey(const Key('speed-slider')), findsOneWidget);
+    await setSpeed(tester, 1.5);
 
-    // play() itself sets 1.0 first; the chip adds the new speed.
+    // play() itself sets 1.0 first; the slider adds the new speed.
     expect(player.speeds.last, 1.5);
     expect(camera.speedCalls, 0);
+    expect(find.text('1.5×'), findsOneWidget);
   });
 
   testWidgets('saving at 1x does not re-render', (tester) async {
@@ -155,18 +163,15 @@ void main() {
     tester,
   ) async {
     await pumpExport(tester);
-    await tester.tap(find.byKey(const Key('speed-1.5')));
-    await tester.pump();
+    await setSpeed(tester, 1.5);
     await save(tester);
 
     expect(camera.speedsAsked, [1.5]);
     expect(saved, ['/fake/fast_1.5.mp4']);
 
     // Saving again (after a speed round-trip) reuses the rendered file.
-    await tester.tap(find.byKey(const Key('speed-1.0')));
-    await tester.pump();
-    await tester.tap(find.byKey(const Key('speed-1.5')));
-    await tester.pump();
+    await setSpeed(tester, 1.0);
+    await setSpeed(tester, 1.5);
     await save(tester);
     expect(camera.speedCalls, 1);
   });
@@ -184,8 +189,7 @@ void main() {
     await pumpExport(tester);
     await tester.tap(find.byIcon(Icons.closed_caption_outlined).first);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('speed-1.5')));
-    await tester.pump();
+    await setSpeed(tester, 1.5);
     await save(tester);
 
     expect(camera.burnt.single.single.start.inMilliseconds, 1000);
