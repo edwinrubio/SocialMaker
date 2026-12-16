@@ -496,6 +496,12 @@ abstract class AppLocalizations {
   /// **'Saved'**
   String get saved;
 
+  /// No description provided for @speedLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Speed'**
+  String get speedLabel;
+
   /// No description provided for @joiningSegments.
   ///
   /// In en, this message translates to:

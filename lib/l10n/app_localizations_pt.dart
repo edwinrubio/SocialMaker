@@ -249,6 +249,9 @@ class AppLocalizationsPt extends AppLocalizations {
   String get saved => 'Salvo';
 
   @override
+  String get speedLabel => 'Velocidade';
+
+  @override
   String get joiningSegments => 'Juntando trechos…';
 
   @override

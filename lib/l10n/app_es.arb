@@ -66,6 +66,7 @@
   "newVideo": "Nuevo video",
   "save": "Guardar",
   "saved": "Guardado",
+  "speedLabel": "Velocidad",
   "joiningSegments": "Uniendo fragmentos…",
   "errorExport": "No se pudo exportar el video.",
   "noSpeech": "No se detectó voz en el video.",

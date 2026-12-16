@@ -245,6 +245,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get saved => 'Saved';
 
   @override
+  String get speedLabel => 'Speed';
+
+  @override
   String get joiningSegments => 'Joining clips…';
 
   @override

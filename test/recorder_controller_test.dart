@@ -108,6 +108,9 @@ class FakeBgCamera implements BgCamera {
       path;
 
   @override
+  Future<String> changeSpeed(String path, double speed) async => path;
+
+  @override
   Future<bool> requestPermissions() async => grantPermissions;
 
   VideoFrameRate? initializedFrameRate;

@@ -274,6 +274,20 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
           }
         }
       }
+    case "changeSpeed":
+      guard let path = args["path"] as? String, let speed = args["speed"] as? Double else {
+        result(FlutterError(code: "speed_failed", message: "Missing path or speed", details: nil))
+        return
+      }
+      SpeedChanger.change(url: URL(fileURLWithPath: path), speed: speed) { outcome in
+        DispatchQueue.main.async {
+          switch outcome {
+          case .success(let url): result(url.path)
+          case .failure(let error):
+            result(FlutterError(code: "speed_failed", message: error.localizedDescription, details: nil))
+          }
+        }
+      }
     case "retouchBegin":
       guard let path = args["path"] as? String else {
         result(FlutterError(code: "retouch_failed", message: "Missing path", details: nil))

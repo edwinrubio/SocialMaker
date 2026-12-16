@@ -617,6 +617,16 @@ class BgCamera {
     return path!;
   }
 
+  /// Re-renders the video at [path] played [speed] times faster, keeping
+  /// the voice pitch, and returns the new file's path.
+  Future<String> changeSpeed(String path, double speed) async {
+    final result = await _channel.invokeMethod<String>('changeSpeed', {
+      'path': path,
+      'speed': speed,
+    });
+    return result!;
+  }
+
   /// Whether on-device subtitles ([transcribe], [burnSubtitles]) exist here.
   Future<bool> subtitlesSupported() async =>
       await _channel.invokeMethod<bool>('subtitlesSupported') ?? false;

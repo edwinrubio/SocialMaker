@@ -153,6 +153,7 @@
   "newVideo": "New video",
   "save": "Save",
   "saved": "Saved",
+  "speedLabel": "Speed",
   "joiningSegments": "Joining clips…",
   "errorExport": "Couldn't export the video.",
   "noSpeech": "No speech was found in the video.",

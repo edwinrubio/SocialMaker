@@ -290,6 +290,20 @@ class BgCameraPlugin :
                     )
                 }
             }
+            "changeSpeed" -> {
+                val path = call.argument<String>("path")
+                val speed = call.argument<Number>("speed")?.toFloat()
+                if (path == null || speed == null) {
+                    result.error("speed_failed", "Missing path or speed", null)
+                } else {
+                    SpeedChanger.change(context, path, speed) { outcome ->
+                        outcome.fold(
+                            { out -> result.success(out) },
+                            { error -> result.error("speed_failed", error.message, null) },
+                        )
+                    }
+                }
+            }
             "dispose" -> {
                 dispose()
                 result.success(null)

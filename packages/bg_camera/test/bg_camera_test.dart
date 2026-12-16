@@ -40,6 +40,8 @@ void main() {
               ];
             case 'burnSubtitles':
               return '/tmp/subs.mp4';
+            case 'changeSpeed':
+              return '/tmp/fast.mp4';
           }
           return null;
         });
@@ -52,6 +54,7 @@ void main() {
       'lens': 'back',
       'resolution': 'p1080',
       'frameRate': 30,
+      'clearLeftovers': true,
     });
     expect(info.textureId, 7);
     expect(info.aspectRatio, 720 / 1280);
@@ -193,6 +196,13 @@ void main() {
       ],
     });
     expect(merged, '/tmp/out.mp4');
+  });
+
+  test('changeSpeed sends path and speed', () async {
+    final out = await BgCamera().changeSpeed('/tmp/out.mp4', 1.5);
+
+    expect(calls.single.arguments, {'path': '/tmp/out.mp4', 'speed': 1.5});
+    expect(out, '/tmp/fast.mp4');
   });
 
   test('supportedResolutions keeps known values in order', () async {

@@ -249,6 +249,9 @@ class AppLocalizationsEs extends AppLocalizations {
   String get saved => 'Guardado';
 
   @override
+  String get speedLabel => 'Velocidad';
+
+  @override
   String get joiningSegments => 'Uniendo fragmentos…';
 
   @override

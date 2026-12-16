@@ -36,8 +36,15 @@ class _ExportScreenState extends State<ExportScreen> {
   bool _includeCaptions = true;
   bool _transcribing = false;
 
-  /// Last video rendered with subtitles, reused while the captions are unchanged.
-  ({List<Caption> captions, String path})? _burned;
+  /// Speed the final video plays at; 1.0 keeps the merged file as-is.
+  double _speed = 1.0;
+
+  /// Last video re-rendered at a speed, reused while the speed is unchanged.
+  ({double speed, String path})? _sped;
+
+  /// Last video rendered with subtitles, reused while the captions and the
+  /// speed are unchanged.
+  ({List<Caption> captions, double speed, String path})? _burned;
 
   bool _busy = false;
   bool _saved = false;
@@ -108,19 +115,52 @@ class _ExportScreenState extends State<ExportScreen> {
     if (edited != null) setState(() => _captions = edited);
   }
 
-  /// The video to save or share: with subtitles burned in when enabled.
+  /// The video to save or share: re-rendered at [_speed] and with subtitles
+  /// burned in when enabled.
   Future<String> _finalPath() async {
+    var path = _path!;
+    if (_speed != 1.0) {
+      var sped = _sped;
+      if (sped == null || sped.speed != _speed) {
+        sped = (speed: _speed, path: await _camera.changeSpeed(path, _speed));
+        _sped = sped;
+      }
+      path = sped.path;
+    }
     final captions = _captions;
     if (!_includeCaptions || captions == null || captions.isEmpty) {
-      return _path!;
+      return path;
     }
     final burned = _burned;
-    if (burned != null && listEquals(burned.captions, captions)) {
+    if (burned != null &&
+        burned.speed == _speed &&
+        listEquals(burned.captions, captions)) {
       return burned.path;
     }
-    final path = await _camera.burnSubtitles(_path!, captions);
-    _burned = (captions: captions, path: path);
-    return path;
+    // The transcript's times are on the 1× video: compress them to match.
+    final scaled = [
+      for (final c in captions)
+        Caption(
+          start: Duration(
+            milliseconds: (c.start.inMilliseconds / _speed).round(),
+          ),
+          end: Duration(milliseconds: (c.end.inMilliseconds / _speed).round()),
+          text: c.text,
+        ),
+    ];
+    final out = await _camera.burnSubtitles(path, scaled);
+    _burned = (captions: captions, speed: _speed, path: out);
+    return out;
+  }
+
+  void _setSpeed(double speed) {
+    if (speed == _speed) return;
+    setState(() {
+      _speed = speed;
+      // The saved copy, if any, no longer matches what would be exported.
+      _saved = false;
+    });
+    _player?.setPlaybackSpeed(speed);
   }
 
   Future<void> _run(Future<void> Function(String path) action) async {
@@ -190,6 +230,7 @@ class _ExportScreenState extends State<ExportScreen> {
       body: Column(
         children: [
           Expanded(child: Center(child: _buildPreview())),
+          if (_path != null) _buildSpeedRow(),
           if (_subtitlesSupported && _path != null) _buildSubtitlesRow(),
           if (_path != null) _buildShareRow(ready),
           SafeArea(
@@ -259,6 +300,32 @@ class _ExportScreenState extends State<ExportScreen> {
           VideoPlayer(player),
           if (captions != null && captions.isNotEmpty)
             _CaptionOverlay(player: player, captions: captions),
+        ],
+      ),
+    );
+  }
+
+  static const _speeds = [1.0, 1.2, 1.5, 1.7];
+
+  Widget _buildSpeedRow() {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+      child: Row(
+        children: [
+          Icon(Icons.speed, size: 20, semanticLabel: _l.speedLabel),
+          const Spacer(),
+          for (final speed in _speeds)
+            Padding(
+              padding: EdgeInsets.only(left: speed == _speeds.first ? 0 : 6),
+              child: ChoiceChip(
+                key: Key('speed-$speed'),
+                label: Text('$speed×'.replaceFirst('.0×', '×')),
+                visualDensity: VisualDensity.compact,
+                materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                selected: _speed == speed,
+                onSelected: _busy ? null : (_) => _setSpeed(speed),
+              ),
+            ),
         ],
       ),
     );
