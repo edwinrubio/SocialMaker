@@ -387,6 +387,25 @@ class CameraPipeline(
         renderer.setBackground(background)
     }
 
+    /** Video being reacted to; null leaves reaction mode. Call on the main thread. */
+    var reaction: ReactionVideo? = null
+        private set
+
+    /**
+     * Enters reaction mode on [uri] (null leaves it) and returns the video,
+     * whose duration and progress callback the caller wires up.
+     */
+    fun setReaction(uri: android.net.Uri?): ReactionVideo? {
+        // The renderer releases the previous video along with its texture.
+        val video = uri?.let { ReactionVideo(context, it) }
+        reaction = video
+        renderer.setReaction(video)
+        return video
+    }
+
+    /** The last finished take's reaction playback offset, for the audio mix. */
+    val lastReactionOffsetMs: Long? get() = renderer.lastReactionOffsetMs
+
     /** Smoothing and tone lift of the front camera; null or the identity turns it off. */
     fun setBeauty(beauty: Beauty?) = renderer.setBeauty(beauty)
 

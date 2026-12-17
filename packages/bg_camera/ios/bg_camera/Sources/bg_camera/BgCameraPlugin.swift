@@ -16,6 +16,7 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
   private let speechStream = SpeechStreamHandler()
   /// Composited preview frames for the live beauty overlay.
   private let frameStream = SinkStreamHandler()
+  private let reactionStream = SinkStreamHandler()
   /// Frame-by-frame segment retouching through the Dart beauty engine.
   private let retoucher = VideoRetoucher()
   #if canImport(MediaPipeTasksVision)
@@ -38,6 +39,8 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
       .setStreamHandler(instance.speechStream)
     FlutterEventChannel(name: "bg_camera/frames", binaryMessenger: registrar.messenger())
       .setStreamHandler(instance.frameStream)
+    FlutterEventChannel(name: "bg_camera/reaction", binaryMessenger: registrar.messenger())
+      .setStreamHandler(instance.reactionStream)
     #if canImport(MediaPipeTasksVision)
       instance.faceTracker = FaceTracker(messenger: registrar.messenger())
     #endif
@@ -224,8 +227,30 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
     case "stopSegment":
       withPipeline(result) { pipeline in
         pipeline.stopSegment { outcome in
-          DispatchQueue.main.async { self.reply(result, with: outcome, code: "record_failed") }
+          DispatchQueue.main.async {
+            switch outcome {
+            case .success(let segment):
+              result([
+                "path": segment.url.path,
+                "durationMs": segment.durationMs,
+                "thumbnailPath": segment.thumbnailURL?.path as Any,
+                "reactionOffsetMs": pipeline.lastReactionOffsetMs as Any,
+              ])
+            case .failure(let error):
+              result(
+                FlutterError(code: "record_failed", message: error.localizedDescription, details: nil))
+            }
+          }
         }
+      }
+    case "setReaction":
+      withPipeline(result) { pipeline in
+        let path = args["path"] as? String
+        let duration = pipeline.setReaction(url: path.map { URL(fileURLWithPath: $0) }) {
+          [weak self] positionMs, ended in
+          self?.reactionStream.sink?(["positionMs": positionMs, "ended": ended])
+        }
+        result(["durationMs": duration])
       }
     case "takePhoto":
       withPipeline(result) { pipeline in
@@ -263,9 +288,11 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
           (segment[key] as? NSNumber).map { CMTime(value: $0.int64Value, timescale: 1000) }
         }
         return SegmentPiece(
-          url: URL(fileURLWithPath: path), start: millis("startMs") ?? .zero, end: millis("endMs"))
+          url: URL(fileURLWithPath: path), start: millis("startMs") ?? .zero, end: millis("endMs"),
+          reactionOffsetMs: (segment["reactionOffsetMs"] as? NSNumber)?.intValue)
       }
-      SegmentMerger.merge(pieces: pieces) { outcome in
+      let reactionURL = (args["reactionPath"] as? String).map { URL(fileURLWithPath: $0) }
+      SegmentMerger.merge(pieces: pieces, reactionURL: reactionURL) { outcome in
         DispatchQueue.main.async {
           switch outcome {
           case .success(let url): result(url.path)

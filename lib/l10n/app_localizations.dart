@@ -502,6 +502,24 @@ abstract class AppLocalizations {
   /// **'Speed'**
   String get speedLabel;
 
+  /// No description provided for @reactionPill.
+  ///
+  /// In en, this message translates to:
+  /// **'React'**
+  String get reactionPill;
+
+  /// No description provided for @reactionTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'React to a gallery video: it plays full screen while your camera records in the small window'**
+  String get reactionTooltip;
+
+  /// No description provided for @reactionNotice.
+  ///
+  /// In en, this message translates to:
+  /// **'Reacting to video'**
+  String get reactionNotice;
+
   /// No description provided for @joiningSegments.
   ///
   /// In en, this message translates to:

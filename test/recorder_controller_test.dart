@@ -110,6 +110,21 @@ class FakeBgCamera implements BgCamera {
   @override
   Future<String> changeSpeed(String path, double speed) async => path;
 
+  final reactions = <String?>[];
+  Duration reactionDuration = const Duration(seconds: 5);
+  final reactionUpdatesController =
+      StreamController<ReactionUpdate>.broadcast();
+
+  @override
+  Future<Duration> changeReaction(String? path) async {
+    reactions.add(path);
+    return path == null ? Duration.zero : reactionDuration;
+  }
+
+  @override
+  Stream<ReactionUpdate> reactionUpdates() =>
+      reactionUpdatesController.stream;
+
   @override
   Future<bool> requestPermissions() async => grantPermissions;
 
@@ -200,8 +215,18 @@ class FakeBgCamera implements BgCamera {
     );
   }
 
+  String? mergedReactionPath;
+
   @override
-  Future<String> mergeSegments(List<RecordedSegment> segments) async {
+  Future<String> mergeSegments(
+    List<RecordedSegment> segments, {
+    String? reactionPath,
+  }) async {
+    mergedReactionPath = reactionPath;
+    return _merge(segments);
+  }
+
+  Future<String> _merge(List<RecordedSegment> segments) async {
     merged = segments;
     mergedPaths = [for (final s in segments) s.path];
     return '/fake/out.mp4';
@@ -717,6 +742,40 @@ void main() {
     camera.beauties.clear();
     await controller.initialize();
     expect(camera.beauties, isEmpty);
+  });
+
+  test('reaction mode: enter, record with offset, auto-stop, leave', () async {
+    await controller.setReaction('/fake/screen.mp4');
+    expect(controller.reactionEnabled, isTrue);
+    expect(camera.reactions, ['/fake/screen.mp4']);
+    expect(controller.reactionDuration, const Duration(seconds: 5));
+
+    // The take stops itself when the reacted-to video ends.
+    await controller.startSegment();
+    expect(controller.isRecording, isTrue);
+    camera.reactionUpdatesController.add(
+      const ReactionUpdate(position: Duration(seconds: 5), ended: true),
+    );
+    await pumpEventQueue();
+    expect(controller.isRecording, isFalse);
+    expect(controller.reactionPosition, const Duration(seconds: 5));
+
+    // The merge carries the reacted-to video for the audio mix.
+    await controller.export();
+    expect(camera.mergedReactionPath, '/fake/screen.mp4');
+
+    await controller.setReaction(null);
+    expect(controller.reactionEnabled, isFalse);
+    expect(camera.reactions.last, isNull);
+  });
+
+  test('entering reaction mode turns dual mode off', () async {
+    await controller.toggleDual();
+    expect(controller.dualEnabled, isTrue);
+
+    await controller.setReaction('/fake/screen.mp4');
+    expect(controller.dualEnabled, isFalse);
+    expect(controller.reactionEnabled, isTrue);
   });
 
   test('dual camera turns on at the saved spot, not while recording', () async {

@@ -17,11 +17,16 @@ struct SegmentPiece {
   let url: URL
   let start: CMTime
   let end: CMTime?
+  /// In reaction mode, where in the reacted-to video this take started.
+  var reactionOffsetMs: Int?
 }
 
 /// Concatenates recorded segments, in order, into one .mp4.
 enum SegmentMerger {
-  static func merge(pieces: [SegmentPiece], completion: @escaping (Result<URL, Error>) -> Void) {
+  static func merge(
+    pieces: [SegmentPiece], reactionURL: URL? = nil,
+    completion: @escaping (Result<URL, Error>) -> Void
+  ) {
     guard !pieces.isEmpty else {
       completion(.failure(MergeError.noSegments))
       return
@@ -31,6 +36,11 @@ enum SegmentMerger {
     // track (fragments recorded without microphone) makes the export fail.
     var videoTrack: AVMutableCompositionTrack?
     var audioTrack: AVMutableCompositionTrack?
+    // Reaction takes get the reacted-to video's sound as a parallel track;
+    // a re-encoding export mixes it with the microphone.
+    let reactionAsset = reactionURL.map { AVURLAsset(url: $0) }
+    let reactionAudio = reactionAsset?.tracks(withMediaType: .audio).first
+    var reactionTrack: AVMutableCompositionTrack?
 
     var cursor = CMTime.zero
     /// Each inserted piece's place in the composition and its frame size,
@@ -67,6 +77,20 @@ enum SegmentMerger {
             // Audio can start a little after the video; keep it in sync.
             try audioTrack?.insertTimeRange(
               audioRange, of: audio, at: cursor + (audioRange.start - range.start))
+          }
+        }
+        if let offsetMs = piece.reactionOffsetMs, let reactionAudio {
+          if reactionTrack == nil {
+            reactionTrack = composition.addMutableTrack(
+              withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid)
+          }
+          // The offset names the take's start; a trimmed start moves with it.
+          let from = CMTime(value: Int64(offsetMs), timescale: 1000) + range.start
+          let available = reactionAudio.timeRange.intersection(
+            CMTimeRange(start: from, duration: range.duration))
+          if available.duration > .zero {
+            try reactionTrack?.insertTimeRange(
+              available, of: reactionAudio, at: cursor + (available.start - from))
           }
         }
         cursor = cursor + range.duration
@@ -108,6 +132,14 @@ enum SegmentMerger {
       run(
         preset: AVAssetExportPresetHighestQuality, composition: composition,
         videoComposition: videoComposition, completion: completion)
+      return
+    }
+
+    // A parallel reaction track must be mixed into one audio stream, and
+    // only a re-encoding export does that; passthrough would keep two
+    // tracks and players would pick just one.
+    if reactionTrack != nil {
+      run(preset: AVAssetExportPresetHighestQuality, composition: composition, completion: completion)
       return
     }
 

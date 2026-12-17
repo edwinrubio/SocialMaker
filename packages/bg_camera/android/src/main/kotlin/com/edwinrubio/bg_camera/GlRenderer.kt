@@ -91,6 +91,17 @@ class GlRenderer(
     // When the uploaded mask was segmented (uptime ms); GL thread.
     private var maskAtMs = 0L
 
+    // Reaction mode: the reacted-to video fills the frame (aspect-fit) and
+    // the camera moves to the picture-in-picture window.
+    private var reactionVideo: ReactionVideo? = null
+    private var reactionTexture = 0
+    private val reactionTransform = FloatArray(16)
+    private val reactionMatrix = FloatArray(16)
+
+    /** The last finished take's reaction playback offset, read by the plugin. */
+    @Volatile var lastReactionOffsetMs: Long? = null
+        private set
+
     private var background: Background? = null
     private var backgroundTexture = 0
     private var backgroundImageSize = 0 to 0
@@ -297,6 +308,21 @@ class GlRenderer(
             hasMask = false
         }
 
+    /** Enters (or leaves, with null) reaction mode; the video is paused until a take. */
+    fun setReaction(video: ReactionVideo?) =
+        handler.post {
+            reactionVideo?.release()
+            if (reactionTexture != 0) {
+                GLES20.glDeleteTextures(1, intArrayOf(reactionTexture), 0)
+                reactionTexture = 0
+            }
+            reactionVideo = video
+            if (video != null) {
+                reactionTexture = createTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES)
+                video.attach(reactionTexture)
+            }
+        }
+
     fun setBackground(background: Background?) =
         handler.post {
             // Only the blur strength changed: the current mask still applies.
@@ -418,6 +444,12 @@ class GlRenderer(
                     newRecorder.begin()
                     recorder = newRecorder
                     prepareNextRecorder()
+                    // The reacted-to video runs only while a take does.
+                    reactionVideo?.let {
+                        lastReactionOffsetMs = it.lastPositionMs
+                        it.play()
+                    }
+                    Unit
                 },
             )
         }
@@ -432,6 +464,7 @@ class GlRenderer(
             recorderSurface?.let { egl.releaseSurface(it) }
             recorderSurface = null
             recorder = null
+            reactionVideo?.pause() ?: run { lastReactionOffsetMs = null }
             // Draining the encoders takes a moment; keep the preview running meanwhile.
             Thread({ callback(runCatching { current.finish() }) }, "bg_camera.finish").start()
         }
@@ -501,6 +534,8 @@ class GlRenderer(
             prepareExecutor.shutdown()
             previewSurface?.let { egl.releaseSurface(it) }
             streams.forEach { it.surfaceTexture?.release() }
+            reactionVideo?.release()
+            reactionVideo = null
             releaseBackground()
             releaseBeautyTargets()
             frameTapTarget?.release()
@@ -635,6 +670,30 @@ class GlRenderer(
      */
     private fun prepareScene(fullRes: Boolean = false): Scene {
         frameRanEngine = false
+        // Reaction mode: the video is the frame, the camera is the window.
+        reactionVideo?.takeIf { reactionTexture != 0 }?.let { reaction ->
+            val mainStream = streams[mainSlot]
+            cameraTexture = mainStream.texture
+            val pipScale = scaleAndMatrix(mainStream, pipMatrix)
+            var pipCamera = CameraSource(mainStream.texture, GLES11Ext.GL_TEXTURE_EXTERNAL_OES, pipMatrix)
+            var windowProgram = programs.pip
+            beauty?.let {
+                val w = (pipRect[2] * previewWidth).roundToInt().coerceAtLeast(1)
+                val h = (pipRect[3] * previewHeight).roundToInt().coerceAtLeast(1)
+                pipCamera = renderBeautified(mainStream, pipScale, pipMatrix, it, w, h, isWindow = true)
+                windowProgram = programs.cameraFromTexture(programs.pip)
+            }
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, reactionTexture)
+            reaction.updateFrame(reactionTransform)
+            Matrix.multiplyMM(reactionMatrix, 0, reactionTransform, 0, FLIP_Y, 0)
+            return Scene(
+                programs.passthrough, ONE,
+                CameraSource(reactionTexture, GLES11Ext.GL_TEXTURE_EXTERNAL_OES, reactionMatrix),
+                pipCamera, pipScale, windowProgram,
+                reactionRect = fitRect(reaction.width, reaction.height),
+            )
+        }
         val main = streams[mainSlot]
         cameraTexture = main.texture
         val cameraScale = scaleAndMatrix(main, cameraMatrix)
@@ -864,7 +923,26 @@ class GlRenderer(
         viewportWidth: Int,
         viewportHeight: Int,
     ) {
-        drawQuad(scene.program, scene.camera, scene.cameraScale, viewportWidth, viewportHeight)
+        val fit = scene.reactionRect
+        if (fit != null) {
+            GLES20.glViewport(0, 0, viewportWidth, viewportHeight)
+            GLES20.glClearColor(0f, 0f, 0f, 1f)
+            GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
+            GLES20.glViewport(
+                (fit[0] * viewportWidth).roundToInt(),
+                ((1 - fit[1] - fit[3]) * viewportHeight).roundToInt(),
+                (fit[2] * viewportWidth).roundToInt().coerceAtLeast(1),
+                (fit[3] * viewportHeight).roundToInt().coerceAtLeast(1),
+            )
+            GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
+            GLES20.glBindTexture(scene.camera.target, scene.camera.texture)
+            scene.program.pipSize = ONE
+            scene.program.use(quad, scene.cameraScale, scene.camera.matrix, backgroundMatrix)
+            GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
+            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, cameraTexture)
+        } else {
+            drawQuad(scene.program, scene.camera, scene.cameraScale, viewportWidth, viewportHeight)
+        }
         if (scene.pip != null && scene.pipScale != null) {
             drawPip(scene.pipProgram, scene.pip, scene.pipScale, viewportWidth, viewportHeight)
         }
@@ -1121,6 +1199,23 @@ class GlRenderer(
         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4)
     }
 
+    /** Viewport fractions (left, top, width, height) that fit a `w`×`h` source. */
+    private fun fitRect(
+        w: Int,
+        h: Int,
+    ): FloatArray {
+        if (w <= 0 || h <= 0) return floatArrayOf(0f, 0f, 1f, 1f)
+        val source = w.toFloat() / h
+        val target = width.toFloat() / height
+        return if (source > target) {
+            val fh = target / source
+            floatArrayOf(0f, (1 - fh) / 2, 1f, fh)
+        } else {
+            val fw = source / target
+            floatArrayOf((1 - fw) / 2, 0f, fw, 1f)
+        }
+    }
+
     /** UV scale that makes a `w`×`h` source cover the output (aspect fill). */
     private fun fillScale(
         w: Int,
@@ -1225,6 +1320,8 @@ class GlRenderer(
         val pip: CameraSource?,
         val pipScale: FloatArray?,
         val pipProgram: Programs.Program,
+        /** Set in reaction mode: viewport fractions the video is fitted into. */
+        val reactionRect: FloatArray? = null,
     )
 
     /**

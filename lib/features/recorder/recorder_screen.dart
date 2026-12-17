@@ -158,6 +158,23 @@ class _RecorderScreenState extends State<RecorderScreen>
     }
   }
 
+  /// Minutes:seconds for the reaction progress line.
+  static String _clock(Duration d) {
+    final seconds = d.inSeconds.clamp(0, 359999);
+    return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+  }
+
+  /// Picks a gallery video to react to, or leaves reaction mode.
+  Future<void> _toggleReaction() async {
+    final c = _controller;
+    if (c.reactionEnabled) {
+      await c.setReaction(null);
+      return;
+    }
+    final video = await ImagePicker().pickVideo(source: ImageSource.gallery);
+    if (video != null) await c.setReaction(video.path);
+  }
+
   static const _gesturesHelpKey = 'gestures-help-seen';
 
   /// The first time, explains the signs before turning gestures on.
@@ -354,7 +371,8 @@ class _RecorderScreenState extends State<RecorderScreen>
                 ),
               // Above the teleprompter, so the window stays draggable over
               // the script.
-              if (preview != null && _controller.dualEnabled)
+              if (preview != null &&
+                  (_controller.dualEnabled || _controller.reactionEnabled))
                 PipOverlay(
                   frameSize: Size(
                     preview.width.toDouble(),
@@ -634,6 +652,15 @@ class _RecorderScreenState extends State<RecorderScreen>
               ),
             ],
           ),
+          if (c.reactionEnabled) ...[
+            Notice(
+              child: Text(
+                '${l.reactionNotice} · '
+                '${_clock(c.reactionPosition)}/${_clock(c.reactionDuration)}',
+              ),
+            ),
+            const SizedBox(height: 8),
+          ],
           // Its own layer, so flipping the pill repaints only the selector.
           RepaintBoundary(
             child: _ModeSelector(
@@ -684,6 +711,17 @@ class _RecorderScreenState extends State<RecorderScreen>
                           c.preview != null &&
                           !c.switchingDual
                       ? c.toggleDual
+                      : null,
+                ),
+                const SizedBox(width: 8),
+                PillButton(
+                  key: const Key('reaction-pill'),
+                  icon: Icons.video_camera_front_outlined,
+                  label: l.reactionPill,
+                  tooltip: l.reactionTooltip,
+                  active: c.reactionEnabled,
+                  onPressed: idle && c.preview != null && video
+                      ? _toggleReaction
                       : null,
                 ),
               ],

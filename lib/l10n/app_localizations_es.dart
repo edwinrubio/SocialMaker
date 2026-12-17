@@ -252,6 +252,16 @@ class AppLocalizationsEs extends AppLocalizations {
   String get speedLabel => 'Velocidad';
 
   @override
+  String get reactionPill => 'Reaccionar';
+
+  @override
+  String get reactionTooltip =>
+      'Reacciona a un video de tu galería: se reproduce de fondo y tu cámara queda en la ventanita';
+
+  @override
+  String get reactionNotice => 'Reaccionando a video';
+
+  @override
   String get joiningSegments => 'Uniendo fragmentos…';
 
   @override

@@ -142,6 +142,13 @@ final class CameraPipeline: NSObject, FlutterTexture,
   private var position: AVCaptureDevice.Position = .front
 
   private var dual = false
+  /// Video being reacted to: it fills the frame and the camera moves to the
+  /// picture-in-picture window. Plays only while a take records.
+  private var reaction: ReactionSource?
+  /// Playback position when the current take started, for the audio mix.
+  private var reactionOffsetMs: Int?
+  /// The last finished take's [reactionOffsetMs], read by the plugin.
+  private(set) var lastReactionOffsetMs: Int?
   /// Latest frame of the picture-in-picture camera (dual mode).
   private var latestPip: CVPixelBuffer?
   /// Picture-in-picture window as fractions of the frame, top-left origin.
@@ -642,6 +649,8 @@ final class CameraPipeline: NSObject, FlutterTexture,
     // resume (`stopped` keeps them skipped). Never called on `queue`.
     onQueue {
       self.framesPaused += 1
+      self.reaction?.pause()
+      self.reaction = nil
       DiagnosticLog.log("frames paused for stop")
     }
     queue.sync {
@@ -789,6 +798,19 @@ final class CameraPipeline: NSObject, FlutterTexture,
     onQueue { self.pipRect = rect }
   }
 
+  /// Enters reaction mode on [url] (nil leaves it). [onProgress] gets
+  /// (positionMs, ended) on the main queue; the duration is handed back.
+  func setReaction(url: URL?, onProgress: ((Int, Bool) -> Void)?) -> Int {
+    let source = url.map { ReactionSource(url: $0) }
+    source?.onProgress = onProgress
+    onQueue {
+      self.reaction?.pause()
+      self.reaction = source
+      self.reactionOffsetMs = nil
+    }
+    return source?.durationMs ?? 0
+  }
+
   /// Answers only once the first frame has been handed to the writer (or the
   /// writer could not start): a success means the recording really exists.
   func startSegment(completion: @escaping (Result<Void, Error>) -> Void) {
@@ -800,6 +822,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
         return
       }
       self.pendingStart = completion
+      self.reactionOffsetMs = self.reaction?.positionMs
       self.startGeneration += 1
       let generation = self.startGeneration
       let requested = CFAbsoluteTimeGetCurrent()
@@ -985,6 +1008,13 @@ final class CameraPipeline: NSObject, FlutterTexture,
         return
       }
       self.writer = nil
+      if let reaction = self.reaction {
+        DispatchQueue.main.async { reaction.pause() }
+        self.lastReactionOffsetMs = self.reactionOffsetMs
+        self.reactionOffsetMs = nil
+      } else {
+        self.lastReactionOffsetMs = nil
+      }
       DiagnosticLog.log(
         "segment stop requested via \(self.drainingFromFrame ? "frame" : "async"): \(writer.stats)")
       writer.finish { outcome in
@@ -1269,6 +1299,11 @@ final class CameraPipeline: NSObject, FlutterTexture,
         "segment started: first frame appended "
           + "\(Int((CFAbsoluteTimeGetCurrent() - startRequestedAt) * 1000)) ms after request")
       pending(.success(()))
+      // The reacted-to video runs only while a take does.
+      if let reaction {
+        reactionOffsetMs = reaction.positionMs
+        DispatchQueue.main.async { reaction.play() }
+      }
     }
     // A stop tapped during this (up to ~50 ms) frame should not wait for
     // the next one; after the confirmation, so a start lands before it.
@@ -1621,6 +1656,20 @@ final class CameraPipeline: NSObject, FlutterTexture,
   /// output-sized buffer.
   private func composite(_ cameraBuffer: CVPixelBuffer) -> CVPixelBuffer? {
     let extent = CGRect(x: 0, y: 0, width: outputWidth, height: outputHeight)
+    // Reaction mode: the reacted-to video fills the frame and the camera
+    // takes the picture-in-picture window.
+    if let reaction {
+      var image = reaction.image(for: extent) ?? CIImage(color: .black).cropped(to: extent)
+      let frame = Self.pipFrame(pipRect, in: extent)
+      let window = filled(
+        cameraBuffer, to: CGRect(origin: .zero, size: frame.size), withBackground: false,
+        isWindow: true
+      ).transformed(by: CGAffineTransform(translationX: frame.minX, y: frame.minY))
+      image = Self.addingPictureInPicture(window, to: image, at: frame)
+      guard let output = makeOutputBuffer() else { return nil }
+      ciContext.render(image.cropped(to: extent), to: output)
+      return output
+    }
     // In dual mode the background effect follows the front camera, the one
     // filming the person, whether it fills the frame or the small window.
     let mainHasBackground = !dual || position == .front

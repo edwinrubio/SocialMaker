@@ -248,6 +248,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get speedLabel => 'Speed';
 
   @override
+  String get reactionPill => 'React';
+
+  @override
+  String get reactionTooltip =>
+      'React to a gallery video: it plays full screen while your camera records in the small window';
+
+  @override
+  String get reactionNotice => 'Reacting to video';
+
+  @override
   String get joiningSegments => 'Joining clips…';
 
   @override

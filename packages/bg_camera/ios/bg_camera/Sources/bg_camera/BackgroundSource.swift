@@ -97,7 +97,7 @@ final class VideoBackground: BackgroundSource {
 
 extension CGAffineTransform {
   /// Maps the rotation encoded in a video track's preferred transform to EXIF.
-  fileprivate var exifOrientation: Int32 {
+  var exifOrientation: Int32 {
     switch (a, b, c, d) {
     case (0, 1, -1, 0): return 6  // rotated 90° (portrait recording)
     case (0, -1, 1, 0): return 8  // rotated 270°

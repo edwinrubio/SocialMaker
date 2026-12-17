@@ -55,6 +55,8 @@ class BgCameraPlugin :
     /** Frame-by-frame segment retouching for the Dart neural stage. */
     private val retoucher = VideoRetoucher()
     private lateinit var framesChannel: EventChannel
+    private lateinit var reactionChannel: EventChannel
+    private var reactionSink: EventChannel.EventSink? = null
 
     /** Listener of `bg_camera/frames`. Main thread. */
     private var frameSink: EventChannel.EventSink? = null
@@ -92,6 +94,21 @@ class BgCameraPlugin :
 
                 override fun onCancel(arguments: Any?) {
                     frameSink = null
+                }
+            },
+        )
+        reactionChannel = EventChannel(flutterPluginBinding.binaryMessenger, "bg_camera/reaction")
+        reactionChannel.setStreamHandler(
+            object : EventChannel.StreamHandler {
+                override fun onListen(
+                    arguments: Any?,
+                    events: EventChannel.EventSink,
+                ) {
+                    reactionSink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    reactionSink = null
                 }
             },
         )
@@ -289,6 +306,19 @@ class BgCameraPlugin :
                         { error -> result.error("merge_failed", error.message, null) },
                     )
                 }
+            }
+            "setReaction" -> withPipeline(result) { pipeline ->
+                val path = call.argument<String>("path")
+                val video = pipeline.setReaction(path?.let { Uri.fromFile(File(it)) })
+                if (video == null) {
+                    result.success(mapOf("durationMs" to 0))
+                    return@withPipeline
+                }
+                video.onProgress = { positionMs, ended ->
+                    reactionSink?.success(mapOf("positionMs" to positionMs.toInt(), "ended" to ended))
+                }
+                // The duration is known once the player is ready; answer then.
+                waitForDuration(video, result, triesLeft = 40)
             }
             "changeSpeed" -> {
                 val path = call.argument<String>("path")
@@ -499,6 +529,19 @@ class BgCameraPlugin :
         }
     }
 
+    /** Answers [result] with the video's duration once the player knows it. */
+    private fun waitForDuration(
+        video: ReactionVideo,
+        result: Result,
+        triesLeft: Int,
+    ) {
+        if (video.durationMs > 0 || triesLeft <= 0) {
+            result.success(mapOf("durationMs" to video.durationMs.toInt().coerceAtLeast(0)))
+            return
+        }
+        mainHandler.postDelayed({ waitForDuration(video, result, triesLeft - 1) }, 50)
+    }
+
     private fun replySegment(
         result: Result,
         outcome: kotlin.Result<RecordedSegment>,
@@ -510,6 +553,7 @@ class BgCameraPlugin :
                     "path" to segment.path,
                     "durationMs" to segment.durationMs,
                     "thumbnailPath" to segment.thumbnailPath,
+                    "reactionOffsetMs" to pipeline?.lastReactionOffsetMs?.toInt(),
                 ),
             )
         },

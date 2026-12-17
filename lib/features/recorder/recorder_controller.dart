@@ -1615,6 +1615,50 @@ class RecorderController extends ChangeNotifier {
   }
 
   /// Turns recording with both cameras on or off (not while recording).
+  /// Video being reacted to; null when reaction mode is off. The video
+  /// fills the frame and the camera records in the small window.
+  String? reactionPath;
+  Duration reactionDuration = Duration.zero;
+  Duration reactionPosition = Duration.zero;
+  StreamSubscription<ReactionUpdate>? _reactionSub;
+
+  bool get reactionEnabled => reactionPath != null;
+
+  /// Enters reaction mode on [path], or leaves it with null.
+  Future<void> setReaction(String? path) async {
+    cancelPhotoCountdown();
+    try {
+      if (path == null) {
+        await camera.changeReaction(null);
+        await _reactionSub?.cancel();
+        _reactionSub = null;
+        reactionPath = null;
+        reactionPosition = Duration.zero;
+        reactionDuration = Duration.zero;
+      } else {
+        // Dual mode also wants the window; one owner at a time.
+        if (dualEnabled) await toggleDual();
+        await camera.setPictureInPicture(pipRectAt(pipOrigin));
+        reactionDuration = await camera.changeReaction(path);
+        reactionPath = path;
+        reactionPosition = Duration.zero;
+        _reactionSub ??= camera.reactionUpdates().listen(_onReactionUpdate);
+      }
+      error = null;
+    } on PlatformException catch (e) {
+      debugPrint('setReaction failed: ${e.message}');
+      error = RecorderError.importFailed;
+    }
+    notifyListeners();
+  }
+
+  void _onReactionUpdate(ReactionUpdate update) {
+    reactionPosition = update.position;
+    // The reacted-to video ended: the take is over too.
+    if (update.ended && _recording) unawaited(stopSegment());
+    notifyListeners();
+  }
+
   Future<void> toggleDual() async {
     if (_recording || preview == null || switchingDual) return;
     cancelPhotoCountdown();
@@ -1931,7 +1975,8 @@ class RecorderController extends ChangeNotifier {
   }
 
   /// Merges the remaining fragments, in order, and returns the video path.
-  Future<String> export() => camera.mergeSegments(_segments);
+  Future<String> export() =>
+      camera.mergeSegments(_segments, reactionPath: reactionPath);
 
   @override
   void dispose() {
@@ -1939,6 +1984,7 @@ class RecorderController extends ChangeNotifier {
     _finishRecordingState();
     if (_voiceOn) _stopVoiceFollow();
     _hands?.cancel();
+    _reactionSub?.cancel();
     _lastGestureTimer?.cancel();
     _countdownTimer?.cancel();
     _noticeTimer?.cancel();

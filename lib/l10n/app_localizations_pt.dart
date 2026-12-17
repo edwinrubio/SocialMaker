@@ -252,6 +252,16 @@ class AppLocalizationsPt extends AppLocalizations {
   String get speedLabel => 'Velocidade';
 
   @override
+  String get reactionPill => 'Reagir';
+
+  @override
+  String get reactionTooltip =>
+      'Reaja a um vídeo da galeria: ele toca em tela cheia enquanto sua câmera grava na janelinha';
+
+  @override
+  String get reactionNotice => 'Reagindo a vídeo';
+
+  @override
   String get joiningSegments => 'Juntando trechos…';
 
   @override

@@ -89,6 +89,7 @@ class RecordedSegment {
     this.thumbnailPath,
     this.start = Duration.zero,
     Duration? end,
+    this.reactionOffsetMs,
   }) : _end = end; // ignore: prefer_initializing_formals
 
   final String path;
@@ -98,6 +99,10 @@ class RecordedSegment {
 
   /// JPEG of the fragment's first frame, when one could be extracted.
   final String? thumbnailPath;
+
+  /// In reaction mode, where in the reacted-to video this take started,
+  /// for mixing that video's audio in when merging.
+  final int? reactionOffsetMs;
 
   /// Part of the file that goes into the video; the rest is trimmed away
   /// when merging. The file itself is never cut, so a trim can be undone.
@@ -116,7 +121,17 @@ class RecordedSegment {
     thumbnailPath: thumbnailPath,
     start: start < Duration.zero ? Duration.zero : start,
     end: end > duration ? duration : end,
+    reactionOffsetMs: reactionOffsetMs,
   );
+}
+
+/// Playback state of the reacted-to video, from [BgCamera.reactionUpdates].
+@immutable
+class ReactionUpdate {
+  const ReactionUpdate({required this.position, required this.ended});
+
+  final Duration position;
+  final bool ended;
 }
 
 /// One subtitle phrase and when it is shown.
@@ -257,6 +272,7 @@ class BgCamera {
     @visibleForTesting EventChannel? handsChannel,
     @visibleForTesting EventChannel? speechChannel,
     @visibleForTesting EventChannel? framesChannel,
+    @visibleForTesting EventChannel? reactionChannel,
     @visibleForTesting MethodChannel? faceChannel,
   }) : _channel = channel ?? const MethodChannel('bg_camera'),
        _faceChannel =
@@ -265,13 +281,16 @@ class BgCamera {
        _framesChannel =
            framesChannel ?? const EventChannel('bg_camera/frames'),
        _speechChannel =
-           speechChannel ?? const EventChannel('bg_camera/speech');
+           speechChannel ?? const EventChannel('bg_camera/speech'),
+       _reactionChannel =
+           reactionChannel ?? const EventChannel('bg_camera/reaction');
 
   final MethodChannel _channel;
   final MethodChannel _faceChannel;
   final EventChannel _handsChannel;
   final EventChannel _framesChannel;
   final EventChannel _speechChannel;
+  final EventChannel _reactionChannel;
 
   /// Asks for camera and microphone access; true when both are granted.
   Future<bool> requestPermissions() async =>
@@ -599,11 +618,17 @@ class BgCamera {
         path: info['path'] as String,
         duration: Duration(milliseconds: info['durationMs'] as int),
         thumbnailPath: info['thumbnailPath'] as String?,
+        reactionOffsetMs: info['reactionOffsetMs'] as int?,
       );
 
   /// Concatenates the trimmed part of each of [segments], in order, into a
   /// single video and returns its path.
-  Future<String> mergeSegments(List<RecordedSegment> segments) async {
+  /// [reactionPath] is the reacted-to video: its audio is mixed into each
+  /// fragment that carries a [RecordedSegment.reactionOffsetMs].
+  Future<String> mergeSegments(
+    List<RecordedSegment> segments, {
+    String? reactionPath,
+  }) async {
     final path = await _channel.invokeMethod<String>('mergeSegments', {
       'segments': [
         for (final s in segments)
@@ -611,11 +636,32 @@ class BgCamera {
             'path': s.path,
             'startMs': s.start.inMilliseconds,
             'endMs': s.end.inMilliseconds,
+            'reactionOffsetMs': ?s.reactionOffsetMs,
           },
       ],
+      'reactionPath': ?reactionPath,
     });
     return path!;
   }
+
+  /// Enters reaction mode on the video at [path] (null leaves it): the video
+  /// fills the frame, paused, and the camera moves to the picture-in-picture
+  /// window; recording plays it. Returns the video's length.
+  Future<Duration> changeReaction(String? path) async {
+    final info = await _invokeMap('setReaction', {'path': path});
+    return Duration(milliseconds: info['durationMs'] as int? ?? 0);
+  }
+
+  /// Playback updates of the reacted-to video, about twice a second while
+  /// it plays and once more at the end.
+  Stream<ReactionUpdate> reactionUpdates() =>
+      _reactionChannel.receiveBroadcastStream().map((event) {
+        final map = event as Map<Object?, Object?>;
+        return ReactionUpdate(
+          position: Duration(milliseconds: map['positionMs'] as int? ?? 0),
+          ended: map['ended'] as bool? ?? false,
+        );
+      });
 
   /// Re-renders the video at [path] played [speed] times faster, keeping
   /// the voice pitch, and returns the new file's path.

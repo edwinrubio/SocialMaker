@@ -103,6 +103,133 @@ class VideoBackground(
     }
 }
 
+/**
+ * Video the user reacts to: decoded into an OES texture like
+ * [VideoBackground], but audible, never looping, and paused until a take
+ * records. The player lives on the main thread; [updateFrame] runs on the
+ * GL thread.
+ */
+class ReactionVideo(
+    context: Context,
+    uri: Uri,
+) {
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var surfaceTexture: SurfaceTexture? = null
+    private var surface: Surface? = null
+    private var player: ExoPlayer? = null
+    private val progressPoll =
+        object : Runnable {
+            override fun run() {
+                val current = player ?: return
+                lastPositionMs = current.currentPosition
+                onProgress?.invoke(current.currentPosition, false)
+                if (current.isPlaying) mainHandler.postDelayed(this, 500)
+            }
+        }
+
+    @Volatile private var frameAvailable = false
+
+    @Volatile var width = 0
+        private set
+
+    @Volatile var height = 0
+        private set
+
+    @Volatile var durationMs = 0L
+        private set
+
+    /** Playback position; safe to read from any thread while paused. */
+    @Volatile var lastPositionMs = 0L
+        private set
+
+    /** Called on the main thread twice a second and at the end, with (positionMs, ended). */
+    @Volatile var onProgress: ((Long, Boolean) -> Unit)? = null
+
+    init {
+        mainHandler.post {
+            player =
+                ExoPlayer.Builder(context).build().apply {
+                    repeatMode = Player.REPEAT_MODE_OFF
+                    addListener(
+                        object : Player.Listener {
+                            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                                width = videoSize.width
+                                height = videoSize.height
+                            }
+
+                            override fun onPlaybackStateChanged(state: Int) {
+                                val current = player ?: return
+                                if (state == Player.STATE_READY) durationMs = current.duration
+                                if (state == Player.STATE_ENDED) {
+                                    lastPositionMs = current.duration
+                                    onProgress?.invoke(current.duration, true)
+                                }
+                            }
+                        },
+                    )
+                    setMediaItem(MediaItem.fromUri(uri))
+                    prepare()
+                }
+        }
+    }
+
+    /** Attaches the GL-thread texture the frames decode into. Call on the GL thread. */
+    fun attach(textureId: Int) {
+        val texture = SurfaceTexture(textureId)
+        texture.setOnFrameAvailableListener { frameAvailable = true }
+        surfaceTexture = texture
+        mainHandler.post {
+            val out = Surface(texture)
+            surface = out
+            player?.setVideoSurface(out)
+        }
+    }
+
+    /** Latches the newest decoded frame; fills [transform] with its texture matrix. */
+    fun updateFrame(transform: FloatArray): Boolean {
+        val texture = surfaceTexture ?: return false
+        if (frameAvailable) {
+            frameAvailable = false
+            texture.updateTexImage()
+        }
+        texture.getTransformMatrix(transform)
+        return width > 0 && height > 0
+    }
+
+    fun play() =
+        mainHandler.post {
+            val current = player ?: return@post
+            // A finished video restarts, so a new take reacts from the top.
+            if (current.playbackState == Player.STATE_ENDED) current.seekTo(0)
+            current.playWhenReady = true
+            mainHandler.removeCallbacks(progressPoll)
+            mainHandler.post(progressPoll)
+        }
+
+    fun pause() =
+        mainHandler.post {
+            mainHandler.removeCallbacks(progressPoll)
+            player?.let {
+                it.playWhenReady = false
+                lastPositionMs = it.currentPosition
+            }
+        }
+
+    fun release() {
+        mainHandler.post {
+            mainHandler.removeCallbacks(progressPoll)
+            onProgress = null
+            player?.release()
+            player = null
+            surface?.release()
+            surface = null
+        }
+        // The SurfaceTexture belongs to the GL thread; the caller releases it
+        // along with the texture id.
+        surfaceTexture = null
+    }
+}
+
 object BitmapLoader {
     /** Decodes an image downsampled to at most [maxSide] and rotated per its EXIF tag. */
     fun load(
