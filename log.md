@@ -272,3 +272,7 @@
 - Replaced the raw simulator screenshots in `docs/store/screenshots/ios_6_3/` with 6 marketing shots (1206x2622): brand night background with pink→orange glow, Spanish headline + subline, generic CSS phone silhouette showing the recreated app UI over free stock photos (Picsum/Unsplash license) downloaded to `marketing_src/img/`.
 - Templates in `docs/store/screenshots/marketing_src/*.html` + shared `style.css`; rendered with headless Chrome via `tool/render_store_shots.sh` (verified 1206x2622 with sips).
 - Covers: record/cut/publish hero, fragments, AI subtitles, dual camera, speed slider, direct share.
+
+## 2026-12-16 — App Store screenshots replaced in App Store Connect
+- Version 1.2.4 was Waiting for Review (screenshots locked): removed from review via the ASC web UI (status "Developer Rejected"), deleted the 4 old simulator screenshots, uploaded the 6 marketing shots to the 6.3" slot (used for all sizes/languages) and the dedicated 6.9" set (1320x2868), then resubmitted — "1 artículo enviado", status back to Waiting for Review (up to 48 h).
+- Done through the user's Chrome session (no ASC API key with issuer ID available; altool path needs one).
