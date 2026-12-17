@@ -281,3 +281,8 @@
 - Fotos de escena reemplazadas por stock de Unsplash (URLs directas `images.unsplash.com`, 1000x2160): outfit amarillo urbano (graba), confeti de concierto (fragmentos), hombre sonriente (subtítulos), amigas de viaje + burbuja selfie (2 cámaras), bailarina (velocidad), retrato neón (compartir). Mismos nombres `scene_*.jpg` → plantillas sin cambios.
 - `tool/render_store_shots.sh`: nuevo set `android_phone` 1080x1920 (9:16 exacto para Google Play; layout zoom 0.73226 centrado sobre letterbox noche) y feature graphic 1024x500 desde `marketing_src/play_feature/feature.html`.
 - Verificado: sips = 1206x2622 (6), 1320x2868 (6), 1080x1920 (6), 1024x500 (1); revisión visual de los 6 de iOS + Android 1 + feature. No subido a ninguna tienda (ASC quedó reenviada ayer con las fotos v1).
+
+## 2026-12-17 — Google Play: ficha actualizada con capturas v2
+- Play Console (ficha predeterminada es-419): quitadas 4 capturas viejas del simulador + feature graphic viejo; subidas las 6 nuevas de `android_phone/` (orden 1–6 verificado) y `feature_graphic.png` 1024x500. Declaración de IA: "No etiquetar recursos" (HTML/CSS + fotos stock, no generadas por IA).
+- Cambios enviados a revisión; Google avisó que reinicia la revisión en curso de 1.2.4 (lanzamiento completo del 17 dic) — confirmado según OK del usuario. Quedan en cola tras las comprobaciones rápidas.
+- App Store Connect pendiente: sesión de Apple expirada; falta login del usuario para reemplazar capturas v2 en iOS.
