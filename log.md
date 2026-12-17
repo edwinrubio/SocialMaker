@@ -276,3 +276,8 @@
 ## 2026-12-16 — App Store screenshots replaced in App Store Connect
 - Version 1.2.4 was Waiting for Review (screenshots locked): removed from review via the ASC web UI (status "Developer Rejected"), deleted the 4 old simulator screenshots, uploaded the 6 marketing shots to the 6.3" slot (used for all sizes/languages) and the dedicated 6.9" set (1320x2868), then resubmitted — "1 artículo enviado", status back to Waiting for Review (up to 48 h).
 - Done through the user's Chrome session (no ASC API key with issuer ID available; altool path needs one).
+
+## 2026-12-17 — Store screenshots v2 + set Google Play
+- Fotos de escena reemplazadas por stock de Unsplash (URLs directas `images.unsplash.com`, 1000x2160): outfit amarillo urbano (graba), confeti de concierto (fragmentos), hombre sonriente (subtítulos), amigas de viaje + burbuja selfie (2 cámaras), bailarina (velocidad), retrato neón (compartir). Mismos nombres `scene_*.jpg` → plantillas sin cambios.
+- `tool/render_store_shots.sh`: nuevo set `android_phone` 1080x1920 (9:16 exacto para Google Play; layout zoom 0.73226 centrado sobre letterbox noche) y feature graphic 1024x500 desde `marketing_src/play_feature/feature.html`.
+- Verificado: sips = 1206x2622 (6), 1320x2868 (6), 1080x1920 (6), 1024x500 (1); revisión visual de los 6 de iOS + Android 1 + feature. No subido a ninguna tienda (ASC quedó reenviada ayer con las fotos v1).
