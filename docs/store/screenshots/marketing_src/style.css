@@ -1,0 +1,538 @@
+/* Shared styles for the App Store marketing screenshots (1206x2622). */
+
+:root {
+  --pink: #fe2c55;
+  --orange: #ff8a3d;
+  --night: #0c0912;
+  --plum: #1a0b17;
+  --grad: linear-gradient(60deg, var(--pink), var(--orange));
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+html, body { width: 1206px; height: 2622px; overflow: hidden; }
+
+body {
+  background: var(--night);
+  font-family: -apple-system, 'SF Pro Display', 'Helvetica Neue', sans-serif;
+  color: #fff;
+  position: relative;
+}
+
+/* Brand glow behind everything. */
+.glow {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(900px 900px at 85% 108%, rgba(254, 44, 85, 0.38), transparent 70%),
+    radial-gradient(820px 820px at 8% 96%, rgba(255, 138, 61, 0.26), transparent 70%),
+    radial-gradient(700px 520px at 50% -6%, rgba(254, 44, 85, 0.14), transparent 70%);
+}
+
+/* Fine grain so the dark field is not flat. */
+.grain {
+  position: absolute;
+  inset: 0;
+  opacity: 0.05;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.55) 0.6px, transparent 0.6px);
+  background-size: 7px 7px;
+}
+
+.header {
+  position: absolute;
+  top: 130px;
+  left: 90px;
+  right: 90px;
+  z-index: 3;
+}
+
+.kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 18px;
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  color: rgba(255, 255, 255, 0.72);
+  margin-bottom: 36px;
+}
+
+.kicker .dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--grad);
+}
+
+h1 {
+  font-size: 128px;
+  line-height: 1.04;
+  font-weight: 800;
+  letter-spacing: -2.5px;
+}
+
+h1 .accent {
+  background: var(--grad);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.sub {
+  margin-top: 34px;
+  font-size: 46px;
+  line-height: 1.3;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.78);
+  max-width: 900px;
+}
+
+/* ---------- Phone mock (generic silhouette, no branding) ---------- */
+
+.phone {
+  position: absolute;
+  left: 50%;
+  width: 920px;
+  height: 1985px;
+  border-radius: 130px;
+  background: #241b26;
+  padding: 22px;
+  box-shadow:
+    0 90px 180px rgba(0, 0, 0, 0.75),
+    0 0 140px rgba(254, 44, 85, 0.22),
+    inset 0 2px 3px rgba(255, 255, 255, 0.22),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.6);
+  z-index: 2;
+}
+
+.screen {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 108px;
+  overflow: hidden;
+  background: #000;
+}
+
+.scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.notch {
+  position: absolute;
+  top: 26px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 240px;
+  height: 64px;
+  border-radius: 40px;
+  background: #000;
+  z-index: 9;
+}
+
+.statusbar {
+  position: absolute;
+  top: 36px;
+  left: 70px;
+  right: 70px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 34px;
+  font-weight: 600;
+  z-index: 8;
+  text-shadow: 0 1px 10px rgba(0, 0, 0, 0.5);
+}
+
+/* ---------- Recorder chrome ---------- */
+
+.progress {
+  position: absolute;
+  top: 118px;
+  left: 44px;
+  right: 44px;
+  height: 9px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.45);
+  z-index: 8;
+}
+
+.progress .done {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 5px;
+  background: var(--pink);
+}
+
+.rec-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 36px 44px 56px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.58) 55%);
+  z-index: 7;
+}
+
+.thumbs {
+  display: flex;
+  gap: 18px;
+  padding: 20px;
+  border-radius: 34px;
+  background: rgba(20, 16, 22, 0.55);
+  width: fit-content;
+  margin-bottom: 46px;
+}
+
+.thumb {
+  position: relative;
+  width: 118px;
+  height: 118px;
+  border-radius: 24px;
+  overflow: hidden;
+}
+
+.thumb img { width: 100%; height: 100%; object-fit: cover; }
+
+.thumb span {
+  position: absolute;
+  left: 12px;
+  bottom: 6px;
+  font-size: 30px;
+  font-weight: 700;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+}
+
+.rec-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 44px;
+}
+
+.timer {
+  padding: 14px 24px;
+  border-radius: 20px;
+  background: rgba(20, 16, 22, 0.6);
+  font-size: 38px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.record-btn {
+  width: 220px;
+  height: 220px;
+  border-radius: 50%;
+  background: var(--pink);
+  border: 10px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 0 60px rgba(254, 44, 85, 0.55);
+}
+
+.record-btn.recording {
+  background: rgba(254, 44, 85, 0.25);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.record-btn.recording::after {
+  content: '';
+  width: 92px;
+  height: 92px;
+  border-radius: 24px;
+  background: var(--pink);
+}
+
+.check {
+  width: 92px;
+  height: 92px;
+  border-radius: 50%;
+  background: var(--pink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.check svg { width: 48px; height: 48px; }
+
+.ghost-icon {
+  width: 92px;
+  height: 92px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+}
+
+.ghost-icon svg { width: 62px; height: 62px; }
+
+.pills {
+  display: flex;
+  justify-content: center;
+  gap: 26px;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 22px 36px;
+  border-radius: 999px;
+  background: rgba(20, 16, 22, 0.62);
+  font-size: 36px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pill.active {
+  background: rgba(254, 44, 85, 0.3);
+  box-shadow: inset 0 0 0 3px var(--pink);
+}
+
+.pill svg { width: 40px; height: 40px; }
+
+/* Picture-in-picture bubble. */
+.pip {
+  position: absolute;
+  width: 300px;
+  height: 300px;
+  border-radius: 48px;
+  overflow: hidden;
+  border: 5px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 18px 44px rgba(0, 0, 0, 0.55);
+  z-index: 8;
+}
+
+.pip img { width: 100%; height: 100%; object-fit: cover; }
+
+/* Caption bubble burned on the video. */
+.caption {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 18px 34px;
+  border-radius: 22px;
+  background: rgba(0, 0, 0, 0.62);
+  font-size: 44px;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+  z-index: 8;
+}
+
+.caption em {
+  font-style: normal;
+  color: var(--orange);
+}
+
+/* ---------- Export screen chrome ---------- */
+
+.export {
+  position: absolute;
+  inset: 0;
+  background: #0d0a12;
+  display: flex;
+  flex-direction: column;
+  z-index: 5;
+}
+
+.export-top {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  padding: 120px 60px 28px;
+  font-size: 44px;
+  font-weight: 700;
+  color: #f6dfe4;
+}
+
+.export-top .back {
+  position: absolute;
+  left: 64px;
+  font-size: 52px;
+  font-weight: 600;
+}
+
+.export-video {
+  position: relative;
+  margin: 10px 70px 0;
+  border-radius: 36px;
+  overflow: hidden;
+  flex: 1;
+}
+
+.export-video img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.export-panel {
+  padding: 40px 64px 70px;
+  display: flex;
+  flex-direction: column;
+  gap: 36px;
+}
+
+.speed-row {
+  display: flex;
+  align-items: center;
+  gap: 26px;
+}
+
+.speed-row .value {
+  font-size: 40px;
+  font-weight: 700;
+  min-width: 110px;
+}
+
+.slider {
+  position: relative;
+  flex: 1;
+  height: 12px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.22);
+}
+
+.slider .fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 6px;
+  background: var(--pink);
+}
+
+.slider .knob {
+  position: absolute;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--pink);
+  box-shadow: 0 0 24px rgba(254, 44, 85, 0.7);
+}
+
+.subs-row {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.lang {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 36px;
+  font-weight: 600;
+  color: #f6dfe4;
+}
+
+.cc-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  padding: 26px 0;
+  border-radius: 999px;
+  border: 3px solid rgba(246, 223, 228, 0.6);
+  font-size: 36px;
+  font-weight: 600;
+  color: #f6dfe4;
+}
+
+.share-label {
+  font-size: 34px;
+  color: rgba(246, 223, 228, 0.6);
+}
+
+.share-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 0 30px;
+}
+
+.share {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  font-size: 32px;
+  color: #eee;
+}
+
+.share .bubble {
+  width: 128px;
+  height: 128px;
+  border-radius: 50%;
+  background: #1f1a24;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 56px;
+}
+
+.actions {
+  display: flex;
+  gap: 28px;
+}
+
+.btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 34px 0;
+  border-radius: 999px;
+  font-size: 40px;
+  font-weight: 700;
+}
+
+.btn.outline {
+  border: 3px solid rgba(246, 223, 228, 0.5);
+  color: #f6dfe4;
+}
+
+.btn.primary { background: var(--pink); }
+
+/* Footnote under the phone, when it fits. */
+.benefits {
+  position: absolute;
+  left: 90px;
+  right: 90px;
+  bottom: 96px;
+  display: flex;
+  gap: 60px;
+  z-index: 3;
+}
+
+.benefit {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  font-size: 38px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.benefit .tick {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--grad);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.benefit .tick svg { width: 26px; height: 26px; }
