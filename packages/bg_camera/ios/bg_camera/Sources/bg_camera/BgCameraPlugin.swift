@@ -83,6 +83,11 @@ public class BgCameraPlugin: NSObject, FlutterPlugin, FlutterStreamHandler {
           DispatchQueue.main.async { result(video && audio) }
         }
       }
+    case "openAppSettings":
+      if let url = URL(string: UIApplication.openSettingsURLString) {
+        UIApplication.shared.open(url)
+      }
+      result(nil)
     case "supportedResolutions":
       result(OutputResolution.supported().map(\.rawValue))
     case "initialize":

@@ -296,6 +296,11 @@ class BgCamera {
   Future<bool> requestPermissions() async =>
       await _channel.invokeMethod<bool>('requestPermissions') ?? false;
 
+  /// Opens this app's page in the system settings, where the user can grant
+  /// the camera and microphone access they previously denied.
+  Future<void> openAppSettings() =>
+      _channel.invokeMethod<void>('openAppSettings');
+
   /// Resolutions this device can record (camera and encoder).
   Future<List<VideoResolution>> supportedResolutions() async {
     final names =

@@ -232,6 +232,16 @@
       "criterio": "En iPhone físico: provocar error (p.ej. abrir cámara ocupada), ajustes → Informe de diagnóstico → share sheet con socialmaker.log que contiene la entrada.",
       "bloqueo": null,
       "actualizado": "2026-12-18"
+    },
+    {
+      "id": "onboarding-guia",
+      "nombre": "Guía de bienvenida y accesos rápidos",
+      "descripcion": "Guía de 3 pasos al primer arranque (fragmentos, herramientas, qué crear) con tarjetas de inicio rápido que abren teleprompter, reacción o 2 cámaras. Reabrible desde ajustes ('Guía rápida'). Con permisos negados, el aviso ofrece 'Abrir Ajustes' (BgCamera.openAppSettings iOS/Android) y al volver a primer plano reintenta la cámara. l10n es/en/pt.",
+      "estado": "en-revision",
+      "responsable": "Ejecutor-Flutter",
+      "criterio": "En iPhone físico: primera instalación muestra la guía (una sola vez), tarjeta abre su modo; con cámara negada en Ajustes, el botón 'Abrir Ajustes' lleva a la página de la app y al conceder y volver la cámara arranca sola.",
+      "bloqueo": null,
+      "actualizado": "2026-12-18"
     }
   ]
 }

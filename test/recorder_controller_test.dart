@@ -60,7 +60,11 @@ class FakeVideoRetoucher extends VideoRetouchService {
 /// Records fragments whose duration is set by the test.
 class FakeBgCamera implements BgCamera {
   bool grantPermissions = true;
+  bool systemSettingsOpened = false;
   final logs = <String>[];
+
+  @override
+  Future<void> openAppSettings() async => systemSettingsOpened = true;
 
   @override
   Future<void> log(String message) async => logs.add(message);

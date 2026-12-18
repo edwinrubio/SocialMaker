@@ -25,7 +25,9 @@ void main() {
 
   setUp(() {
     camera = FakeBgCamera()..hasTorch = true;
-    final settings = MemorySettingsStore()..values['gestures-help-seen'] = '1';
+    final settings = MemorySettingsStore()
+      ..values['gestures-help-seen'] = '1'
+      ..values['welcome-seen'] = '1';
     photosDir = Directory.systemTemp.createTempSync('recorder_screen_photos');
     scriptsDir = Directory.systemTemp.createTempSync('recorder_screen_scripts');
     controller = RecorderController(
@@ -181,7 +183,8 @@ void main() {
   testWidgets('the gestures switch shows the help the first time', (
     tester,
   ) async {
-    final settings = MemorySettingsStore();
+    // The welcome guide stays out of the way: only the gestures help is new.
+    final settings = MemorySettingsStore()..values['welcome-seen'] = '1';
     controller = RecorderController(
       camera: camera,
       settings: settings,

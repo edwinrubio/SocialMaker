@@ -135,6 +135,15 @@ class BgCameraPlugin :
     ) {
         when (call.method) {
             "requestPermissions" -> requestPermissions(result)
+            "openAppSettings" -> {
+                val intent =
+                    Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", context.packageName, null),
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+                result.success(null)
+            }
             "supportedResolutions" -> result.success(OutputResolution.supported(context).map { it.name })
             "initialize" -> {
                 val resolution =

@@ -788,4 +788,58 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get diagnosticsEmpty => 'No errors recorded.';
+
+  @override
+  String get welcomeTitle1 => 'Record in fragments';
+
+  @override
+  String get welcomeBody1 =>
+      'Hold or tap the button to record. Pause whenever you want and keep going: the fragments join into one video. Tap a fragment to trim, redo or delete it.';
+
+  @override
+  String get welcomeTitle2 => 'Creator tools';
+
+  @override
+  String get welcomeBody2 =>
+      'Filters and backgrounds, beauty, a teleprompter for your script, both cameras at once, hand gestures and reaction videos — all from the camera screen.';
+
+  @override
+  String get welcomeTitle3 => 'What do you want to make?';
+
+  @override
+  String get welcomeBody3 =>
+      'Jump straight into a mode, or just start recording. When you finish: AI subtitles, speed, save or share.';
+
+  @override
+  String get welcomeNext => 'Next';
+
+  @override
+  String get quickJustRecord => 'Just record';
+
+  @override
+  String get quickTeleprompter => 'Tutorial or speech';
+
+  @override
+  String get quickTeleprompterHint => 'Read your script with the teleprompter.';
+
+  @override
+  String get quickReaction => 'React to a video';
+
+  @override
+  String get quickReactionHint => 'Your camera over a gallery video.';
+
+  @override
+  String get quickDual => 'Vlog with 2 cameras';
+
+  @override
+  String get quickDualHint => 'Front and back at the same time.';
+
+  @override
+  String get quickGuideTitle => 'Quick guide';
+
+  @override
+  String get quickGuideHint => 'See again how the app works.';
+
+  @override
+  String get openSystemSettings => 'Open Settings';
 }

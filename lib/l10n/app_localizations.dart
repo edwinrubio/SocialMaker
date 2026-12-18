@@ -1491,6 +1491,108 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No errors recorded.'**
   String get diagnosticsEmpty;
+
+  /// No description provided for @welcomeTitle1.
+  ///
+  /// In en, this message translates to:
+  /// **'Record in fragments'**
+  String get welcomeTitle1;
+
+  /// No description provided for @welcomeBody1.
+  ///
+  /// In en, this message translates to:
+  /// **'Hold or tap the button to record. Pause whenever you want and keep going: the fragments join into one video. Tap a fragment to trim, redo or delete it.'**
+  String get welcomeBody1;
+
+  /// No description provided for @welcomeTitle2.
+  ///
+  /// In en, this message translates to:
+  /// **'Creator tools'**
+  String get welcomeTitle2;
+
+  /// No description provided for @welcomeBody2.
+  ///
+  /// In en, this message translates to:
+  /// **'Filters and backgrounds, beauty, a teleprompter for your script, both cameras at once, hand gestures and reaction videos — all from the camera screen.'**
+  String get welcomeBody2;
+
+  /// No description provided for @welcomeTitle3.
+  ///
+  /// In en, this message translates to:
+  /// **'What do you want to make?'**
+  String get welcomeTitle3;
+
+  /// No description provided for @welcomeBody3.
+  ///
+  /// In en, this message translates to:
+  /// **'Jump straight into a mode, or just start recording. When you finish: AI subtitles, speed, save or share.'**
+  String get welcomeBody3;
+
+  /// No description provided for @welcomeNext.
+  ///
+  /// In en, this message translates to:
+  /// **'Next'**
+  String get welcomeNext;
+
+  /// No description provided for @quickJustRecord.
+  ///
+  /// In en, this message translates to:
+  /// **'Just record'**
+  String get quickJustRecord;
+
+  /// No description provided for @quickTeleprompter.
+  ///
+  /// In en, this message translates to:
+  /// **'Tutorial or speech'**
+  String get quickTeleprompter;
+
+  /// No description provided for @quickTeleprompterHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Read your script with the teleprompter.'**
+  String get quickTeleprompterHint;
+
+  /// No description provided for @quickReaction.
+  ///
+  /// In en, this message translates to:
+  /// **'React to a video'**
+  String get quickReaction;
+
+  /// No description provided for @quickReactionHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Your camera over a gallery video.'**
+  String get quickReactionHint;
+
+  /// No description provided for @quickDual.
+  ///
+  /// In en, this message translates to:
+  /// **'Vlog with 2 cameras'**
+  String get quickDual;
+
+  /// No description provided for @quickDualHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Front and back at the same time.'**
+  String get quickDualHint;
+
+  /// No description provided for @quickGuideTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Quick guide'**
+  String get quickGuideTitle;
+
+  /// No description provided for @quickGuideHint.
+  ///
+  /// In en, this message translates to:
+  /// **'See again how the app works.'**
+  String get quickGuideHint;
+
+  /// No description provided for @openSystemSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Open Settings'**
+  String get openSystemSettings;
 }
 
 class _AppLocalizationsDelegate

@@ -1291,8 +1291,14 @@ class RecorderController extends ChangeNotifier {
   }
 
   /// The app is back in front: gestures come back on if the user had them
-  /// on, with the same rule as [initialize].
+  /// on, with the same rule as [initialize]. When the camera never opened
+  /// because access was denied, tries again — the user may just have
+  /// granted it in the system settings.
   Future<void> resumeForeground() async {
+    if (preview == null && error == RecorderError.permissions) {
+      await initialize();
+      return;
+    }
     if (preview != null && gesturesPreferred && _inForeground) {
       await setGesturesEnabled(true);
     }

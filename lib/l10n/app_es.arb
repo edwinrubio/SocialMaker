@@ -231,5 +231,22 @@
   "teleprompterHide": "Ocultar teleprompter",
   "diagnosticsTitle": "Informe de diagnóstico",
   "diagnosticsHint": "Comparte el registro de errores de la app para ayudar a corregir problemas.",
-  "diagnosticsEmpty": "Sin errores registrados."
+  "diagnosticsEmpty": "Sin errores registrados.",
+  "welcomeTitle1": "Graba por fragmentos",
+  "welcomeBody1": "Mantén pulsado o toca el botón para grabar. Pausa cuando quieras y sigue: los fragmentos se unen en un solo video. Toca un fragmento para recortarlo, repetirlo o borrarlo.",
+  "welcomeTitle2": "Herramientas de creador",
+  "welcomeBody2": "Filtros y fondos, belleza, teleprompter para tu guion, las dos cámaras a la vez, gestos de mano y videos de reacción — todo desde la pantalla de cámara.",
+  "welcomeTitle3": "¿Qué quieres crear?",
+  "welcomeBody3": "Entra directo a un modo, o simplemente graba. Al terminar: subtítulos con IA, velocidad, guardar o compartir.",
+  "welcomeNext": "Siguiente",
+  "quickJustRecord": "Solo grabar",
+  "quickTeleprompter": "Tutorial o discurso",
+  "quickTeleprompterHint": "Lee tu guion con el teleprompter.",
+  "quickReaction": "Reaccionar a un video",
+  "quickReactionHint": "Tu cámara sobre un video de la galería.",
+  "quickDual": "Vlog con 2 cámaras",
+  "quickDualHint": "Frontal y trasera a la vez.",
+  "quickGuideTitle": "Guía rápida",
+  "quickGuideHint": "Vuelve a ver cómo funciona la app.",
+  "openSystemSettings": "Abrir Ajustes"
 }

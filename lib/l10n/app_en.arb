@@ -391,5 +391,22 @@
   "teleprompterHide": "Hide teleprompter",
   "diagnosticsTitle": "Diagnostic report",
   "diagnosticsHint": "Share the app’s error log to help fix problems.",
-  "diagnosticsEmpty": "No errors recorded."
+  "diagnosticsEmpty": "No errors recorded.",
+  "welcomeTitle1": "Record in fragments",
+  "welcomeBody1": "Hold or tap the button to record. Pause whenever you want and keep going: the fragments join into one video. Tap a fragment to trim, redo or delete it.",
+  "welcomeTitle2": "Creator tools",
+  "welcomeBody2": "Filters and backgrounds, beauty, a teleprompter for your script, both cameras at once, hand gestures and reaction videos — all from the camera screen.",
+  "welcomeTitle3": "What do you want to make?",
+  "welcomeBody3": "Jump straight into a mode, or just start recording. When you finish: AI subtitles, speed, save or share.",
+  "welcomeNext": "Next",
+  "quickJustRecord": "Just record",
+  "quickTeleprompter": "Tutorial or speech",
+  "quickTeleprompterHint": "Read your script with the teleprompter.",
+  "quickReaction": "React to a video",
+  "quickReactionHint": "Your camera over a gallery video.",
+  "quickDual": "Vlog with 2 cameras",
+  "quickDualHint": "Front and back at the same time.",
+  "quickGuideTitle": "Quick guide",
+  "quickGuideHint": "See again how the app works.",
+  "openSystemSettings": "Open Settings"
 }

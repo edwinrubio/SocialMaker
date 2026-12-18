@@ -5,6 +5,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../export/export_screen.dart';
 import '../filters/filters_sheet.dart';
+import '../onboarding/welcome_sheet.dart';
 import '../gestures/gesture_action.dart';
 import '../gestures/hand_gesture.dart';
 import '../../l10n/app_localizations.dart';
@@ -51,7 +52,40 @@ class _RecorderScreenState extends State<RecorderScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _keepScreenOn(true);
-    _controller.initialize();
+    // The guide waits for the camera, so it knows what the device supports.
+    _controller.initialize().then((_) => _maybeShowWelcome());
+  }
+
+  static const _welcomeKey = 'welcome-seen';
+
+  /// The first time the app opens, walks through how it works.
+  Future<void> _maybeShowWelcome() async {
+    final c = _controller;
+    if (await c.settings.read(_welcomeKey) != null) return;
+    await c.settings.write(_welcomeKey, '1');
+    if (!mounted) return;
+    await _openWelcome();
+  }
+
+  /// The three-step guide; its last step jumps into a mode.
+  Future<void> _openWelcome() async {
+    final c = _controller;
+    c.gesturesSuspended = true;
+    final action = await showWelcomeSheet(
+      context,
+      dualSupported: c.dualSupported,
+    );
+    if (!mounted) return;
+    c.gesturesSuspended = false;
+    switch (action) {
+      case WelcomeAction.teleprompter:
+        await _openTeleprompter();
+      case WelcomeAction.reaction:
+        await _toggleReaction();
+      case WelcomeAction.dual:
+        if (!c.dualEnabled) await c.toggleDual();
+      case null:
+    }
   }
 
   /// Like the system camera, the screen stays on while the camera is open:
@@ -262,6 +296,7 @@ class _RecorderScreenState extends State<RecorderScreen>
       beautyPersist: c.beautyPersist,
       onBeautyPersist: c.setBeautyPersist,
       beautyCapped: c.beautyResolutionCapped,
+      onOpenGuide: _openWelcome,
     );
   }
 
@@ -343,6 +378,12 @@ class _RecorderScreenState extends State<RecorderScreen>
                 _Placeholder(
                   error: _errorText(context),
                   onRetry: _controller.initialize,
+                  // Access was denied: the system won't ask again, so the
+                  // way out is the app's page in the system settings.
+                  onOpenSystemSettings:
+                      _controller.error == RecorderError.permissions
+                      ? _controller.camera.openAppSettings
+                      : null,
                 ),
               // Live render of the engine effects over the native preview
               // (visual only; photos and recordings keep their own paths).
@@ -958,10 +999,17 @@ class _CameraPreview extends StatelessWidget {
 }
 
 class _Placeholder extends StatelessWidget {
-  const _Placeholder({required this.error, required this.onRetry});
+  const _Placeholder({
+    required this.error,
+    required this.onRetry,
+    this.onOpenSystemSettings,
+  });
 
   final String? error;
   final VoidCallback onRetry;
+
+  /// Set when access was denied: opens the app's system settings page.
+  final VoidCallback? onOpenSystemSettings;
 
   @override
   Widget build(BuildContext context) {
@@ -969,6 +1017,7 @@ class _Placeholder extends StatelessWidget {
     if (error == null) {
       return const Center(child: CircularProgressIndicator());
     }
+    final l = AppLocalizations.of(context);
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
@@ -977,10 +1026,16 @@ class _Placeholder extends StatelessWidget {
           children: [
             Text(error, textAlign: TextAlign.center),
             const SizedBox(height: 16),
-            FilledButton(
-              onPressed: onRetry,
-              child: Text(AppLocalizations.of(context).retry),
-            ),
+            if (onOpenSystemSettings case final open?) ...[
+              FilledButton(
+                key: const Key('open-system-settings'),
+                onPressed: open,
+                child: Text(l.openSystemSettings),
+              ),
+              const SizedBox(height: 8),
+              TextButton(onPressed: onRetry, child: Text(l.retry)),
+            ] else
+              FilledButton(onPressed: onRetry, child: Text(l.retry)),
           ],
         ),
       ),

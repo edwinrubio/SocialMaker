@@ -794,4 +794,58 @@ class AppLocalizationsEs extends AppLocalizations {
 
   @override
   String get diagnosticsEmpty => 'Sin errores registrados.';
+
+  @override
+  String get welcomeTitle1 => 'Graba por fragmentos';
+
+  @override
+  String get welcomeBody1 =>
+      'Mantén pulsado o toca el botón para grabar. Pausa cuando quieras y sigue: los fragmentos se unen en un solo video. Toca un fragmento para recortarlo, repetirlo o borrarlo.';
+
+  @override
+  String get welcomeTitle2 => 'Herramientas de creador';
+
+  @override
+  String get welcomeBody2 =>
+      'Filtros y fondos, belleza, teleprompter para tu guion, las dos cámaras a la vez, gestos de mano y videos de reacción — todo desde la pantalla de cámara.';
+
+  @override
+  String get welcomeTitle3 => '¿Qué quieres crear?';
+
+  @override
+  String get welcomeBody3 =>
+      'Entra directo a un modo, o simplemente graba. Al terminar: subtítulos con IA, velocidad, guardar o compartir.';
+
+  @override
+  String get welcomeNext => 'Siguiente';
+
+  @override
+  String get quickJustRecord => 'Solo grabar';
+
+  @override
+  String get quickTeleprompter => 'Tutorial o discurso';
+
+  @override
+  String get quickTeleprompterHint => 'Lee tu guion con el teleprompter.';
+
+  @override
+  String get quickReaction => 'Reaccionar a un video';
+
+  @override
+  String get quickReactionHint => 'Tu cámara sobre un video de la galería.';
+
+  @override
+  String get quickDual => 'Vlog con 2 cámaras';
+
+  @override
+  String get quickDualHint => 'Frontal y trasera a la vez.';
+
+  @override
+  String get quickGuideTitle => 'Guía rápida';
+
+  @override
+  String get quickGuideHint => 'Vuelve a ver cómo funciona la app.';
+
+  @override
+  String get openSystemSettings => 'Abrir Ajustes';
 }

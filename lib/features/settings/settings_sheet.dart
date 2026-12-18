@@ -51,6 +51,7 @@ Future<void> showSettingsSheet(
   bool beautyPersist = false,
   Future<void> Function(bool enable)? onBeautyPersist,
   bool beautyCapped = false,
+  VoidCallback? onOpenGuide,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -79,6 +80,7 @@ Future<void> showSettingsSheet(
       beautyPersist: beautyPersist,
       onBeautyPersist: onBeautyPersist,
       beautyCapped: beautyCapped,
+      onOpenGuide: onOpenGuide,
     ),
   );
 }
@@ -103,6 +105,7 @@ class _SettingsSheet extends StatefulWidget {
     required this.beautyPersist,
     required this.onBeautyPersist,
     required this.beautyCapped,
+    required this.onOpenGuide,
   });
 
   final VideoSettings current;
@@ -136,6 +139,9 @@ class _SettingsSheet extends StatefulWidget {
   /// Live beauty is holding the recording at 1080p / 30 fps; the chips show
   /// the user's choice, with a hint about the limit.
   final bool beautyCapped;
+
+  /// Closes this sheet and reopens the first-run guide.
+  final VoidCallback? onOpenGuide;
 
   @override
   State<_SettingsSheet> createState() => _SettingsSheetState();
@@ -334,6 +340,19 @@ class _SettingsSheetState extends State<_SettingsSheet> {
                 ),
             ],
             const SizedBox(height: 12),
+            if (widget.onOpenGuide case final onOpenGuide?)
+              ListTile(
+                key: const Key('open-guide'),
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.help_outline),
+                title: Text(l.quickGuideTitle),
+                subtitle: Text(l.quickGuideHint, style: hint),
+                trailing: const Icon(Icons.chevron_right),
+                onTap: () {
+                  Navigator.pop(context);
+                  onOpenGuide();
+                },
+              ),
             ListTile(
               key: const Key('diagnostics'),
               contentPadding: EdgeInsets.zero,
