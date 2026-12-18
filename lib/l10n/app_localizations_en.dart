@@ -778,4 +778,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get teleprompterHide => 'Hide teleprompter';
+
+  @override
+  String get diagnosticsTitle => 'Diagnostic report';
+
+  @override
+  String get diagnosticsHint =>
+      'Share the app’s error log to help fix problems.';
+
+  @override
+  String get diagnosticsEmpty => 'No errors recorded.';
 }

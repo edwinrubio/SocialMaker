@@ -388,5 +388,8 @@
   "beautyPersistHint": "Off: filters and makeup start clean on every launch.",
   "teleprompterScreenMode": "Screen mode",
   "teleprompterInvertColors": "Invert colors",
-  "teleprompterHide": "Hide teleprompter"
+  "teleprompterHide": "Hide teleprompter",
+  "diagnosticsTitle": "Diagnostic report",
+  "diagnosticsHint": "Share the app’s error log to help fix problems.",
+  "diagnosticsEmpty": "No errors recorded."
 }

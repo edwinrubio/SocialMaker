@@ -228,5 +228,8 @@
   "beautyPersistHint": "Apagado: los filtros y el maquillaje empiezan limpios en cada inicio.",
   "teleprompterScreenMode": "Modo pantalla",
   "teleprompterInvertColors": "Invertir colores",
-  "teleprompterHide": "Ocultar teleprompter"
+  "teleprompterHide": "Ocultar teleprompter",
+  "diagnosticsTitle": "Informe de diagnóstico",
+  "diagnosticsHint": "Comparte el registro de errores de la app para ayudar a corregir problemas.",
+  "diagnosticsEmpty": "Sin errores registrados."
 }

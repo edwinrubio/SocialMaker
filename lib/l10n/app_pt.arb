@@ -228,5 +228,8 @@
   "beautyPersistHint": "Desligado: filtros e maquiagem começam limpos a cada início.",
   "teleprompterScreenMode": "Modo tela",
   "teleprompterInvertColors": "Inverter cores",
-  "teleprompterHide": "Ocultar teleprompter"
+  "teleprompterHide": "Ocultar teleprompter",
+  "diagnosticsTitle": "Relatório de diagnóstico",
+  "diagnosticsHint": "Compartilhe o registro de erros do app para ajudar a corrigir problemas.",
+  "diagnosticsEmpty": "Nenhum erro registrado."
 }

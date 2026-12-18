@@ -286,3 +286,9 @@
 - Play Console (ficha predeterminada es-419): quitadas 4 capturas viejas del simulador + feature graphic viejo; subidas las 6 nuevas de `android_phone/` (orden 1–6 verificado) y `feature_graphic.png` 1024x500. Declaración de IA: "No etiquetar recursos" (HTML/CSS + fotos stock, no generadas por IA).
 - Cambios enviados a revisión; Google avisó que reinicia la revisión en curso de 1.2.4 (lanzamiento completo del 17 dic) — confirmado según OK del usuario. Quedan en cola tras las comprobaciones rápidas.
 - App Store Connect pendiente: sesión de Apple expirada; falta login del usuario para reemplazar capturas v2 en iOS.
+
+## 2026-12-18 — Registro de errores en dispositivo (CrashLog)
+- `lib/diagnostics/crash_log.dart`: FlutterError.onError + PlatformDispatcher.onError + hook de debugPrint → `Application Support/socialmaker.log`, rotación a 512 KB con 1 backup, stacks truncados a 40 líneas, cabecera de sesión con versión (package_info_plus) y OS. Nunca lanza.
+- Ajustes: fila "Informe de diagnóstico" comparte el log vía share_plus; SnackBar si está vacío. l10n es/en/pt.
+- Tiendas: no existe API para subir logs propios. Crashes nativos y ANR llegan solos a Play Console → Android vitals y a App Store Connect → Crashes (usuarios con diagnósticos activados); este sistema cubre los errores Dart que esos paneles no ven. Crashlytics descartado: rompería "no recopila datos" de las fichas.
+- Verificado: 278 tests (unit CrashLog: formato, truncado, rotación, dir desaparecido; widget: fila + snack vacío), analyze limpio, y en simulador iPhone 16 Pro Max el log se crea al lanzar y capturó un error real ("initialize failed: No camera or microphone available") vía el hook de debugPrint. Pendiente verificación en iPhone físico (criterio en features.json).

@@ -1,6 +1,8 @@
 import 'package:bg_camera/bg_camera.dart';
 import 'package:flutter/material.dart';
+import 'package:share_plus/share_plus.dart';
 
+import '../../diagnostics/crash_log.dart';
 import '../../l10n/app_localizations.dart';
 import '../gestures/gesture_action.dart';
 import '../gestures/hand_gesture.dart';
@@ -331,8 +333,35 @@ class _SettingsSheetState extends State<_SettingsSheet> {
                   onChanged: onGestureAction,
                 ),
             ],
+            const SizedBox(height: 12),
+            ListTile(
+              key: const Key('diagnostics'),
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.bug_report_outlined),
+              title: Text(l.diagnosticsTitle),
+              subtitle: Text(l.diagnosticsHint, style: hint),
+              trailing: const Icon(Icons.ios_share),
+              onTap: () => _shareDiagnostics(context),
+            ),
           ],
         ),
+      ),
+    );
+  }
+
+  /// Shares the on-device error log; the user picks where it goes.
+  Future<void> _shareDiagnostics(BuildContext context) async {
+    final l = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final file = CrashLog.file;
+    if (file == null || !await file.exists() || await file.length() == 0) {
+      messenger.showSnackBar(SnackBar(content: Text(l.diagnosticsEmpty)));
+      return;
+    }
+    await SharePlus.instance.share(
+      ShareParams(
+        files: [XFile(file.path, mimeType: 'text/plain')],
+        fileNameOverrides: ['socialmaker.log'],
       ),
     );
   }

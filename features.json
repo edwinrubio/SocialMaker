@@ -222,6 +222,16 @@
       "criterio": "En iPhone físico: foto → Belleza → sliders de cada pestaña + looks + IA visibles en preview, long-press compara, guardar actualiza tira/preview y persiste tras relanzar.",
       "bloqueo": null,
       "actualizado": "2026-11-11"
+    },
+    {
+      "id": "registro-errores",
+      "nombre": "Registro de errores en dispositivo",
+      "descripcion": "CrashLog: captura FlutterError, errores async no capturados y todo debugPrint en archivo local rotativo (512 KB + 1 backup) en Application Support. Fila 'Informe de diagnóstico' en ajustes comparte el log (share sheet; el usuario decide). Sin telemetría: crashes nativos/ANR siguen llegando solos a Android vitals y ASC.",
+      "estado": "en-revision",
+      "responsable": "Ejecutor-Flutter",
+      "criterio": "En iPhone físico: provocar error (p.ej. abrir cámara ocupada), ajustes → Informe de diagnóstico → share sheet con socialmaker.log que contiene la entrada.",
+      "bloqueo": null,
+      "actualizado": "2026-12-18"
     }
   ]
 }

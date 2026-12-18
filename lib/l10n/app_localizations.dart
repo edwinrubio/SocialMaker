@@ -1473,6 +1473,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Hide teleprompter'**
   String get teleprompterHide;
+
+  /// No description provided for @diagnosticsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Diagnostic report'**
+  String get diagnosticsTitle;
+
+  /// No description provided for @diagnosticsHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Share the app’s error log to help fix problems.'**
+  String get diagnosticsHint;
+
+  /// No description provided for @diagnosticsEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No errors recorded.'**
+  String get diagnosticsEmpty;
 }
 
 class _AppLocalizationsDelegate

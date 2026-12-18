@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'diagnostics/crash_log.dart';
 import 'features/recorder/recorder_screen.dart';
 import 'l10n/app_localizations.dart';
 import 'brand.dart';
 import 'ui/tokens.dart';
 
-void main() {
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await CrashLog.init();
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   runApp(const SocialMakerApp());
 }
