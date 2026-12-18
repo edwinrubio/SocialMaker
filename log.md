@@ -292,3 +292,9 @@
 - Ajustes: fila "Informe de diagnóstico" comparte el log vía share_plus; SnackBar si está vacío. l10n es/en/pt.
 - Tiendas: no existe API para subir logs propios. Crashes nativos y ANR llegan solos a Play Console → Android vitals y a App Store Connect → Crashes (usuarios con diagnósticos activados); este sistema cubre los errores Dart que esos paneles no ven. Crashlytics descartado: rompería "no recopila datos" de las fichas.
 - Verificado: 278 tests (unit CrashLog: formato, truncado, rotación, dir desaparecido; widget: fila + snack vacío), analyze limpio, y en simulador iPhone 16 Pro Max el log se crea al lanzar y capturó un error real ("initialize failed: No camera or microphone available") vía el hook de debugPrint. Pendiente verificación en iPhone físico (criterio en features.json).
+
+## 2026-12-18 — CrashLog endurecido (revisión pre-prod)
+- Revisión del sistema antes de prod: los `catchError` y `PhotoLookProcessor.trace` ya pasan por `debugPrint` → ya quedaban capturados; no hacía falta instrumentar catch a catch.
+- Endurecimientos en `crash_log.dart`: (1) handlers se instalan ANTES de resolver el directorio y lo anterior se guarda en buffer (≤100 entradas) que se vuelca al abrir el archivo — los errores de arranque ya no se pierden; (2) mensajes idénticos consecutivos colapsan en "last message repeated N more times" — un error en bucle ya no llena los 512 KB en segundos; (3) mensajes/errores truncados a 2000 caracteres; (4) instalación de handlers idempotente (doble init no encadena duplicados).
+- Compartir ahora incluye el backup rotado como `socialmaker-previous.log` cuando existe.
+- Verificado: 281 tests (3 nuevos: dedupe, truncado de mensaje, buffer temprano), analyze limpio; en simulador el log acumula sesiones correctamente (2 cabeceras de sesión, error real capturado en cada una). Pendiente verificación en iPhone físico (criterio en features.json sin cambios).

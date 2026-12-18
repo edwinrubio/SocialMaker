@@ -21,8 +21,22 @@ abstract final class CrashLog {
   /// At most this many stack lines per entry.
   static const int _maxStackLines = 40;
 
+  /// At most this many characters per message or error description.
+  static const int _maxMessageChars = 2000;
+
+  /// Entries logged before the file is ready are held here, at most this
+  /// many, and written out once [init] resolves the directory.
+  static const int _maxBuffered = 100;
+
   static File? _file;
   static String _header = '';
+  static bool _handlersInstalled = false;
+  static final List<String> _early = [];
+
+  /// A repeating message (an error loop) collapses into one repeat line
+  /// instead of flooding the file.
+  static String? _lastBody;
+  static int _repeats = 0;
 
   /// Serializes appends so entries never interleave.
   static Future<void> _writes = Future.value();
@@ -30,13 +44,31 @@ abstract final class CrashLog {
   /// The live log file, or null when [init] has not run (or failed).
   static File? get file => _file;
 
+  /// The rotated backup next to [file], whether or not it exists yet.
+  static File? get backupFile {
+    final file = _file;
+    return file == null ? null : File('${file.path}.1');
+  }
+
   /// Completes when every append queued so far has been written.
   @visibleForTesting
   static Future<void> flush() => _writes;
 
+  /// Detaches the file and clears buffered state; the handlers stay.
+  @visibleForTesting
+  static void resetForTesting() {
+    _file = null;
+    _early.clear();
+    _lastBody = null;
+    _repeats = 0;
+  }
+
   /// Installs the handlers and opens the log file. Call before [runApp].
   /// Never throws: a broken logger must not take the app down.
   static Future<void> init() async {
+    // Handlers first: errors raised while the directory resolves are
+    // buffered and land in the file once it opens.
+    _installHandlers();
     try {
       final dir = await getApplicationSupportDirectory();
       PackageInfo? info;
@@ -46,18 +78,37 @@ abstract final class CrashLog {
       final version = info == null
           ? 'unknown'
           : '${info.version}+${info.buildNumber}';
-      initForDirectory(dir, version: version);
+      _attach(dir, version: version);
     } catch (_) {}
   }
 
   /// The testable core of [init]: uses [directory] and [version] as given.
   @visibleForTesting
-  static void initForDirectory(Directory directory, {required String version}) {
+  static void initForDirectory(
+    Directory directory, {
+    required String version,
+  }) {
+    _installHandlers();
+    _attach(directory, version: version);
+  }
+
+  static void _attach(Directory directory, {required String version}) {
     _file = File('${directory.path}/socialmaker.log');
     _header =
         'session ${DateTime.now().toIso8601String()} '
         'v$version ${Platform.operatingSystem} ${Platform.operatingSystemVersion}';
+    _lastBody = null;
+    _repeats = 0;
     _append('\n== $_header');
+    for (final entry in _early) {
+      _append(entry);
+    }
+    _early.clear();
+  }
+
+  static void _installHandlers() {
+    if (_handlersInstalled) return;
+    _handlersInstalled = true;
 
     final previousFlutterError = FlutterError.onError;
     FlutterError.onError = (details) {
@@ -92,17 +143,40 @@ abstract final class CrashLog {
         ? '\n... (${lines.length - _maxStackLines} more)'
         : '';
     final where = context == null || context.isEmpty ? '' : ' [$context]';
-    _append('${_now()} ERROR$where $error\n$kept$cut');
+    _log('ERROR$where ${_clip('$error')}\n$kept$cut');
   }
 
   /// Logs a one-line breadcrumb.
-  static void note(String message) => _append('${_now()} $message');
+  static void note(String message) => _log(_clip(message));
+
+  static String _clip(String text) => text.length <= _maxMessageChars
+      ? text
+      : '${text.substring(0, _maxMessageChars)}'
+        '... (+${text.length - _maxMessageChars} chars)';
+
+  /// Timestamps [body] and appends it, collapsing consecutive repeats of
+  /// the same body (an error loop) into one summary line.
+  static void _log(String body) {
+    if (body == _lastBody) {
+      _repeats++;
+      return;
+    }
+    if (_repeats > 0) {
+      _append('${_now()} ... last message repeated $_repeats more times');
+    }
+    _repeats = 0;
+    _lastBody = body;
+    _append('${_now()} $body');
+  }
 
   static String _now() => DateTime.now().toIso8601String();
 
   static void _append(String entry) {
     final file = _file;
-    if (file == null) return;
+    if (file == null) {
+      if (_early.length < _maxBuffered) _early.add(entry);
+      return;
+    }
     _writes = _writes
         .then((_) async {
           if (await file.exists() && await file.length() > _maxBytes) {

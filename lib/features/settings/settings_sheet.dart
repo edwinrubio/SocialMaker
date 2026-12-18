@@ -349,7 +349,8 @@ class _SettingsSheetState extends State<_SettingsSheet> {
     );
   }
 
-  /// Shares the on-device error log; the user picks where it goes.
+  /// Shares the on-device error log (plus the rotated backup when one
+  /// exists); the user picks where it goes.
   Future<void> _shareDiagnostics(BuildContext context) async {
     final l = AppLocalizations.of(context);
     final messenger = ScaffoldMessenger.of(context);
@@ -358,11 +359,15 @@ class _SettingsSheetState extends State<_SettingsSheet> {
       messenger.showSnackBar(SnackBar(content: Text(l.diagnosticsEmpty)));
       return;
     }
+    final files = [XFile(file.path, mimeType: 'text/plain')];
+    final names = ['socialmaker.log'];
+    final backup = CrashLog.backupFile;
+    if (backup != null && await backup.exists()) {
+      files.add(XFile(backup.path, mimeType: 'text/plain'));
+      names.add('socialmaker-previous.log');
+    }
     await SharePlus.instance.share(
-      ShareParams(
-        files: [XFile(file.path, mimeType: 'text/plain')],
-        fileNameOverrides: ['socialmaker.log'],
-      ),
+      ShareParams(files: files, fileNameOverrides: names),
     );
   }
 }

@@ -52,6 +52,37 @@ void main() {
     expect(text, contains('after rotation'));
   });
 
+  test('collapses consecutive repeated messages', () async {
+    for (var i = 0; i < 5; i++) {
+      CrashLog.note('same failure');
+    }
+    CrashLog.note('something else');
+    await CrashLog.flush();
+    final text = CrashLog.file!.readAsStringSync();
+    expect('same failure'.allMatches(text).length, 1);
+    expect(text, contains('last message repeated 4 more times'));
+    expect(text, contains('something else'));
+  });
+
+  test('clips very long messages', () async {
+    CrashLog.note('m${'x' * 3000}');
+    await CrashLog.flush();
+    final text = CrashLog.file!.readAsStringSync();
+    expect(text, contains('... (+1001 chars)'));
+    expect(text.length, lessThan(3000));
+  });
+
+  test('buffers entries logged before the file opens', () async {
+    CrashLog.resetForTesting();
+    CrashLog.note('early bird');
+    CrashLog.initForDirectory(dir, version: '0.0.0+test');
+    await CrashLog.flush();
+    final text = CrashLog.file!.readAsStringSync();
+    expect(text, contains('early bird'));
+    // The session header still comes first.
+    expect(text.indexOf('== session'), lessThan(text.indexOf('early bird')));
+  });
+
   test('never throws when the directory disappears', () async {
     dir.deleteSync(recursive: true);
     CrashLog.note('ghost');
