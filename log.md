@@ -313,3 +313,10 @@
 ## 2026-12-18 — 1.3.0 (10) subido a App Store Connect
 - `xcodebuild -exportArchive` destination=upload (Xcode logueado, equipo 5MJD5LZ348): "Upload succeeded", procesándose en ASC. NO enviado a revisión (requiere confirmación aparte; además la 1.2.4 sigue Waiting for Review con capturas v1 — decidir si se reemplaza).
 - Android pendiente (usuario): subir ~/Desktop/SocialMaker-1.3.0-10.aab a Play Console (el navegador automatizado no sube archivos de 155 MB).
+
+## 2026-12-19 — Revisión punta a punta (E2E) antes de release
+- Suite completa: `flutter analyze` limpio, 286/286 tests verdes.
+- Simulador iOS (16 Pro Max): flujo completo a mano+integration_test — guía de bienvenida (1ª vez sí, 2ª no), 24 fps aplicado, grabar 3 fragmentos, borrar todo. Fragmentos grabados VÁLIDOS (ffprobe: h264 High@4.0 1080x1920 + AAC; ffmpeg decodifica limpio).
+- Falla solo reproducción en simulador: AVPlayer devuelve OSStatus -12746 con CUALQUIER h264 local (incluso mp4 generado con ffmpeg) → problema de entorno del simulador/video_player, NO de la app (probado con test sonda, luego borrado).
+- iPhone físico: integration_test no ejecutable — LLDB se cuelga en attach (iOS 27 + Xcode, ni con USB ni tras reiniciar el teléfono); limitación de tooling, no de la app. Release 1.3.0 (10) reinstalada por USB; validación manual del usuario.
+- integration_test/recorder_flow_test.dart actualizado: recorre la guía de bienvenida en instalación limpia y asegura el chip de 24 fps seleccionado (el pill "1080p · 24" ya no existe desde el rediseño).

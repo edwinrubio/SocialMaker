@@ -66,6 +66,16 @@ void main() {
   testWidgets('record, select and delete, background, merge', (tester) async {
     await tester.pumpWidget(const SocialMakerApp(locale: Locale('es')));
     await wait(tester, const Duration(seconds: 5));
+
+    // A fresh install greets with the welcome guide; walk it to the end
+    // ("Solo grabar" closes it) so the camera controls are reachable.
+    if (find.byKey(const Key('welcome-next')).evaluate().isNotEmpty) {
+      await step(tester, 'welcome');
+      for (var i = 0; i < 3; i++) {
+        await tester.tap(find.byKey(const Key('welcome-next')));
+        await wait(tester, const Duration(seconds: 1));
+      }
+    }
     await step(tester, 'preview');
 
     // On the simulator the app container lives under the Mac's home folder.
@@ -97,11 +107,10 @@ void main() {
     if (tester.widget<ChoiceChip>(fps24).onSelected != null) {
       await tester.tap(fps24);
       await wait(tester, const Duration(seconds: 4));
-      expect(find.textContaining('· 24'), findsOneWidget);
-    } else {
-      await tester.tapAt(const Offset(10, 100)); // close the sheet
-      await wait(tester, const Duration(seconds: 1));
+      expect(tester.widget<ChoiceChip>(fps24).selected, isTrue);
     }
+    await tester.tapAt(const Offset(10, 100)); // close the sheet
+    await wait(tester, const Duration(seconds: 1));
     await step(tester, 'frame-rate');
 
     // Start over: record one fragment and delete them all.
