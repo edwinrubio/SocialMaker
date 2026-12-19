@@ -309,3 +309,7 @@
 - Bump 1.2.4+9 → 1.3.0+10. Incluye desde build 9: selector de velocidad, Modo Reacción, CrashLog (+endurecido), guía de bienvenida con accesos rápidos, "Abrir Ajustes" con permisos negados, capturas v2 (ya en las fichas).
 - iOS: `flutter build ipa` → build/ios/ipa/social_maker.ipa (60 MB, firma 5MJD5LZ348). Android: `flutter build appbundle` → ~/Desktop/SocialMaker-1.3.0-10.aab (155 MB, firma de subida).
 - NO subido a ninguna tienda todavía.
+
+## 2026-12-18 — 1.3.0 (10) subido a App Store Connect
+- `xcodebuild -exportArchive` destination=upload (Xcode logueado, equipo 5MJD5LZ348): "Upload succeeded", procesándose en ASC. NO enviado a revisión (requiere confirmación aparte; además la 1.2.4 sigue Waiting for Review con capturas v1 — decidir si se reemplaza).
+- Android pendiente (usuario): subir ~/Desktop/SocialMaker-1.3.0-10.aab a Play Console (el navegador automatizado no sube archivos de 155 MB).
