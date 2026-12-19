@@ -304,3 +304,8 @@
 - Permisos negados: el aviso ahora ofrece "Abrir Ajustes" → nuevo `BgCamera.openAppSettings()` (iOS: openSettingsURLString; Android: ACTION_APPLICATION_DETAILS_SETTINGS) y `resumeForeground()` reintenta `initialize()` al volver si la cámara nunca abrió por permisos.
 - l10n es/en/pt (19 claves nuevas). Sin selector de modo forzado al arrancar: quien quiere grabar, graba.
 - Verificado: analyze limpio; 286 tests (5 nuevos: pasos+cierre, tarjeta→modo, dual oculto, primera-vez-y-nunca-más, fila de ajustes); simulador iPhone 16 Pro Max: primer arranque muestra la guía (captura), segundo no; `flutter build apk --debug` OK (Kotlin) y Swift compiló en el run. Pendiente físico (criterio en features.json): guía en instalación limpia y botón "Abrir Ajustes" con permisos negados (no comprobable en simulador).
+
+## 2026-12-18 — Versión 1.3.0 (10) construida para tiendas
+- Bump 1.2.4+9 → 1.3.0+10. Incluye desde build 9: selector de velocidad, Modo Reacción, CrashLog (+endurecido), guía de bienvenida con accesos rápidos, "Abrir Ajustes" con permisos negados, capturas v2 (ya en las fichas).
+- iOS: `flutter build ipa` → build/ios/ipa/social_maker.ipa (60 MB, firma 5MJD5LZ348). Android: `flutter build appbundle` → ~/Desktop/SocialMaker-1.3.0-10.aab (155 MB, firma de subida).
+- NO subido a ninguna tienda todavía.
