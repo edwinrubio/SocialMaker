@@ -320,3 +320,8 @@
 - Falla solo reproducción en simulador: AVPlayer devuelve OSStatus -12746 con CUALQUIER h264 local (incluso mp4 generado con ffmpeg) → problema de entorno del simulador/video_player, NO de la app (probado con test sonda, luego borrado).
 - iPhone físico: integration_test no ejecutable — LLDB se cuelga en attach (iOS 27 + Xcode, ni con USB ni tras reiniciar el teléfono); limitación de tooling, no de la app. Release 1.3.0 (10) reinstalada por USB; validación manual del usuario.
 - integration_test/recorder_flow_test.dart actualizado: recorre la guía de bienvenida en instalación limpia y asegura el chip de 24 fps seleccionado (el pill "1080p · 24" ya no existe desde el rediseño).
+
+## 2026-12-23 — Verificación de versiones en producción
+- App Store (iOS): 1.3.0 EN VIVO desde el 19 dic (API pública de iTunes; visible en US/CO/MX, no listada en storefront ES). La 1.2.4 en revisión quedó resuelta.
+- Play Store (Android): 1.3.0 en Producción, activa, 178 países, 100% rollout (última actualización 19 dic; el usuario subió el .aab). Sin cambios no publicados, sin ANR/fallos reportados.
+- Ambas tiendas al día con pubspec 1.3.0+10.
