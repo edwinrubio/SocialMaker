@@ -524,39 +524,39 @@ class _GestureActionsState extends State<_GestureActions> {
         for (final action in GestureAction.values)
           if (action != GestureAction.none)
             Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Row(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SizedBox(
-                    width: 88,
-                    child: Text(
-                      label(action),
-                      style: theme.textTheme.bodyMedium,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: SegmentedButton<HandGesture?>(
-                        key: Key('action-gesture-${action.name}'),
-                        showSelectedIcon: false,
-                        segments: [
-                          ButtonSegment<HandGesture?>(
-                            value: null,
-                            label: Text(l.gestureNoSign),
-                          ),
-                          for (final gesture in HandGesture.values)
-                            ButtonSegment<HandGesture?>(
-                              value: gesture,
-                              label: Text(gesture.emoji),
-                            ),
-                        ],
-                        selected: {_gestureFor(action)},
-                        onSelectionChanged: (s) => _choose(action, s.single),
+                  Text(label(action), style: theme.textTheme.bodyMedium),
+                  const SizedBox(height: 6),
+                  SegmentedButton<HandGesture?>(
+                    key: Key('action-gesture-${action.name}'),
+                    showSelectedIcon: false,
+                    style: const ButtonStyle(
+                      padding: WidgetStatePropertyAll(
+                        EdgeInsets.symmetric(horizontal: 4),
                       ),
                     ),
+                    segments: [
+                      ButtonSegment<HandGesture?>(
+                        value: null,
+                        label: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(l.gestureNoSign),
+                        ),
+                      ),
+                      for (final gesture in HandGesture.values)
+                        ButtonSegment<HandGesture?>(
+                          value: gesture,
+                          label: Text(
+                            gesture.emoji,
+                            style: const TextStyle(fontSize: 24),
+                          ),
+                        ),
+                    ],
+                    selected: {_gestureFor(action)},
+                    onSelectionChanged: (s) => _choose(action, s.single),
                   ),
                 ],
               ),

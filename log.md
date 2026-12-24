@@ -351,3 +351,7 @@
 - Una sola acción "Capturar / Detener" (toggle): la misma seña graba/para el fragmento y, en foto, inicia/cancela la cuenta. Acción Detener eliminada.
 - Seña por defecto ahora 👌 (la palma abierta salía por accidente); ✋ queda libre. Valores guardados viejos ("ok:stop") migran sin romperse y un dedupe garantiza una seña por acción.
 - analyze limpio, 293/293 tests. Instalado en iPhone (release).
+
+## 2026-12-23 — Emojis de gestos legibles
+- Fila de cada acción ahora en columna (etiqueta arriba, tira a lo ancho) con emojis a 24 pt; antes el FittedBox los encogía hasta casi invisibles.
+- analyze limpio, tests verdes. Instalado en iPhone (release).
