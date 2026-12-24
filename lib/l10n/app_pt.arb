@@ -135,6 +135,7 @@
   "photosSavedCount": "{count, plural, =1{1 foto salva} other{{count} fotos salvas}}",
   "photosSaveFailedCount": "{count, plural, =1{1 foto não pôde ser salva} other{{count} fotos não puderam ser salvas}}",
   "deletePhotoLabel": "Apagar foto {number}",
+  "deleteSegmentLabel": "Apagar fragmento {number}",
   "errorPhoto": "Não foi possível tirar a foto. Tente de novo.",
   "gestureActionsHint": "O que cada gesto faz. Capturar grava um trecho no modo vídeo e inicia uma contagem de 3 segundos no modo foto.",
   "gestureActionCapture": "Capturar",

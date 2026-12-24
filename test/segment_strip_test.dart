@@ -18,6 +18,7 @@ void main() {
     WidgetTester tester, {
     ReorderCallback? onReorder,
     ValueChanged<int>? onTap,
+    ValueChanged<int>? onDelete,
   }) => tester.pumpWidget(
     MaterialApp(
       locale: const Locale('es'),
@@ -31,6 +32,7 @@ void main() {
               segments: segments,
               selectedIndex: null,
               onTap: onTap ?? (_) {},
+              onDelete: onDelete,
               onReorder: onReorder,
             ),
           ),
@@ -51,6 +53,23 @@ void main() {
     await gesture.up();
     await tester.pumpAndSettle();
   }
+
+  testWidgets('the ✕ on a tile gives its index; hidden without onDelete', (
+    tester,
+  ) async {
+    final deleted = <int>[];
+    await pump(tester, onDelete: deleted.add);
+
+    for (final n in [1, 2, 3]) {
+      expect(find.byKey(ValueKey('delete-segment-$n')), findsOneWidget);
+    }
+    await tester.tap(find.byKey(const ValueKey('delete-segment-2')));
+    expect(deleted, [1]);
+    expect(find.bySemanticsLabel('Borrar fragmento 2'), findsOneWidget);
+
+    await pump(tester);
+    expect(find.byKey(const ValueKey('delete-segment-1')), findsNothing);
+  });
 
   testWidgets('a long press drags a fragment to another place', (tester) async {
     final moves = <(int, int)>[];

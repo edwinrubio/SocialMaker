@@ -910,6 +910,12 @@ abstract class AppLocalizations {
   /// **'Delete photo {number}'**
   String deletePhotoLabel(int number);
 
+  /// No description provided for @deleteSegmentLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete fragment {number}'**
+  String deleteSegmentLabel(int number);
+
   /// No description provided for @errorPhoto.
   ///
   /// In en, this message translates to:

@@ -511,6 +511,11 @@ class AppLocalizationsPt extends AppLocalizations {
   }
 
   @override
+  String deleteSegmentLabel(int number) {
+    return 'Apagar fragmento $number';
+  }
+
+  @override
   String get errorPhoto => 'Não foi possível tirar a foto. Tente de novo.';
 
   @override

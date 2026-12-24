@@ -16,6 +16,7 @@ class SegmentStrip extends StatelessWidget {
     required this.segments,
     required this.selectedIndex,
     required this.onTap,
+    this.onDelete,
     this.onReorder,
     this.replacingIndex,
     this.progressOf,
@@ -24,6 +25,10 @@ class SegmentStrip extends StatelessWidget {
   final List<RecordedSegment> segments;
   final int? selectedIndex;
   final ValueChanged<int> onTap;
+
+  /// Shows a small ✕ on each thumbnail that deletes that fragment; hidden
+  /// when null (while recording or processing).
+  final ValueChanged<int>? onDelete;
 
   /// 0..1 while the beauty effects are being rendered into that segment's
   /// file (a progress ring covers its number), or null when idle.
@@ -65,6 +70,7 @@ class SegmentStrip extends StatelessWidget {
             replacing: index == replacingIndex,
             progress: progressOf?.call(segments[index].path),
             onTap: () => onTap(index),
+            onDelete: onDelete == null ? null : () => onDelete!(index),
           ),
         ),
       ),
@@ -80,6 +86,7 @@ class _Thumbnail extends StatelessWidget {
     required this.replacing,
     required this.progress,
     required this.onTap,
+    required this.onDelete,
   });
 
   final RecordedSegment segment;
@@ -88,6 +95,7 @@ class _Thumbnail extends StatelessWidget {
   final bool replacing;
   final double? progress;
   final VoidCallback onTap;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -147,6 +155,35 @@ class _Thumbnail extends StatelessWidget {
                           ),
                         ),
                 ),
+                // Hidden while the segment is being replaced or retouched:
+                // deleting it mid-write would race the file.
+                if (onDelete != null && !replacing && progress == null)
+                  Positioned(
+                    top: 0,
+                    right: 0,
+                    child: Semantics(
+                      button: true,
+                      label: l.deleteSegmentLabel(number),
+                      child: GestureDetector(
+                        key: ValueKey('delete-segment-$number'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onDelete,
+                        child: const Padding(
+                          padding: EdgeInsets.all(2),
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: Colors.black54,
+                              shape: BoxShape.circle,
+                            ),
+                            child: Padding(
+                              padding: EdgeInsets.all(2),
+                              child: Icon(Icons.close, size: 12),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
               ],
             ),
           ),

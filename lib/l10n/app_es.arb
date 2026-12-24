@@ -135,6 +135,7 @@
   "photosSavedCount": "{count, plural, =1{1 foto guardada} other{{count} fotos guardadas}}",
   "photosSaveFailedCount": "{count, plural, =1{1 foto no se pudo guardar} other{{count} fotos no se pudieron guardar}}",
   "deletePhotoLabel": "Borrar foto {number}",
+  "deleteSegmentLabel": "Borrar fragmento {number}",
   "errorPhoto": "No se pudo tomar la foto. Inténtalo de nuevo.",
   "gestureActionsHint": "Qué hace cada gesto. Capturar graba un fragmento en modo video e inicia una cuenta de 3 segundos en modo foto.",
   "gestureActionCapture": "Capturar",

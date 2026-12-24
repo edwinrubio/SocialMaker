@@ -332,3 +332,7 @@
 - La notificación "Guardada en Fotos" ya no tapa los botones: sin snackbar en éxito (el botón pasa a "Guardado ✓"); errores flotantes de 2 s.
 - Atascado en reacción: toggleDual ahora sale de reacción antes de encender dual (simétrico a setReaction, que ya apagaba dual).
 - analyze limpio, 290/290 tests. Instalado en iPhone (release); pendiente validación del usuario.
+
+## 2026-12-23 — ✕ también en miniaturas de fragmentos de video
+- SegmentStrip: misma ✕ que la tira de fotos; borra el fragmento en el sitio (removeSegmentAt ya ajusta selección y archivos). Oculta grabando, importando, retocando o reemplazando.
+- analyze limpio, 291/291 tests. Instalado en iPhone (release); pendiente validación del usuario.

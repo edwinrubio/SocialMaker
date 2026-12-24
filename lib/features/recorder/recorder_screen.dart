@@ -650,6 +650,9 @@ class _RecorderScreenState extends State<RecorderScreen>
                     replacingIndex: c.replaceTarget,
                     progressOf: c.segmentRetouchProgress,
                     onTap: idle && !c.importing ? _openSegment : (_) {},
+                    onDelete: idle && !c.importing && !c.retouchBusy
+                        ? c.removeSegmentAt
+                        : null,
                     onReorder: idle && !c.importing && !c.retouchBusy
                         ? c.moveSegment
                         : null,
