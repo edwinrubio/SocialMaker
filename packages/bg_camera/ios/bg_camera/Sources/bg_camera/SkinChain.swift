@@ -25,9 +25,13 @@ final class SkinChain {
 
   /// [image] with the facial skin inside [mask] retouched by [intensity]
   /// (0..1). [interocular] is the eye distance in [image] pixels, which
-  /// scales every neighbourhood like the original shaders. Returns nil when
-  /// the kernels are unavailable.
-  func apply(to image: CIImage, mask: CIImage, interocular: CGFloat, intensity: Double) -> CIImage? {
+  /// scales every neighbourhood like the original shaders. With
+  /// [nonlinearInput] the image already carries nonlinear sRGB values (and
+  /// comes back that way). Returns nil when the kernels are unavailable.
+  func apply(
+    to image: CIImage, mask: CIImage, interocular: CGFloat, intensity: Double,
+    nonlinearInput: Bool = false
+  ) -> CIImage? {
     guard intensity > 0, interocular > 0, let kernels = load() else { return nil }
     let extent = image.extent
     let minDim = min(extent.width, extent.height)
@@ -37,7 +41,7 @@ final class SkinChain {
     // The shader math was tuned on nonlinear sRGB values (Flutter images);
     // the pipeline's context works in linear light, so the chain runs
     // between the two tone-curve conversions.
-    var src = image.applyingFilter("CILinearToSRGBToneCurve")
+    var src = nonlinearInput ? image : image.applyingFilter("CILinearToSRGBToneCurve")
     var chainMask = mask
     if scale != 1 {
       src = Self.scaled(src, by: scale)
@@ -47,7 +51,7 @@ final class SkinChain {
     let io = interocular * scale
 
     let step = min(max(io * 0.028, 1), 12)
-    let radius = min(max(io * 0.10, 3), 60)
+    let radius = min(max(io * 0.12, 3), 60)
     func run(_ kernel: CIKernel, reach: CGFloat, _ args: [Any]) -> CIImage? {
       kernel.apply(
         extent: working,
@@ -64,7 +68,7 @@ final class SkinChain {
         extent: working, arguments: [src, pre, r1, r2, hv, chainMask, intensity])
     else { return nil }
 
-    var out = blended.applyingFilter("CISRGBToneCurveToLinear")
+    var out = nonlinearInput ? blended : blended.applyingFilter("CISRGBToneCurveToLinear")
     if scale != 1 {
       // Only the face came out at working resolution: paste it over the
       // full-resolution original through the mask so everything outside

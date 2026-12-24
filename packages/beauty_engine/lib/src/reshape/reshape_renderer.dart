@@ -9,6 +9,11 @@ import '../render/shader_pass.dart';
 import 'features.dart';
 import 'warp_ops.dart';
 
+/// Displacement at slider = 1 relative to the feature table's (the table
+/// alone was too timid at full strength); the fold guard still caps
+/// combinations that would tear the image. Same value as the native ports.
+const double kReshapeGain = 1.4;
+
 /// Family C: applies the reshape sliders per face (inverse mapping).
 /// With [shaders] the ops are evaluated per pixel on the GPU (`shaders/warp.frag`);
 /// otherwise (or above [maxGpuOps]) a CPU-computed grid is rasterized with drawVertices.
@@ -48,7 +53,7 @@ class ReshapeRenderer {
       for (final f in active)
         (
           f,
-          params.value(f.key, face.id).clamp(-1.0, 1.0) * fade,
+          params.value(f.key, face.id).clamp(-1.0, 1.0) * fade * kReshapeGain,
           [for (final op in f.pos) ResolvedOp.of(op, frame, yaw: yaw)],
           [for (final op in f.neg) ResolvedOp.of(op, frame, yaw: yaw)],
         ),

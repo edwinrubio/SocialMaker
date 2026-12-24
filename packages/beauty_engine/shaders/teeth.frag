@@ -33,7 +33,7 @@ void main() {
   float yellow = smoothstep(15.0, 30.0, hueDeg) * (1.0 - smoothstep(70.0, 90.0, hueDeg));
   float bright = smoothstep(0.25, 0.45, hsv.z);  // skip the dark mouth cavity
   float w = clamp(m * 1.4, 0.0, 1.0) * bright;
-  hsv.y *= 1.0 - 0.85 * yellow * w;
-  hsv.z = min(1.0, hsv.z * (1.0 + 0.10 * w));
+  hsv.y *= 1.0 - yellow * w;
+  hsv.z = min(1.0, hsv.z * (1.0 + 0.22 * w));
   fragColor = vec4(hsv2rgb(hsv), 1.0);
 }

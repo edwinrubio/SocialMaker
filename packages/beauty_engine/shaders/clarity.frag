@@ -28,7 +28,7 @@ float detail(vec2 uv) {
 void main() {
   vec2 uv = FlutterFragCoord().xy / uSize;
   vec3 c = texture(uSrc, uv).rgb;
-  vec3 sharp = clamp(c + 1.35 * detail(uv), 0.0, 1.0);
+  vec3 sharp = clamp(c + 1.7 * detail(uv), 0.0, 1.0);
   float face = texture(uFace, uv).g;
   fragColor = vec4(mix(c, sharp, uIntensity * (1.0 - 0.4 * face)), 1.0);
 }

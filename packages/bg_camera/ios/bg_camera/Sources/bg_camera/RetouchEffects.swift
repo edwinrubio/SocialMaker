@@ -16,7 +16,14 @@ final class RetouchEffects {
     keys.contains { (params[$0] ?? 0) > 1e-3 }
   }
 
-  private static let bitmapSize: CGFloat = 384
+  /// True when an extra that renders on the face box is on (everything
+  /// but clarity).
+  static func faceActive(_ params: [String: Double]) -> Bool {
+    keys.contains { $0 != "skin.clarity" && (params[$0] ?? 0) > 1e-3 }
+  }
+
+  /// Longest side of the mask bitmaps (they cover the face box only).
+  private static let bitmapSize: CGFloat = 256
 
   private struct Kernels {
     let teeth: CIColorKernel
@@ -46,21 +53,25 @@ final class RetouchEffects {
     152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109,
   ]
 
-  /// [image] with the active retouch extras applied. [points] are
-  /// normalized (0..1, y down) over the camera frame of [frameExtent];
-  /// masks follow the camera's aspect fill. [interocular] is in [image]
+  /// [image] (nonlinear sRGB values) with the active retouch extras
+  /// applied. [points] are normalized (0..1, y down) over the camera frame
+  /// of [frameExtent], which is shown aspect-filled into [outputExtent];
+  /// [image] may be any crop of that output. [interocular] is in output
   /// pixels.
   func apply(
     to image: CIImage, params: [String: Double], points: [CGPoint]?, frameExtent: CGRect,
-    interocular: CGFloat
+    outputExtent: CGRect, interocular: CGFloat
   ) -> CIImage {
     guard let points, points.count >= 478, let kernels = load() else { return image }
     let extent = image.extent
-    refreshMasks(points: points, params: params, frameSize: frameExtent.size)
+    refreshMasks(points: points, params: params, frameExtent: frameExtent)
+    func placed(_ mask: CIImage?) -> CIImage? {
+      mask?.mapped(fromFrame: frameExtent, to: outputExtent)
+    }
     var result = image
 
     let teethValue = (params["mouth.white_teeth"] ?? 0).clamped()
-    if teethValue > 1e-3, let mask = cachedTeeth?.aspectFilled(to: extent) {
+    if teethValue > 1e-3, let mask = placed(cachedTeeth) {
       result =
         kernels.teeth.apply(
           extent: extent, arguments: [result, mask, Float(teethValue)]) ?? result
@@ -70,7 +81,7 @@ final class RetouchEffects {
     let smile = (params["skin.smile_lines"] ?? 0).clamped()
     let circles = (params["eye.dark_circles"] ?? 0).clamped()
     if max(bright, max(smile, circles)) > 1e-3,
-      let mask = cachedDetails?.aspectFilled(to: extent)
+      let mask = placed(cachedDetails)
     {
       // Low frequencies for the shadow fill, like the engine (15% of the
       // interocular distance).
@@ -88,22 +99,45 @@ final class RetouchEffects {
           arguments: [result, low, mask, Float(eyeStep)]) ?? result
     }
 
-    let clarity = (params["skin.clarity"] ?? 0).clamped()
-    if clarity > 1e-3, let face = cachedFace?.aspectFilled(to: extent) {
-      let step = max(1, interocular * 0.02)
-      result =
-        kernels.clarity.apply(
-          extent: extent,
-          roiCallback: { index, rect in
-            index == 0 ? rect.insetBy(dx: -step * 2, dy: -step * 2) : rect
-          },
-          arguments: [result, face, Float(clarity), Float(step)]) ?? result
-    }
     return result.cropped(to: extent)
   }
 
+  /// True when the clarity slider in [params] is on.
+  static func clarityActive(_ params: [String: Double]) -> Bool {
+    (params["skin.clarity"] ?? 0) > 1e-3
+  }
+
+  /// [image] (the whole frame, linear light) sharpened by the clarity
+  /// slider. Unlike the other extras it works on everything in the picture
+  /// (weaker on the face), so it runs on the full frame, not the face box.
+  func applyClarity(
+    to image: CIImage, params: [String: Double], points: [CGPoint]?, frameExtent: CGRect,
+    interocular: CGFloat
+  ) -> CIImage {
+    let clarity = (params["skin.clarity"] ?? 0).clamped()
+    guard clarity > 1e-3, let points, points.count >= 478, let kernels = load() else {
+      return image
+    }
+    let extent = image.extent
+    refreshMasks(points: points, params: params, frameExtent: frameExtent)
+    // No face mask just means nothing is held back.
+    let face =
+      cachedFace?.mapped(fromFrame: frameExtent, to: extent)
+      ?? CIImage(color: .clear).cropped(to: extent)
+    let step = max(1, interocular * 0.02)
+    let sharpened = kernels.clarity.apply(
+      extent: extent,
+      roiCallback: { index, rect in
+        index == 0 ? rect.insetBy(dx: -step * 2, dy: -step * 2) : rect
+      },
+      arguments: [
+        image.applyingFilter("CILinearToSRGBToneCurve"), face, Float(clarity), Float(step),
+      ])
+    return sharpened?.applyingFilter("CISRGBToneCurveToLinear").cropped(to: extent) ?? image
+  }
+
   /// Redraws the region masks when the landmarks or the slider SET change.
-  private func refreshMasks(points: [CGPoint], params: [String: Double], frameSize: CGSize) {
+  private func refreshMasks(points: [CGPoint], params: [String: Double], frameExtent: CGRect) {
     let signature = Self.keys.sorted().map { (params[$0] ?? 0) > 1e-3 ? "1" : "0" }.joined()
     if cachedPoints?.elementsEqual(points) ?? false, signature == cachedSignature { return }
     cachedPoints = points
@@ -112,14 +146,11 @@ final class RetouchEffects {
     cachedDetails = nil
     cachedFace = nil
 
-    guard frameSize.width > 0, frameSize.height > 0 else { return }
-    let scale = Self.bitmapSize / max(frameSize.width, frameSize.height)
-    let width = Int(frameSize.width * scale)
-    let height = Int(frameSize.height * scale)
-    guard width > 0, height > 0 else { return }
-    let bitmapPoints = points.map {
-      CGPoint(x: $0.x * CGFloat(width), y: $0.y * CGFloat(height))
-    }
+    guard
+      let canvas = FaceCanvas(
+        points: points, frameSize: frameExtent.size, longSide: Self.bitmapSize)
+    else { return }
+    let bitmapPoints = canvas.points
     let right = bitmapPoints[33]
     let left = bitmapPoints[263]
     let eyeDistance = hypot(left.x - right.x, left.y - right.y)
@@ -128,18 +159,10 @@ final class RetouchEffects {
     // Towards the chin in bitmap (y-down) coordinates.
     let down = CGPoint(x: -ex.y, y: ex.x)
 
-    func gray(_ draw: (CGContext) -> Void) -> CIImage? {
-      guard
-        let context = CGContext(
-          data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-          space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
-      else { return nil }
-      context.translateBy(x: 0, y: CGFloat(height))
-      context.scaleBy(x: 1, y: -1)
-      context.setFillColor(gray: 0, alpha: 1)
-      context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    func gray(feather: CGFloat, _ draw: (CGContext) -> Void) -> CIImage? {
+      guard let context = canvas.context() else { return nil }
       draw(context)
-      return context.makeImage().map { CIImage(cgImage: $0) }
+      return canvas.mask(from: context, feather: feather, frameExtent: frameExtent)
     }
 
     func ring(_ context: CGContext, _ indices: [Int]) {
@@ -150,19 +173,11 @@ final class RetouchEffects {
       context.fillPath()
     }
 
-    func feathered(_ image: CIImage?, radius: CGFloat) -> CIImage? {
-      guard let image else { return nil }
-      return image.clampedToExtent()
-        .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: max(0.5, radius)])
-        .cropped(to: image.extent)
-    }
-
     if (params["mouth.white_teeth"] ?? 0) > 1e-3 {
-      cachedTeeth = feathered(
-        gray { c in
-          c.setFillColor(gray: 1, alpha: 1)
-          ring(c, Self.lipsInner)
-        }, radius: eyeDistance * 0.01)
+      cachedTeeth = gray(feather: eyeDistance * 0.01) { c in
+        c.setFillColor(gray: 1, alpha: 1)
+        ring(c, Self.lipsInner)
+      }
     }
 
     let needsDetails =
@@ -172,19 +187,10 @@ final class RetouchEffects {
       // R = eyes x bright, G = folds x smile lines, B = under-eye x circles,
       // each channel already weighted by its slider (like the engine's
       // projected atlas).
-      let bright = CGFloat((params["eye.bright"] ?? 0).clamped()) * 0.8
-      let smile = CGFloat((params["skin.smile_lines"] ?? 0).clamped()) * 0.8
-      let circles = CGFloat((params["eye.dark_circles"] ?? 0).clamped()) * 0.8
-      guard
-        let context = CGContext(
-          data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-          space: CGColorSpaceCreateDeviceRGB(),
-          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)
-      else { return }
-      context.translateBy(x: 0, y: CGFloat(height))
-      context.scaleBy(x: 1, y: -1)
-      context.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
-      context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+      let bright = CGFloat((params["eye.bright"] ?? 0).clamped())
+      let smile = CGFloat((params["skin.smile_lines"] ?? 0).clamped())
+      let circles = CGFloat((params["eye.dark_circles"] ?? 0).clamped())
+      guard let context = canvas.context(rgb: true) else { return }
       context.setBlendMode(.plusLighter)
 
       if bright > 0 {
@@ -225,18 +231,16 @@ final class RetouchEffects {
           context.fillPath()
         }
       }
-      cachedDetails = context.makeImage().map {
-        feathered(CIImage(cgImage: $0), radius: eyeDistance * 0.05)
-      } ?? nil
+      cachedDetails = canvas.mask(
+        from: context, feather: eyeDistance * 0.05, frameExtent: frameExtent)
     }
 
     if (params["skin.clarity"] ?? 0) > 1e-3 {
       // The clarity kernel reads the face oval from G.
-      cachedFace = feathered(
-        gray { c in
-          c.setFillColor(gray: 1, alpha: 1)
-          ring(c, Self.faceOval)
-        }, radius: eyeDistance * 0.1)
+      cachedFace = gray(feather: eyeDistance * 0.1) { c in
+        c.setFillColor(gray: 1, alpha: 1)
+        ring(c, Self.faceOval)
+      }
     }
   }
 

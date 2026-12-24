@@ -206,7 +206,7 @@ class ReshapeWarper {
         var chains = mutableListOf<Pair<Float, List<ResolvedOp>>>()
         for (feature in FEATURES) {
             val raw = (params[feature.key] ?: 0f).coerceIn(-1f, 1f)
-            val value = raw * fade
+            val value = raw * fade * GAIN
             if (abs(value) <= 1e-3f) continue
             val ops = if (value > 0f) feature.pos else feature.neg.ifEmpty { feature.pos }
             // Without dedicated negative ops, a negative value reverses the field.
@@ -286,6 +286,13 @@ class ReshapeWarper {
 
     companion object {
         private const val GUARD_REFRESH_FRAMES = 15
+
+        /**
+         * Displacement at slider = 1 relative to the feature table's (the
+         * table alone was too timid at full strength); the fold guard still
+         * caps combinations that would tear the image.
+         */
+        private const val GAIN = 1.4f
         private const val MIN_JACOBIAN = 0.3f
         private const val GUARD_STEPS = 24
 

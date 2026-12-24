@@ -254,8 +254,8 @@ class Programs {
                 tap(center, -2.0 * y);
                 tap(center, 2.0 * y);
                 vec3 color = mix(center, sum / total, uSmoothing);
-                color = pow(color, vec3(1.0 - 0.20 * uBrightness));
-                color = min(color * (1.0 + 0.10 * uBrightness), 1.0);
+                color = pow(color, vec3(1.0 - 0.28 * uBrightness));
+                color = min(color * (1.0 + 0.15 * uBrightness), 1.0);
                 gl_FragColor = vec4(color, 1.0);
             }
         """

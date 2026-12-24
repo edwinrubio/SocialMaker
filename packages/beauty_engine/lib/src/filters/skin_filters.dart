@@ -32,7 +32,7 @@ class SkinFilters {
       final h = keep(shaders.run('edge_blur', size, floats: [step, 0, 0], images: [out, skin()]));
       final hv = keep(shaders.run('edge_blur', size, floats: [0, step, 1], images: [h, skin()]));
       final pre = keep(shaders.run('spot_lift', size, images: [out, hv, skin()]));
-      final radius = (io * 0.10).clamp(3.0, 60.0);
+      final radius = (io * 0.12).clamp(3.0, 60.0);
       final r1 = keep(shaders.run('ring_blur', size, floats: [radius, 50], images: [pre, skin()]));
       final r2 = keep(shaders.run('ring_blur', size, floats: [radius, 25], images: [r1, skin()]));
       // Per-face slider value in G, inside each face oval.
@@ -43,9 +43,9 @@ class SkinFilters {
 
     if (faces.isNotEmpty && params.any([Fx.brightEye, Fx.smileLines, Fx.darkCircles])) {
       final mask = keep(projectAtlas(atlas.details, faces, size, (f) => scaleChannels(
-            params.value(Fx.brightEye, f.id).clamp(0.0, 1.0) * 0.8,
-            params.value(Fx.smileLines, f.id).clamp(0.0, 1.0) * 0.8,
-            params.value(Fx.darkCircles, f.id).clamp(0.0, 1.0) * 0.8,
+            params.value(Fx.brightEye, f.id).clamp(0.0, 1.0),
+            params.value(Fx.smileLines, f.id).clamp(0.0, 1.0),
+            params.value(Fx.darkCircles, f.id).clamp(0.0, 1.0),
           )));
       final s = (io * 0.15 / 4).clamp(1.0, 30.0);
       final low = keep(shaders.run('gauss_blur', size,

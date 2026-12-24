@@ -8,8 +8,8 @@ import Foundation
 /// straight from the live landmarks in frame space (same geometry, anchored
 /// better), is feathered, and composites as `color x blend mode x coverage`.
 final class MakeupPainter {
-  /// Longest side of the coverage bitmaps.
-  private static let bitmapSize: CGFloat = 512
+  /// Longest side of the coverage bitmaps (they cover the face box only).
+  private static let bitmapSize: CGFloat = 384
   /// The canonical atlas distance between the outer eye corners (33..263)
   /// in its 512 UV space: every canonical offset and size scales by
   /// (live eye distance / this).
@@ -20,7 +20,11 @@ final class MakeupPainter {
     /// Screen blend instead of multiply (highlight).
     let screen: Bool
     let defaultColor: UInt32
+    /// Opacity at slider = 1.
     let maxOpacity: Double
+    /// Share of the flat color mixed into the multiply, so the pigment
+    /// shows instead of only darkening the skin.
+    let tint: Double
     /// Blur radius and shape drawing in canonical units (scaled by `f`).
     let blur: CGFloat
     let draw: (CGContext, Geometry) -> Void
@@ -74,7 +78,7 @@ final class MakeupPainter {
   private static let leftBrow = [276, 283, 282, 295, 285, 336, 296, 334, 293, 300]
 
   private static let layers: [Layer] = [
-    Layer(key: "makeup.lips", screen: false, defaultColor: 0xC0405A, maxOpacity: 0.6, blur: 1.5) { c, g in
+    Layer(key: "makeup.lips", screen: false, defaultColor: 0xB81E46, maxOpacity: 0.9, tint: 0.35, blur: 1.5) { c, g in
       let path = CGMutablePath()
       path.addLines(between: lipsOuter.map(g.at))
       path.closeSubpath()
@@ -83,13 +87,13 @@ final class MakeupPainter {
       c.addPath(path)
       c.fillPath(using: .evenOdd)
     },
-    Layer(key: "makeup.blush", screen: false, defaultColor: 0xF08A8A, maxOpacity: 0.35, blur: 16) { c, g in
+    Layer(key: "makeup.blush", screen: false, defaultColor: 0xE85C78, maxOpacity: 0.7, tint: 0.3, blur: 16) { c, g in
       for (i, dx) in [(50, CGFloat(-4)), (280, CGFloat(4))] {
         let center = g.at(i) + g.offset(dx, -2)
         g.oval(c, center: center, width: 60, height: 40)
       }
     },
-    Layer(key: "makeup.eyeshadow", screen: false, defaultColor: 0xB08070, maxOpacity: 0.5, blur: 5) { c, g in
+    Layer(key: "makeup.eyeshadow", screen: false, defaultColor: 0x8A5548, maxOpacity: 0.85, tint: 0.15, blur: 5) { c, g in
       for lid in [upperLidRight, upperLidLeft] {
         let top = lid.map(g.at)
         let lift = g.offset(0, 16)
@@ -101,7 +105,7 @@ final class MakeupPainter {
         c.fillPath()
       }
     },
-    Layer(key: "makeup.eyeliner", screen: false, defaultColor: 0x201418, maxOpacity: 0.85, blur: 0.8) { c, g in
+    Layer(key: "makeup.eyeliner", screen: false, defaultColor: 0x140C10, maxOpacity: 1.0, tint: 0.3, blur: 0.8) { c, g in
       for (lid, wing) in [
         (upperLidRight, CGPoint(x: -7, y: -4)), (upperLidLeft, CGPoint(x: 7, y: -4)),
       ] {
@@ -118,7 +122,7 @@ final class MakeupPainter {
         c.strokePath()
       }
     },
-    Layer(key: "makeup.brows", screen: false, defaultColor: 0x6A5040, maxOpacity: 0.45, blur: 2) { c, g in
+    Layer(key: "makeup.brows", screen: false, defaultColor: 0x4A3428, maxOpacity: 0.8, tint: 0.1, blur: 2) { c, g in
       for brow in [rightBrow, leftBrow] {
         let path = CGMutablePath()
         path.addLines(between: brow.map(g.at))
@@ -127,12 +131,12 @@ final class MakeupPainter {
         c.fillPath()
       }
     },
-    Layer(key: "makeup.contour", screen: false, defaultColor: 0xB89080, maxOpacity: 0.35, blur: 12) { c, g in
+    Layer(key: "makeup.contour", screen: false, defaultColor: 0x9A6E58, maxOpacity: 0.7, tint: 0, blur: 12) { c, g in
       for (a, b) in [(234, 192), (454, 416)] {
         g.line(c, g.at(a), g.at(b), width: 22)
       }
     },
-    Layer(key: "makeup.highlight", screen: true, defaultColor: 0x5A5048, maxOpacity: 0.3, blur: 4) { c, g in
+    Layer(key: "makeup.highlight", screen: true, defaultColor: 0x8C8070, maxOpacity: 0.55, tint: 0, blur: 4) { c, g in
       g.line(c, g.at(6), g.at(4), width: 6)
       for i in [117, 346] {
         g.oval(c, center: g.at(i) + g.offset(0, 4), width: 34, height: 16)
@@ -143,88 +147,67 @@ final class MakeupPainter {
 
   private var cachedPoints: [CGPoint]?
   private var cachedMasks: [String: CIImage] = [:]
+  private var kernel: CIColorKernel?
+  private var loadFailed = false
 
   /// True when any layer in [params] is on.
   static func active(_ params: [String: Double]) -> Bool {
     layers.contains { (params[$0.key] ?? 0) > 1e-3 }
   }
 
-  /// [image] with the makeup layers in [params] applied. [points] are
-  /// normalized (0..1, y down) over the camera frame of [frameExtent];
-  /// the masks follow the same aspect fill as the camera into [image]'s
-  /// extent. Returns [image] untouched without landmarks or active layers.
+  /// [image] (nonlinear sRGB values) with the makeup layers in [params]
+  /// applied. [points] are normalized (0..1, y down) over the camera frame
+  /// of [frameExtent], which is shown aspect-filled into [outputExtent];
+  /// [image] may be any crop of that output. Returns [image] untouched
+  /// without landmarks or active layers.
   func apply(
     to image: CIImage, params: [String: Double], colors: [String: UInt32],
-    points: [CGPoint]?, frameExtent: CGRect
+    points: [CGPoint]?, frameExtent: CGRect, outputExtent: CGRect
   ) -> CIImage {
-    guard let points, points.count >= 478 else { return image }
+    guard let points, points.count >= 478, let kernel = load() else { return image }
     if !(cachedPoints?.elementsEqual(points) ?? false) {
       cachedMasks = [:]
       cachedPoints = points
     }
     var result = image
     let extent = image.extent
+    var canvas: FaceCanvas?
     for layer in Self.layers {
       let value = (params[layer.key] ?? 0).clamp01()
       guard value > 1e-3 else { continue }
-      guard
-        let mask = coverage(for: layer, points: points, frameSize: frameExtent.size)?
-          .aspectFilled(to: extent)
+      if canvas == nil {
+        canvas = FaceCanvas(points: points, frameSize: frameExtent.size, longSide: Self.bitmapSize)
+      }
+      guard let canvas,
+        let mask = coverage(for: layer, canvas: canvas, frameExtent: frameExtent)?
+          .mapped(fromFrame: frameExtent, to: outputExtent)
       else { continue }
-      let opacity = value * layer.maxOpacity
       let rgb = colors[layer.key] ?? layer.defaultColor
-      let color = CIImage(
-        color: CIColor(
-          red: CGFloat((rgb >> 16) & 0xFF) / 255,
-          green: CGFloat((rgb >> 8) & 0xFF) / 255,
-          blue: CGFloat(rgb & 0xFF) / 255)
-      ).cropped(to: extent)
-      let blended = color.applyingFilter(
-        layer.screen ? "CIScreenBlendMode" : "CIMultiplyBlendMode",
-        parameters: [kCIInputBackgroundImageKey: result])
-      // The mask carries the slider: scale its brightness by the opacity.
-      let weighted = mask.applyingFilter(
-        "CIColorMatrix",
-        parameters: [
-          "inputRVector": CIVector(x: CGFloat(opacity), y: 0, z: 0, w: 0),
-          "inputGVector": CIVector(x: 0, y: CGFloat(opacity), z: 0, w: 0),
-          "inputBVector": CIVector(x: 0, y: 0, z: CGFloat(opacity), w: 0),
-        ])
-      result = blended.applyingFilter(
-        "CIBlendWithMask",
-        parameters: [kCIInputBackgroundImageKey: result, kCIInputMaskImageKey: weighted]
-      ).cropped(to: extent)
+      let color = CIVector(
+        x: CGFloat((rgb >> 16) & 0xFF) / 255,
+        y: CGFloat((rgb >> 8) & 0xFF) / 255,
+        z: CGFloat(rgb & 0xFF) / 255)
+      result =
+        kernel.apply(
+          extent: extent,
+          arguments: [
+            result, mask, color, Float(value * layer.maxOpacity), Float(layer.tint),
+            Float(layer.screen ? 1 : 0),
+          ]) ?? result
     }
     return result
   }
 
-  /// The layer's feathered white-on-black coverage over the camera frame,
-  /// cached until the landmarks change.
-  private func coverage(for layer: Layer, points: [CGPoint], frameSize: CGSize) -> CIImage? {
+  /// The layer's feathered white-on-black coverage laid over the camera
+  /// frame, cached until the landmarks change.
+  private func coverage(for layer: Layer, canvas: FaceCanvas, frameExtent: CGRect) -> CIImage? {
     if let cached = cachedMasks[layer.key] { return cached }
-    guard frameSize.width > 0, frameSize.height > 0 else { return nil }
-    let scale = Self.bitmapSize / max(frameSize.width, frameSize.height)
-    let width = Int(frameSize.width * scale)
-    let height = Int(frameSize.height * scale)
-    guard width > 0, height > 0,
-      let context = CGContext(
-        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
-    else { return nil }
-
-    // Landmarks are y-down; Quartz draws y-up.
-    context.translateBy(x: 0, y: CGFloat(height))
-    context.scaleBy(x: 1, y: -1)
-    context.setFillColor(gray: 0, alpha: 1)
-    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+    guard let context = canvas.context() else { return nil }
     context.setFillColor(gray: 1, alpha: 1)
     context.setStrokeColor(gray: 1, alpha: 1)
 
-    let bitmapPoints = points.map {
-      CGPoint(x: $0.x * CGFloat(width), y: $0.y * CGFloat(height))
-    }
-    let right = bitmapPoints[33]
-    let left = bitmapPoints[263]
+    let right = canvas.points[33]
+    let left = canvas.points[263]
     let eyeDistance = hypot(left.x - right.x, left.y - right.y)
     guard eyeDistance > 1 else { return nil }
     let f = eyeDistance / Self.canonicalEyeDistance
@@ -233,17 +216,27 @@ final class MakeupPainter {
     // here; the flip is a transform on the context, not on the points).
     let ey = CGPoint(x: ex.y, y: -ex.x)
 
-    let geometry = Geometry(points: bitmapPoints, f: f, ex: ex, ey: ey)
-    layer.draw(context, geometry)
-    guard let cgImage = context.makeImage() else { return nil }
-
-    let radius = max(0.5, layer.blur * f)
-    let raw = CIImage(cgImage: cgImage)
-    let mask = raw.clampedToExtent()
-      .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radius])
-      .cropped(to: raw.extent)
+    layer.draw(context, Geometry(points: canvas.points, f: f, ex: ex, ey: ey))
+    let mask = canvas.mask(from: context, feather: layer.blur * f, frameExtent: frameExtent)
     cachedMasks[layer.key] = mask
     return mask
+  }
+
+  private func load() -> CIColorKernel? {
+    if let kernel { return kernel }
+    guard !loadFailed else { return nil }
+    guard let data = SkinChain.libraryData() else {
+      loadFailed = true
+      return nil
+    }
+    do {
+      kernel = try CIColorKernel(functionName: "makeupTint", fromMetalLibraryData: data)
+      return kernel
+    } catch {
+      NSLog("bg_camera: makeup kernel unavailable: \(error)")
+      loadFailed = true
+      return nil
+    }
   }
 }
 

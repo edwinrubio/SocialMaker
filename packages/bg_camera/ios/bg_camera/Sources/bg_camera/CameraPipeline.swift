@@ -335,6 +335,10 @@ final class CameraPipeline: NSObject, FlutterTexture,
     var appended = 0
     var skipped = 0
     var dropped = 0
+    /// Where the time went: waiting for face landmarks, and inside Core
+    /// Image's render (the rest is building the frame's filter graph).
+    var faceMs = 0.0
+    var renderMs = 0.0
   }
   private var frameStats = FrameStats()
 
@@ -1280,12 +1284,14 @@ final class CameraPipeline: NSObject, FlutterTexture,
     // session op waits for the idle gaps this early return leaves.
     if stopped || framesPaused > 0 { return }
     if handTracking { hands.track(cameraBuffer, hop: onQueue) }
-    if _beauty.smoothing > 0 || engineFaceWork, time.isNumeric {
+    if _beauty.smoothing > 0 || engineFaceWork, time.isNumeric, !liveFaces.busy {
       // The landmarker does not need 4K input; feeding it a small copy keeps
       // the neural engine free for Vision's person segmentation (otherwise
       // the background blur starts failing once the device heats up).
+      let faceBegan = CFAbsoluteTimeGetCurrent()
       _ = liveFaces.track(
         faceTrackingBuffer(from: cameraBuffer), atMs: Int(time.seconds * 1000))
+      frameStats.faceMs += (CFAbsoluteTimeGetCurrent() - faceBegan) * 1000
     }
     guard let frame = composite(cameraBuffer) else { return }
 
@@ -1334,7 +1340,9 @@ final class CameraPipeline: NSObject, FlutterTexture,
     let stats = frameStats
     var line =
       "frames \(stats.frames), avg \(Int(stats.totalMs / Double(stats.frames))) ms, "
-      + "max \(Int(stats.maxMs)) ms, dropped \(stats.dropped)"
+      + "max \(Int(stats.maxMs)) ms, dropped \(stats.dropped), "
+      + "face \(Int(stats.faceMs / Double(stats.frames))) ms, "
+      + "render \(Int(stats.renderMs / Double(stats.frames))) ms"
     if stats.appended + stats.skipped > 0 {
       line += ", appended \(stats.appended), skipped \(stats.skipped)"
     }
@@ -1679,7 +1687,7 @@ final class CameraPipeline: NSObject, FlutterTexture,
       ).transformed(by: CGAffineTransform(translationX: frame.minX, y: frame.minY))
       image = Self.addingPictureInPicture(window, to: image, at: frame)
       guard let output = makeOutputBuffer() else { return nil }
-      ciContext.render(image.cropped(to: extent), to: output)
+      renderTimed(image.cropped(to: extent), to: output)
       return output
     }
     // In dual mode the background effect follows the front camera, the one
@@ -1697,8 +1705,15 @@ final class CameraPipeline: NSObject, FlutterTexture,
     }
 
     guard let output = makeOutputBuffer() else { return nil }
-    ciContext.render(image.cropped(to: extent), to: output)
+    renderTimed(image.cropped(to: extent), to: output)
     return output
+  }
+
+  /// Renders the composited frame, adding the time to the frame stats.
+  private func renderTimed(_ image: CIImage, to output: CVPixelBuffer) {
+    let began = CFAbsoluteTimeGetCurrent()
+    ciContext.render(image, to: output)
+    frameStats.renderMs += (CFAbsoluteTimeGetCurrent() - began) * 1000
   }
 
   /// [cameraBuffer] cropped to fill [extent] and beautified, with the
@@ -1709,42 +1724,54 @@ final class CameraPipeline: NSObject, FlutterTexture,
   ) -> CIImage {
     let frame = CIImage(cvPixelBuffer: cameraBuffer)
     let raw = frame.aspectFilled(to: extent)
-    // `applied` returns `raw` untouched while beauty is off. The skin mask
-    // follows the same aspect-fill as the camera so it stays on the face;
-    // the picture-in-picture window shows the other camera, whose face has
-    // no landmarks, so it keeps the unmasked smoothing.
     let points = isWindow ? nil : liveFaces.points
     let engine = _engineParams
-    let skinMask = points == nil
-      ? nil
-      : skinMasks.mask(points: points, frameExtent: frame.extent)?
-        .aspectFilled(to: extent)
-    // Eye distance in the aspect-filled frame's pixels; it scales every
-    // landmark-driven effect.
-    let fillScale = max(
-      extent.width / frame.extent.width, extent.height / frame.extent.height)
-    var interocular: CGFloat?
-    if skinMask != nil,
-      let io = SkinMaskBuilder.interocular(points: points, frameSize: frame.extent.size)
-    {
-      interocular = io * fillScale
-    }
     // The engine's own smoothing slider rides the same native skin chain.
-    let beauty = BeautySettings(
-      smoothing: max(_beauty.smoothing, engine["skin.smooth"] ?? 0),
-      brightness: _beauty.brightness)
-    var camera = beauty.applied(
-      to: raw, skinMask: skinMask, interocular: interocular, chain: skinChain)
-    if let points {
-      if RetouchEffects.active(engine), let interocular {
-        camera = retouchEffects.apply(
+    let smoothing = max(_beauty.smoothing, engine["skin.smooth"] ?? 0)
+    var camera = raw
+    if let points, points.count >= 478,
+      let faceRect = FaceCanvas.outputRect(
+        points: points, frameExtent: frame.extent, extent: extent)
+    {
+      // Eye distance in the aspect-filled frame's pixels; it scales every
+      // landmark-driven effect.
+      let fillScale = max(
+        extent.width / frame.extent.width, extent.height / frame.extent.height)
+      let interocular = SkinMaskBuilder.interocular(points: points, frameSize: frame.extent.size)
+        .map { $0 * fillScale }
+      let retouch = RetouchEffects.faceActive(engine)
+      let makeup = MakeupPainter.active(engine)
+      if let interocular, smoothing > 0 || retouch || makeup {
+        // Skin, retouch and makeup only touch the face: they render on its
+        // box alone (a fraction of the frame) and the result is laid back
+        // over the camera. Their kernels are tuned on nonlinear sRGB values,
+        // so the box makes one round trip out of the context's linear light.
+        var face = raw.cropped(to: faceRect).applyingFilter("CILinearToSRGBToneCurve")
+        if smoothing > 0,
+          let skinMask = skinMasks.mask(points: points, frameExtent: frame.extent)?
+            .mapped(fromFrame: frame.extent, to: extent)
+        {
+          face = BeautySettings(smoothing: smoothing, brightness: 0).applied(
+            to: face, skinMask: skinMask, interocular: interocular, chain: skinChain,
+            nonlinearInput: true)
+        }
+        if retouch {
+          face = retouchEffects.apply(
+            to: face, params: engine, points: points, frameExtent: frame.extent,
+            outputExtent: extent, interocular: interocular)
+        }
+        if makeup {
+          face = makeupPainter.apply(
+            to: face, params: engine, colors: _makeupColors,
+            points: points, frameExtent: frame.extent, outputExtent: extent)
+        }
+        camera = face.applyingFilter("CISRGBToneCurveToLinear").cropped(to: faceRect)
+          .composited(over: raw)
+      }
+      if let interocular, RetouchEffects.clarityActive(engine) {
+        camera = retouchEffects.applyClarity(
           to: camera, params: engine, points: points, frameExtent: frame.extent,
           interocular: interocular)
-      }
-      if MakeupPainter.active(engine) {
-        camera = makeupPainter.apply(
-          to: camera, params: engine, colors: _makeupColors,
-          points: points, frameExtent: frame.extent)
       }
       if ReshapeWarper.active(engine) {
         // Landmarks into the aspect-filled image's y-down pixels.
@@ -1758,7 +1785,12 @@ final class CameraPipeline: NSObject, FlutterTexture,
         camera = reshapeWarper.apply(
           to: camera, params: engine, points: pixelPoints, yaw: liveFaces.yaw)
       }
+    } else if smoothing > 0 {
+      // No landmarks (no face in sight, or the picture-in-picture window,
+      // which shows the other camera): the whole frame is smoothed.
+      camera = BeautySettings(smoothing: smoothing, brightness: 0).applied(to: raw)
     }
+    camera = BeautySettings(smoothing: 0, brightness: _beauty.brightness).applied(to: camera)
     // The blur background samples the raw frame: smoothing it first would be
     // wasted work behind an already heavy blur.
     guard withBackground, let background = _background,

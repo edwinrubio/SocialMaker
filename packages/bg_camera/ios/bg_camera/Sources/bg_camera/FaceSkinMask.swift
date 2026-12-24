@@ -20,59 +20,103 @@ import Foundation
     private var failed = false
     private var preparing = false
     private var lastTimestampMs = -1
+    private let detectQueue = DispatchQueue(label: "bg_camera.live_faces", qos: .userInitiated)
+    /// How long a frame waits for its own landmarks before going on with
+    /// the previous ones. Detection normally fits well inside; this only
+    /// keeps a slow one (thermal pressure, a busy neural engine) from
+    /// stalling the camera.
+    private static let maxWait: DispatchTimeInterval = .milliseconds(20)
+
+    private var _points: [CGPoint]?
+    private var _yaw: CGFloat = 0
+    private var _busy = false
+
     /// Normalized (0..1, y down) landmark points of the last detection, or
     /// nil when no face was seen.
-    private(set) var points: [CGPoint]?
+    var points: [CGPoint]? {
+      lock.lock()
+      defer { lock.unlock() }
+      return _points
+    }
 
     /// Head yaw in degrees (+ = face pointing to image-right), 0 without a
     /// transformation matrix; the reshape warp fades with it.
-    private(set) var yaw: CGFloat = 0
+    var yaw: CGFloat {
+      lock.lock()
+      defer { lock.unlock() }
+      return _yaw
+    }
+
+    /// True while a detection that outlived its frame is still running: its
+    /// buffer is in use, so the caller must not hand in (or overwrite) one.
+    var busy: Bool {
+      lock.lock()
+      defer { lock.unlock() }
+      return _busy
+    }
 
     /// Latest landmarks for [buffer]. Detects on every call: skipping frames
-    /// makes makeup visibly trail a fast-moving mouth at 30 fps.
+    /// makes makeup visibly trail a fast-moving mouth at 30 fps. The
+    /// detection runs on its own queue and the caller waits for it at most
+    /// `maxWait`; a slower one lands for the next frame. Not while [busy].
     func track(_ buffer: CVPixelBuffer, atMs timestampMs: Int) -> [CGPoint]? {
       guard timestampMs > lastTimestampMs else { return points }
       lock.lock()
       let ready = landmarker
+      let running = _busy
+      if ready != nil, !running { _busy = true }
       lock.unlock()
       guard let landmarker = ready else {
         // Self-trigger in case nobody called prepare(); never block the frame.
         prepare()
         return points
       }
+      guard !running else { return points }
       lastTimestampMs = timestampMs
+      let finished = DispatchSemaphore(value: 0)
+      detectQueue.async { [weak self] in
+        let found = LiveFaceTracker.detect(landmarker, buffer, atMs: timestampMs)
+        if let self {
+          self.lock.lock()
+          self._points = found.points
+          self._yaw = found.yaw
+          self._busy = false
+          self.lock.unlock()
+        }
+        finished.signal()
+      }
+      _ = finished.wait(timeout: .now() + Self.maxWait)
+      return points
+    }
+
+    private static func detect(
+      _ landmarker: FaceLandmarker, _ buffer: CVPixelBuffer, atMs timestampMs: Int
+    ) -> (points: [CGPoint]?, yaw: CGFloat) {
       do {
         let image = try MPImage(pixelBuffer: buffer)
         let result = try landmarker.detect(
           videoFrame: image, timestampInMilliseconds: timestampMs)
-        let face = result.faceLandmarks.first
-        points = face.map { $0.map { CGPoint(x: CGFloat($0.x), y: CGFloat($0.y)) } }
+        let points = result.faceLandmarks.first.map {
+          $0.map { CGPoint(x: CGFloat($0.x), y: CGFloat($0.y)) }
+        }
         // Yaw in degrees from the transformation's forward axis (third
         // rotation column), like beauty_engine's headYaw.
-        if let m = result.facialTransformationMatrixes.first {
-          var fx = CGFloat(m.value(atRow: 0, column: 2))
-          let fy = CGFloat(m.value(atRow: 1, column: 2))
-          var fz = CGFloat(m.value(atRow: 2, column: 2))
-          let norm = sqrt(fx * fx + fy * fy + fz * fz)
-          if norm > 0 {
-            fx /= norm
-            fz /= norm
-            if fz < 0 {
-              fx = -fx
-              fz = -fz
-            }
-            yaw = atan2(fx, fz) * 180 / .pi
-          } else {
-            yaw = 0
-          }
-        } else {
-          yaw = 0
+        guard let m = result.facialTransformationMatrixes.first else { return (points, 0) }
+        var fx = CGFloat(m.value(atRow: 0, column: 2))
+        let fy = CGFloat(m.value(atRow: 1, column: 2))
+        var fz = CGFloat(m.value(atRow: 2, column: 2))
+        let norm = sqrt(fx * fx + fy * fy + fz * fz)
+        guard norm > 0 else { return (points, 0) }
+        fx /= norm
+        fz /= norm
+        if fz < 0 {
+          fx = -fx
+          fz = -fz
         }
+        return (points, atan2(fx, fz) * 180 / .pi)
       } catch {
-        points = nil
-        yaw = 0
+        return (nil, 0)
       }
-      return points
     }
 
     /// Starts building the landmarker in the background; a no-op once it
@@ -139,6 +183,7 @@ import Foundation
   final class LiveFaceTracker {
     var points: [CGPoint]? { nil }
     var yaw: CGFloat { 0 }
+    var busy: Bool { false }
     func prepare() {}
     func track(_ buffer: CVPixelBuffer, atMs timestampMs: Int) -> [CGPoint]? { nil }
   }
@@ -148,8 +193,9 @@ import Foundation
 /// black over eyes, brows and lips, feathered. The bitmap is drawn small and
 /// reused until the landmarks change.
 final class SkinMaskBuilder {
-  /// Longest side of the mask bitmap; the mask is soft anyway.
-  private static let bitmapSize: CGFloat = 288
+  /// Longest side of the mask bitmap (it covers the face box only); the
+  /// mask is soft anyway.
+  private static let bitmapSize: CGFloat = 192
   /// Feather radius as a fraction of the interocular distance.
   private static let featherFraction: CGFloat = 0.25
   /// Iris centers, for the interocular distance.
@@ -174,6 +220,7 @@ final class SkinMaskBuilder {
 
   private var cachedMask: CIImage?
   private var cachedPoints: [CGPoint]?
+  private var cachedFrame = CGRect.null
 
   /// Eye distance in pixels of a frame of [size], or nil without landmarks.
   /// Scales the live skin chain's neighbourhoods like the original shaders.
@@ -185,82 +232,48 @@ final class SkinMaskBuilder {
     return distance > 0 ? distance : nil
   }
 
-  /// The mask as a CIImage covering [frameExtent], or nil without landmarks.
-  /// [points] are normalized (0..1, y down) over the frame.
+  /// The mask laid over the camera frame of [frameExtent] (transparent
+  /// outside the face box), or nil without landmarks. [points] are
+  /// normalized (0..1, y down) over the frame.
   func mask(points: [CGPoint]?, frameExtent: CGRect) -> CIImage? {
     guard let points, points.count > Self.leftIris else {
       cachedMask = nil
       cachedPoints = nil
       return nil
     }
-    if let cachedMask, cachedPoints == points,
-      cachedMask.extent.size == frameExtent.size
-    {
+    if let cachedMask, cachedPoints == points, cachedFrame == frameExtent {
       return cachedMask
     }
-    guard let bitmap = Self.draw(points: points, frameSize: frameExtent.size) else { return nil }
-
-    let interocular =
-      hypot(
-        points[Self.leftIris].x - points[Self.rightIris].x,
-        points[Self.leftIris].y - points[Self.rightIris].y)
-      * min(bitmap.extent.width, bitmap.extent.height)
-    let feather = max(2, interocular * Self.featherFraction)
-    let feathered = bitmap.clampedToExtent()
-      .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: feather])
-      .cropped(to: bitmap.extent)
-
-    let scaleX = frameExtent.width / bitmap.extent.width
-    let scaleY = frameExtent.height / bitmap.extent.height
-    let mask =
-      feathered
-      .transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
-      .transformed(by: CGAffineTransform(translationX: frameExtent.minX, y: frameExtent.minY))
-      .cropped(to: frameExtent)
-    cachedMask = mask
-    cachedPoints = points
-    return mask
-  }
-
-  /// Black bitmap with the white face shape, at a small working size.
-  private static func draw(points: [CGPoint], frameSize: CGSize) -> CIImage? {
-    guard frameSize.width > 0, frameSize.height > 0 else { return nil }
-    let scale = bitmapSize / max(frameSize.width, frameSize.height)
-    let width = Int(frameSize.width * scale)
-    let height = Int(frameSize.height * scale)
-    guard width > 0, height > 0,
-      let context = CGContext(
-        data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
-        space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue)
+    guard
+      let canvas = FaceCanvas(
+        points: points, frameSize: frameExtent.size, longSide: Self.bitmapSize),
+      let context = canvas.context()
     else { return nil }
-
-    // Landmarks are y-down; Quartz draws y-up. Flip so the drawn rows match
-    // the camera frame's.
-    context.translateBy(x: 0, y: CGFloat(height))
-    context.scaleBy(x: 1, y: -1)
 
     func path(_ indices: [Int]) -> CGPath {
       let path = CGMutablePath()
-      let ring = indices.map { index -> CGPoint in
-        let p = points[index]
-        return CGPoint(x: p.x * CGFloat(width), y: p.y * CGFloat(height))
-      }
-      path.addLines(between: ring)
+      path.addLines(between: indices.map { canvas.points[$0] })
       path.closeSubpath()
       return path
     }
-
-    context.setFillColor(gray: 0, alpha: 1)
-    context.fill(CGRect(x: 0, y: 0, width: width, height: height))
     context.setFillColor(gray: 1, alpha: 1)
-    context.addPath(path(faceOval))
+    context.addPath(path(Self.faceOval))
     context.fillPath()
     context.setFillColor(gray: 0, alpha: 1)
-    for hole in holes {
+    for hole in Self.holes {
       context.addPath(path(hole))
       context.fillPath()
     }
-    guard let image = context.makeImage() else { return nil }
-    return CIImage(cgImage: image)
+
+    let left = canvas.points[Self.leftIris]
+    let right = canvas.points[Self.rightIris]
+    let interocular = hypot(left.x - right.x, left.y - right.y)
+    let mask = canvas.mask(
+      from: context, feather: max(2, interocular * Self.featherFraction),
+      frameExtent: frameExtent)
+    cachedMask = mask
+    cachedPoints = points
+    cachedFrame = frameExtent
+    return mask
   }
 }

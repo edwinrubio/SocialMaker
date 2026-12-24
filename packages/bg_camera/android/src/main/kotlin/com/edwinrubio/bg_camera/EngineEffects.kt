@@ -230,7 +230,10 @@ class EngineEffects(
         return result
     }
 
-    /** The seven makeup layers in one pass: color x multiply/screen x coverage. */
+    /**
+     * The seven makeup layers in one pass: color x multiply/screen x coverage,
+     * with each layer's share of flat color mixed in.
+     */
     private fun applyMakeup(
         source: Int,
         width: Int,
@@ -257,6 +260,7 @@ class EngineEffects(
                     (rgb and 0xFF) / 255f,
                 )
                 it.float1("uOpacity[$i]", value * layer.maxOpacity)
+                it.float1("uTint[$i]", layer.tint)
             }
         }
         return out.texture
@@ -322,7 +326,7 @@ class EngineEffects(
         val mask = masks.skin.takeIf { it != 0 } ?: return null
 
         val stepPx = min(max(interocular * 0.028f, 1f), 12f)
-        val radiusPx = min(max(interocular * 0.10f, 3f), 60f)
+        val radiusPx = min(max(interocular * 0.12f, 3f), 60f)
         val step = floatArrayOf(stepPx / width, stepPx / height)
         val radius = floatArrayOf(radiusPx / width, radiusPx / height)
 
@@ -716,7 +720,7 @@ class EngineEffects(
                 float area = texture2D(uMask, vUv).r * (1.0 - variance / (variance + 0.5));
 
                 vec3 even = clamp(r2 + (pre - r1), 0.0, 1.0);
-                float extra = uIntensity < 0.6 ? 0.3 : uIntensity - 0.3;
+                float extra = uIntensity < 0.6 ? 0.3 : 0.3 + (uIntensity - 0.6) * 1.5;
                 even = mix(even, r2, extra * area);
                 float amount = uIntensity < 0.6 ? uIntensity / 0.6 : 1.0;
                 vec3 smoothed = mix(src, even, area);
@@ -755,8 +759,8 @@ class EngineEffects(
                 float yellow = smoothstep(15.0, 30.0, hueDeg) * (1.0 - smoothstep(70.0, 90.0, hueDeg));
                 float bright = smoothstep(0.25, 0.45, hsv.z);
                 float w = clamp(mask * 1.4, 0.0, 1.0) * bright;
-                hsv.y *= 1.0 - 0.85 * yellow * w;
-                hsv.z = min(1.0, hsv.z * (1.0 + 0.10 * w));
+                hsv.y *= 1.0 - yellow * w;
+                hsv.z = min(1.0, hsv.z * (1.0 + 0.22 * w));
                 gl_FragColor = vec4(hsv2rgb(hsv), 1.0);
             }
         """
@@ -773,7 +777,7 @@ class EngineEffects(
             uniform vec2 uEyeStep;
             uniform vec2 uTexel;
             vec3 frame(vec2 uv) { return texture2D(uSrc, vec2(uv.x, 1.0 - uv.y)).rgb; }
-            vec3 lift(vec3 x) { return x + 0.28 * x * (1.0 - x); }
+            vec3 lift(vec3 x) { return x + 0.45 * x * (1.0 - x); }
             void main() {
                 vec3 c = frame(vUv);
                 vec4 m = texture2D(uMask, vUv);
@@ -787,8 +791,8 @@ class EngineEffects(
                         }
                     }
                     box /= 25.0;
-                    vec3 sharp = max(c, box + 3.0 * (c - box));
-                    outc = mix(outc, clamp(sharp, 0.0, 1.0), m.r * 0.5);
+                    vec3 sharp = max(c, box + 3.0 * (c - box)) * 1.12;
+                    outc = mix(outc, clamp(sharp, 0.0, 1.0), m.r * 0.8);
                 }
 
                 float shadow = max(m.g, m.b);
@@ -830,7 +834,7 @@ class EngineEffects(
                 float d = cg - b;
                 float gain = 2.5 * log(1.0 + 85.0 * abs(d)) / 85.0 * sign(d);
                 float detail = abs(d) < 2.5 / 255.0 ? 0.3 * gain : gain;
-                vec3 sharp = clamp(c + 1.35 * detail, 0.0, 1.0);
+                vec3 sharp = clamp(c + 1.7 * detail, 0.0, 1.0);
                 float faceWeight = texture2D(uFace, vUv).g;
                 gl_FragColor = vec4(mix(c, sharp, uIntensity * (1.0 - 0.4 * faceWeight)), 1.0);
             }
@@ -849,17 +853,18 @@ class EngineEffects(
             uniform sampler2D uMaskC;
             uniform vec3 uColor[7];
             uniform float uOpacity[7];
+            uniform float uTint[7];
             void main() {
                 vec3 c = texture2D(uSrc, vec2(vUv.x, 1.0 - vUv.y)).rgb;
                 vec3 a = texture2D(uMaskA, vUv).rgb;
                 vec3 b = texture2D(uMaskB, vUv).rgb;
                 float h = texture2D(uMaskC, vUv).r;
-                c = mix(c, c * uColor[0], a.r * uOpacity[0]);
-                c = mix(c, c * uColor[1], a.g * uOpacity[1]);
-                c = mix(c, c * uColor[2], a.b * uOpacity[2]);
-                c = mix(c, c * uColor[3], b.r * uOpacity[3]);
-                c = mix(c, c * uColor[4], b.g * uOpacity[4]);
-                c = mix(c, c * uColor[5], b.b * uOpacity[5]);
+                c = mix(c, mix(c * uColor[0], uColor[0], uTint[0]), a.r * uOpacity[0]);
+                c = mix(c, mix(c * uColor[1], uColor[1], uTint[1]), a.g * uOpacity[1]);
+                c = mix(c, mix(c * uColor[2], uColor[2], uTint[2]), a.b * uOpacity[2]);
+                c = mix(c, mix(c * uColor[3], uColor[3], uTint[3]), b.r * uOpacity[3]);
+                c = mix(c, mix(c * uColor[4], uColor[4], uTint[4]), b.g * uOpacity[4]);
+                c = mix(c, mix(c * uColor[5], uColor[5], uTint[5]), b.b * uOpacity[5]);
                 c = mix(c, 1.0 - (1.0 - c) * (1.0 - uColor[6]), h * uOpacity[6]);
                 gl_FragColor = vec4(c, 1.0);
             }

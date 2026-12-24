@@ -23,15 +23,15 @@ struct BeautySettings: Equatable {
   private static let minEdgeFeather = 2.0
   /// Exposure lift (EV) at full brightness. The pipeline's context works in
   /// linear light, where an exposure change is clearly visible, but it also
-  /// scales highlights past white: 0.2 EV (x1.15) only clips the top ~13% of
+  /// scales highlights past white: 0.28 EV (x1.21) only clips the top ~18% of
   /// linear values (near-white in sRGB), and the result is clamped to [0, 1]
   /// so nothing goes out of range. Most of the lift comes from the gamma.
-  private static let maxExposureEV = 0.2
+  private static let maxExposureEV = 0.28
   /// Gamma power drop at full brightness (power 1 - this): lifts mid-tones
   /// while 0 and 1 stay fixed, so it can't blow out highlights.
-  private static let maxGammaDrop = 0.30
+  private static let maxGammaDrop = 0.38
   /// Vibrance at full brightness, so the lifted image doesn't look washed out.
-  private static let maxVibrance = 0.2
+  private static let maxVibrance = 0.25
 
   static let identity = BeautySettings(smoothing: 0, brightness: 0)
 
@@ -51,10 +51,11 @@ struct BeautySettings: Equatable {
   /// (no face, or no landmarker) the whole frame is smoothed as before.
   /// When [chain] and [interocular] come along, the beauty_engine retouch
   /// chain replaces the simple smoothing so the live skin matches the
-  /// photo editor.
+  /// photo editor. [nonlinearInput] says [image] carries nonlinear sRGB
+  /// values instead of the pipeline's linear light.
   func applied(
     to image: CIImage, skinMask: CIImage? = nil, interocular: CGFloat? = nil,
-    chain: SkinChain? = nil
+    chain: SkinChain? = nil, nonlinearInput: Bool = false
   ) -> CIImage {
     guard !isIdentity else { return image }
     let extent = image.extent
@@ -63,7 +64,8 @@ struct BeautySettings: Equatable {
     if smoothing > 0 {
       if let chain, let skinMask, let interocular,
         let retouched = chain.apply(
-          to: image, mask: skinMask, interocular: interocular, intensity: smoothing)
+          to: image, mask: skinMask, interocular: interocular, intensity: smoothing,
+          nonlinearInput: nonlinearInput)
       {
         result = retouched
       } else {

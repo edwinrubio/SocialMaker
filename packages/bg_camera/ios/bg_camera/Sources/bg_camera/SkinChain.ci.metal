@@ -10,6 +10,11 @@
 //
 // Coordinates are pixels in the working image (the GLSL originals used
 // normalized uv; every `uv + d / uSize` becomes `coord + d`).
+//
+// The face stages render on the face box only and are laid back over the
+// frame, and Core Image may run a kernel past the crop it was given: every
+// kernel must return clear pixels where its source is clear (carry the
+// source alpha, never a hard 1.0), or the box grows an opaque black frame.
 #include <CoreImage/CoreImage.h>
 #include <metal_stdlib>
 using namespace metal;
@@ -59,7 +64,7 @@ extern "C" float4 spotLift(
   float3 blur = b.rgb;
   float d = length(max(blur - c, 0.0)) * 28.9;
   float lift = (d > 0.5 && d < 5.0) ? (0.089 * d + 0.355) : 0.0;
-  return float4(mix(c, blur, clamp(lift * m.r, 0.0, 1.0)), 1.0);
+  return float4(mix(c, blur, clamp(lift * m.r, 0.0, 1.0)), s.a);
 }
 
 // Range-weighted blur on three rings (small, medium, large) around the
@@ -84,7 +89,7 @@ extern "C" float4 ringBlur(
       wsum += w;
     }
   }
-  return float4(sum / wsum, 1.0);
+  return float4(sum / wsum, c.a);
 }
 
 // GPU liquify (port of warp.frag): evaluates the resolved warp ops per
@@ -117,7 +122,8 @@ extern "C" float4 warpFace(
   float2 size = area.zw - area.xy;
   float2 u = (x - area.xy) / size;
   float edge = min(min(u.x, 1.0 - u.x), min(u.y, 1.0 - u.y));
-  if (edge <= 0.0) { return src.sample(src.transform(pos)); }
+  // Clear past the face patch: the caller lays the patch over the frame.
+  if (edge <= 0.0) { return float4(0.0); }
   float2 total = float2(0.0);
   float2 y = x;
   float value = 0.0;
@@ -158,26 +164,27 @@ extern "C" float4 teethWhiten(
     coreimage::sample_t s, coreimage::sample_t m, float intensity) {
   float3 c = s.rgb;
   float mask = m.r * intensity;
-  if (mask < 0.001) { return float4(c, 1.0); }
+  if (mask < 0.001) { return s; }
   float3 hsv = rgb2hsv(c);
   float hueDeg = hsv.x * 360.0;
   float yellow = smoothstep(15.0, 30.0, hueDeg) * (1.0 - smoothstep(70.0, 90.0, hueDeg));
   float bright = smoothstep(0.25, 0.45, hsv.z);
   float w = clamp(mask * 1.4, 0.0, 1.0) * bright;
-  hsv.y *= 1.0 - 0.85 * yellow * w;
-  hsv.z = min(1.0, hsv.z * (1.0 + 0.10 * w));
-  return float4(hsv2rgb(hsv), 1.0);
+  hsv.y *= 1.0 - yellow * w;
+  hsv.z = min(1.0, hsv.z * (1.0 + 0.22 * w));
+  return float4(hsv2rgb(hsv), s.a);
 }
 
 // Bright eye + shadow lightening (port of details.frag). Mask channels:
 // R = eyes x bright, G = folds x smile_lines, B = under-eye x dark_circles.
-static float3 detailsLiftCurve(float3 x) { return x + 0.28 * x * (1.0 - x); }
+static float3 detailsLiftCurve(float3 x) { return x + 0.45 * x * (1.0 - x); }
 
 extern "C" float4 detailsLift(
     coreimage::sampler src, coreimage::sampler low, coreimage::sampler mask,
     float eyeStep, coreimage::destination dest) {
   float2 pos = dest.coord();
-  float3 c = src.sample(src.transform(pos)).rgb;
+  float4 source = src.sample(src.transform(pos));
+  float3 c = source.rgb;
   float4 m = mask.sample(mask.transform(pos));
   float3 outc = c;
 
@@ -189,8 +196,8 @@ extern "C" float4 detailsLift(
       }
     }
     box /= 25.0;
-    float3 sharp = max(c, box + 3.0 * (c - box));
-    outc = mix(outc, clamp(sharp, 0.0, 1.0), m.r * 0.5);
+    float3 sharp = max(c, box + 3.0 * (c - box)) * 1.12;
+    outc = mix(outc, clamp(sharp, 0.0, 1.0), m.r * 0.8);
   }
 
   float shadow = max(m.g, m.b);
@@ -205,7 +212,7 @@ extern "C" float4 detailsLift(
     filled = max(filled, c);
     outc = mix(outc, clamp(filled, 0.0, 1.0), clamp(1.25 * shadow, 0.0, 1.0));
   }
-  return float4(outc, 1.0);
+  return float4(outc, source.a);
 }
 
 // Clarity (port of clarity.frag): luma unsharp mask with log compression
@@ -215,7 +222,8 @@ extern "C" float4 claritySharpen(
     coreimage::sampler src, coreimage::sampler face, float intensity, float step,
     coreimage::destination dest) {
   float2 pos = dest.coord();
-  float3 c = src.sample(src.transform(pos)).rgb;
+  float4 source = src.sample(src.transform(pos));
+  float3 c = source.rgb;
   float g = c.g;
   float b = 0.16
       * (src.sample(src.transform(pos + float2(-step, -step))).g
@@ -231,9 +239,9 @@ extern "C" float4 claritySharpen(
   float d = g - b;
   float gain = 2.5 * log(1.0 + 85.0 * abs(d)) / 85.0 * sign(d);
   float detail = abs(d) < 2.5 / 255.0 ? 0.3 * gain : gain;
-  float3 sharp = clamp(c + 1.35 * detail, 0.0, 1.0);
+  float3 sharp = clamp(c + 1.7 * detail, 0.0, 1.0);
   float faceWeight = face.sample(face.transform(pos)).g;
-  return float4(mix(c, sharp, intensity * (1.0 - 0.4 * faceWeight)), 1.0);
+  return float4(mix(c, sharp, intensity * (1.0 - 0.4 * faceWeight)), source.a);
 }
 
 // Frequency separation: keep fine texture, flatten mid frequencies, protect
@@ -252,9 +260,25 @@ extern "C" float4 smoothBlend(
 
   // Texture re-inserted on the flattened base.
   float3 even = clamp(r2 + (pre - r1), 0.0, 1.0);
-  float extra = intensity < 0.6 ? 0.3 : intensity - 0.3;
+  float extra = intensity < 0.6 ? 0.3 : 0.3 + (intensity - 0.6) * 1.5;
   even = mix(even, r2, extra * area);
   float amount = intensity < 0.6 ? intensity / 0.6 : 1.0;
   float3 smoothed = mix(src, even, area);
-  return float4(mix(src, smoothed, amount), 1.0);
+  return float4(mix(src, smoothed, amount), s.a);
+}
+
+// Makeup layer: `color` over the skin through the layer's coverage mask.
+// Dark layers multiply (keeps the skin texture) with `tint` of the flat
+// color mixed in so the pigment really shows; the highlight screens.
+// Runs on nonlinear sRGB values, like every other kernel here.
+extern "C" float4 makeupTint(
+    coreimage::sample_t s, coreimage::sample_t m, float3 color, float opacity,
+    float tint, float screen) {
+  float a = clamp(m.r * opacity, 0.0, 1.0);
+  if (a < 0.001) { return s; }
+  float3 c = clamp(s.rgb, 0.0, 1.0);
+  float3 dark = mix(c * color, color, tint);
+  float3 light = 1.0 - (1.0 - c) * (1.0 - color);
+  float3 blended = screen > 0.5 ? light : dark;
+  return float4(mix(c, blended, a), s.a);
 }

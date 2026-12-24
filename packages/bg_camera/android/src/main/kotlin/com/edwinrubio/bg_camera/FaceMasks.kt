@@ -400,7 +400,7 @@ class FaceMaskPreparer {
         fun detailLevel(
             params: Map<String, Float>,
             key: String,
-        ) = ((params[key] ?: 0f).coerceIn(0f, 1f) * 0.8f * 255).toInt()
+        ) = ((params[key] ?: 0f).coerceIn(0f, 1f) * 255).toInt()
 
         private val RIGHT_EYE = intArrayOf(33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160, 161, 246)
         private val LEFT_EYE =
@@ -438,7 +438,13 @@ object MakeupLayers {
         /** Screen blend instead of multiply (highlight). */
         val screen: Boolean,
         val defaultColor: Int,
+        /** Opacity at slider = 1. */
         val maxOpacity: Float,
+        /**
+         * Share of the flat color mixed into the multiply, so the pigment
+         * shows instead of only darkening the skin.
+         */
+        val tint: Float,
         /** Blur radius in canonical units (scaled by Geometry.f). */
         val blur: Float,
         /** Bitmap index (0..2) and RGB channel (0..2). */
@@ -467,7 +473,7 @@ object MakeupLayers {
 
     val LAYERS =
         listOf(
-            Layer("makeup.lips", false, 0xC0405A, 0.6f, 1.5f, 0, 0) { canvas, paint, path, g ->
+            Layer("makeup.lips", false, 0xB81E46, 0.9f, 0.35f, 1.5f, 0, 0) { canvas, paint, path, g ->
                 path.rewind()
                 path.fillType = Path.FillType.EVEN_ODD
                 LIPS_OUTER.forEachIndexed { i, p ->
@@ -481,7 +487,7 @@ object MakeupLayers {
                 canvas.drawPath(path, paint)
                 path.fillType = Path.FillType.WINDING
             },
-            Layer("makeup.blush", false, 0xF08A8A, 0.35f, 16f, 0, 1) { canvas, paint, _, g ->
+            Layer("makeup.blush", false, 0xE85C78, 0.7f, 0.3f, 16f, 0, 1) { canvas, paint, _, g ->
                 for ((i, dx) in listOf(50 to -4f, 280 to 4f)) {
                     g.oval(
                         canvas, paint,
@@ -490,7 +496,7 @@ object MakeupLayers {
                     )
                 }
             },
-            Layer("makeup.eyeshadow", false, 0xB08070, 0.5f, 5f, 0, 2) { canvas, paint, path, g ->
+            Layer("makeup.eyeshadow", false, 0x8A5548, 0.85f, 0.15f, 5f, 0, 2) { canvas, paint, path, g ->
                 for (lid in listOf(UPPER_LID_RIGHT, UPPER_LID_LEFT)) {
                     val liftX = g.offsetX(0f, 16f)
                     val liftY = g.offsetY(0f, 16f)
@@ -503,7 +509,7 @@ object MakeupLayers {
                     canvas.drawPath(path, paint)
                 }
             },
-            Layer("makeup.eyeliner", false, 0x201418, 0.85f, 0.8f, 1, 0) { canvas, paint, path, g ->
+            Layer("makeup.eyeliner", false, 0x140C10, 1f, 0.3f, 0.8f, 1, 0) { canvas, paint, path, g ->
                 for ((lid, wing) in listOf(UPPER_LID_RIGHT to -7f, UPPER_LID_LEFT to 7f)) {
                     val liftX = g.offsetX(0f, 0.8f)
                     val liftY = g.offsetY(0f, 0.8f)
@@ -526,13 +532,13 @@ object MakeupLayers {
                     paint.style = Paint.Style.FILL
                 }
             },
-            Layer("makeup.brows", false, 0x6A5040, 0.45f, 2f, 1, 1) { canvas, paint, path, g ->
+            Layer("makeup.brows", false, 0x4A3428, 0.8f, 0.1f, 2f, 1, 1) { canvas, paint, path, g ->
                 for (brow in listOf(RIGHT_BROW, LEFT_BROW)) {
                     g.ring(path, brow)
                     canvas.drawPath(path, paint)
                 }
             },
-            Layer("makeup.contour", false, 0xB89080, 0.35f, 12f, 1, 2) { canvas, paint, _, g ->
+            Layer("makeup.contour", false, 0x9A6E58, 0.7f, 0f, 12f, 1, 2) { canvas, paint, _, g ->
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = 22f * g.f
                 paint.strokeCap = Paint.Cap.ROUND
@@ -541,7 +547,7 @@ object MakeupLayers {
                 }
                 paint.style = Paint.Style.FILL
             },
-            Layer("makeup.highlight", true, 0x5A5048, 0.3f, 4f, 2, 0) { canvas, paint, _, g ->
+            Layer("makeup.highlight", true, 0x8C8070, 0.55f, 0f, 4f, 2, 0) { canvas, paint, _, g ->
                 paint.style = Paint.Style.STROKE
                 paint.strokeWidth = 6f * g.f
                 paint.strokeCap = Paint.Cap.ROUND

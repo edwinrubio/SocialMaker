@@ -221,6 +221,11 @@ final class ReshapeWarper {
 
   private static let maxOps = 96
 
+  /// Displacement at slider = 1 relative to the feature table's (the
+  /// table alone was too timid at full strength); the fold guard still
+  /// caps combinations that would tear the image.
+  static let gain: CGFloat = 1.4
+
   private var kernel: CIKernel?
   private var loadFailed = false
   /// Fold-guard cache: (params signature, frames since computed, scale).
@@ -242,7 +247,7 @@ final class ReshapeWarper {
     var chains: [(CGFloat, [ResolvedOp])] = []
     for feature in Self.features {
       let raw = max(-1, min(1, params[feature.key] ?? 0))
-      let value = CGFloat(raw) * fade
+      let value = CGFloat(raw) * fade * Self.gain
       guard abs(value) > 1e-3 else { continue }
       let negOps = feature.neg
       let ops = value > 0 ? feature.pos : (negOps.isEmpty ? feature.pos : negOps)
@@ -307,13 +312,19 @@ final class ReshapeWarper {
       size: CGSize(width: Self.maxOps, height: 2), format: .RGBAf, colorSpace: nil)
 
     let reach = maxReach * 1.5
+    // Only the face patch is warped (the kernel returns the source past
+    // it), so only that rect is rendered and laid back over the frame.
+    let patch = CGRect(
+      x: area.x, y: height - area.w, width: area.z - area.x, height: area.w - area.y
+    ).integral.intersection(extent)
+    guard !patch.isNull, !patch.isEmpty else { return image }
     let out = kernel.apply(
-      extent: extent,
+      extent: patch,
       roiCallback: { index, rect in
         index == 0 ? rect.insetBy(dx: -reach, dy: -reach) : ops.extent
       },
       arguments: [image, ops, Float(i), Float(height), area])
-    return out?.cropped(to: extent) ?? image
+    return out?.cropped(to: patch).composited(over: image) ?? image
   }
 
   /// Largest global scale (<= 1) that keeps the combined field fold-free,

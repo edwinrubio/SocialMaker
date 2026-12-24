@@ -14,7 +14,7 @@ uniform sampler2D uMask;
 
 out vec4 fragColor;
 
-vec3 lift(vec3 x) { return x + 0.28 * x * (1.0 - x); }  // gentle brightening curve
+vec3 lift(vec3 x) { return x + 0.45 * x * (1.0 - x); }  // gentle brightening curve
 
 void main() {
   vec2 uv = FlutterFragCoord().xy / uSize;
@@ -30,8 +30,8 @@ void main() {
       }
     }
     box /= 25.0;
-    vec3 sharp = max(c, box + 3.0 * (c - box));
-    outc = mix(outc, clamp(sharp, 0.0, 1.0), m.r * 0.5);
+    vec3 sharp = max(c, box + 3.0 * (c - box)) * 1.12;
+    outc = mix(outc, clamp(sharp, 0.0, 1.0), m.r * 0.8);
   }
 
   float shadow = max(m.g, m.b);

@@ -27,7 +27,7 @@ void main() {
   float area = m.r * (1.0 - variance / (variance + 0.5));
 
   vec3 even = clamp(r2 + (pre - r1), 0.0, 1.0);   // texture re-inserted on the flattened base
-  float extra = intensity < 0.6 ? 0.3 : intensity - 0.3;
+  float extra = intensity < 0.6 ? 0.3 : 0.3 + (intensity - 0.6) * 1.5;
   even = mix(even, r2, extra * area);
   float amount = intensity < 0.6 ? intensity / 0.6 : 1.0;
   vec3 smoothed = mix(src, even, area);
