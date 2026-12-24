@@ -133,7 +133,11 @@ void main() {
     await tester.tap(find.byKey(const Key('photo-save')));
     await tester.pump();
     expect(saved, [photos[1].path]);
-    expect(find.text('Guardada en Fotos'), findsOneWidget);
+    expect(
+      find.text('Guardada en Fotos'),
+      findsNothing,
+      reason: 'no snackbar on success: it would cover the buttons',
+    );
     expect(find.text('Guardado'), findsOneWidget);
     await tester.pumpAndSettle();
 

@@ -476,6 +476,36 @@ class AppLocalizationsEn extends AppLocalizations {
   String get deleteAllPhotosTooltip => 'Delete all photos';
 
   @override
+  String get saveAllPhotosTooltip => 'Save all photos';
+
+  @override
+  String photosSavedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count photos saved',
+      one: '1 photo saved',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String photosSaveFailedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count photos couldn\'t be saved',
+      one: '1 photo couldn\'t be saved',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String deletePhotoLabel(int number) {
+    return 'Delete photo $number';
+  }
+
+  @override
   String get errorPhoto => 'Couldn\'t take the photo. Try again.';
 
   @override

@@ -1,5 +1,6 @@
 import 'package:bg_camera/bg_camera.dart';
 import 'package:flutter/material.dart';
+import 'package:gal/gal.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -33,11 +34,15 @@ import '../../ui/side_button.dart';
 import '../../ui/tokens.dart';
 
 class RecorderScreen extends StatefulWidget {
-  const RecorderScreen({super.key, this.controller});
+  const RecorderScreen({super.key, this.controller, this.saveImage});
 
   /// Injected by tests; the screen makes its own otherwise.
   @visibleForTesting
   final RecorderController? controller;
+
+  /// Injected by tests; [Gal.putImage] otherwise (used by "save all").
+  @visibleForTesting
+  final Future<void> Function(String path)? saveImage;
 
   @override
   State<RecorderScreen> createState() => _RecorderScreenState();
@@ -322,6 +327,42 @@ class _RecorderScreenState extends State<RecorderScreen>
         if (current != -1) c.removePhotoAt(current);
       case null:
     }
+  }
+
+  /// True while "save all photos" is copying them to the gallery.
+  bool _savingAllPhotos = false;
+
+  /// Saves every photo in the strip to the gallery; failures don't stop
+  /// the rest. One short notice at the end sums it up.
+  Future<void> _saveAllPhotos() async {
+    final c = _controller;
+    final l = AppLocalizations.of(context);
+    final paths = [for (final p in c.photos) p.path];
+    setState(() => _savingAllPhotos = true);
+    var saved = 0;
+    var failed = 0;
+    for (final path in paths) {
+      try {
+        await (widget.saveImage ?? Gal.putImage)(path);
+        saved++;
+      } on Exception catch (e) {
+        debugPrint('save all photos failed for $path: $e');
+        failed++;
+      }
+    }
+    if (!mounted) return;
+    setState(() => _savingAllPhotos = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+        content: Text(
+          failed == 0
+              ? l.photosSavedCount(saved)
+              : l.photosSaveFailedCount(failed),
+        ),
+      ),
+    );
   }
 
   Future<void> _deleteAllPhotos() async {
@@ -634,14 +675,36 @@ class _RecorderScreenState extends State<RecorderScreen>
                     selectedIndex: c.selectedPhotoIndex,
                     isProcessing: c.photoLookPending,
                     onTap: photoIdle ? _openPhotoAt : (_) {},
+                    onDelete: photoIdle && !_savingAllPhotos
+                        ? c.removePhotoAt
+                        : null,
                   ),
                 ),
                 const SizedBox(width: 8),
+                _savingAllPhotos
+                    ? const Padding(
+                        padding: EdgeInsets.all(12),
+                        child: SizedBox.square(
+                          dimension: 24,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        ),
+                      )
+                    : ControlButton(
+                        key: const Key('save-all-photos'),
+                        icon: Icons.save_alt,
+                        tooltip: l.saveAllPhotosTooltip,
+                        onPressed: photoIdle ? _saveAllPhotos : null,
+                      ),
                 ControlButton(
                   key: const Key('delete-all-photos'),
                   icon: Icons.delete_sweep_outlined,
                   tooltip: l.deleteAllPhotosTooltip,
-                  onPressed: photoIdle ? _deleteAllPhotos : null,
+                  onPressed: photoIdle && !_savingAllPhotos
+                      ? _deleteAllPhotos
+                      : null,
                 ),
               ],
             ),

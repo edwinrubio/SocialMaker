@@ -277,6 +277,31 @@
     }
   },
   "deleteAllPhotosTooltip": "Delete all photos",
+  "saveAllPhotosTooltip": "Save all photos",
+  "photosSavedCount": "{count, plural, =1{1 photo saved} other{{count} photos saved}}",
+  "@photosSavedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "photosSaveFailedCount": "{count, plural, =1{1 photo couldn't be saved} other{{count} photos couldn't be saved}}",
+  "@photosSaveFailedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "deletePhotoLabel": "Delete photo {number}",
+  "@deletePhotoLabel": {
+    "placeholders": {
+      "number": {
+        "type": "int"
+      }
+    }
+  },
   "errorPhoto": "Couldn't take the photo. Try again.",
   "gestureActionsHint": "What each hand sign does. Capture records a clip in video mode and starts a 3-second countdown in photo mode.",
   "gestureActionCapture": "Capture",

@@ -325,3 +325,10 @@
 - App Store (iOS): 1.3.0 EN VIVO desde el 19 dic (API pública de iTunes; visible en US/CO/MX, no listada en storefront ES). La 1.2.4 en revisión quedó resuelta.
 - Play Store (Android): 1.3.0 en Producción, activa, 178 países, 100% rollout (última actualización 19 dic; el usuario subió el .aab). Sin cambios no publicados, sin ANR/fallos reportados.
 - Ambas tiendas al día con pubspec 1.3.0+10.
+
+## 2026-12-23 — 4 bugs de fotos y modo reacción
+- Tira de fotos: ✕ en cada miniatura para borrar esa foto (oculta grabando/procesando).
+- Nuevo botón "Guardar todas" junto a borrar-todas: guarda la tira entera en galería, sigue si una falla y resume en un aviso corto.
+- La notificación "Guardada en Fotos" ya no tapa los botones: sin snackbar en éxito (el botón pasa a "Guardado ✓"); errores flotantes de 2 s.
+- Atascado en reacción: toggleDual ahora sale de reacción antes de encender dual (simétrico a setReaction, que ya apagaba dual).
+- analyze limpio, 290/290 tests. Instalado en iPhone (release); pendiente validación del usuario.

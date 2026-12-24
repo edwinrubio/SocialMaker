@@ -782,6 +782,16 @@ void main() {
     expect(controller.reactionEnabled, isTrue);
   });
 
+  test('turning dual mode on leaves reaction mode first', () async {
+    await controller.setReaction('/fake/screen.mp4');
+    expect(controller.reactionEnabled, isTrue);
+
+    await controller.toggleDual();
+    expect(controller.dualEnabled, isTrue);
+    expect(controller.reactionEnabled, isFalse);
+    expect(camera.reactions.last, isNull, reason: 'native side left too');
+  });
+
   test('dual camera turns on at the saved spot, not while recording', () async {
     settings.values[RecorderController.pipOriginKey] = '0.1,0.2';
     controller = RecorderController(

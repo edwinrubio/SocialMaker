@@ -17,6 +17,7 @@ void main() {
     WidgetTester tester, {
     int? selectedIndex,
     ValueChanged<int>? onTap,
+    ValueChanged<int>? onDelete,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
@@ -31,6 +32,7 @@ void main() {
                 photos: photos,
                 selectedIndex: selectedIndex,
                 onTap: onTap ?? (_) {},
+                onDelete: onDelete,
               ),
             ),
           ),
@@ -59,6 +61,23 @@ void main() {
 
     expect(find.bySemanticsLabel(RegExp('^Foto 1')), findsOneWidget);
     expect(find.bySemanticsLabel(RegExp('^Foto 3')), findsOneWidget);
+  });
+
+  testWidgets('the ✕ on a tile gives its index; hidden without onDelete', (
+    tester,
+  ) async {
+    final deleted = <int>[];
+    await pump(tester, onDelete: deleted.add);
+
+    for (final n in [1, 2, 3]) {
+      expect(find.byKey(ValueKey('delete-photo-$n')), findsOneWidget);
+    }
+    await tester.tap(find.byKey(const ValueKey('delete-photo-2')));
+    expect(deleted, [1]);
+    expect(find.bySemanticsLabel('Borrar foto 2'), findsOneWidget);
+
+    await pump(tester);
+    expect(find.byKey(const ValueKey('delete-photo-1')), findsNothing);
   });
 
   testWidgets('missing image files fall back to a placeholder', (tester) async {

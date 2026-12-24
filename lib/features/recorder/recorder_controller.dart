@@ -1682,6 +1682,9 @@ class RecorderController extends ChangeNotifier {
     switchingDual = true;
     notifyListeners();
     try {
+      // Reaction mode also owns the small window; one owner at a time
+      // (setReaction does the same in the other direction).
+      if (enable && reactionEnabled) await setReaction(null);
       if (enable) await camera.setPictureInPicture(pipRectAt(pipOrigin));
       await camera.setDualCamera(enable);
       dualEnabled = enable;

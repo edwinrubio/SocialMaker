@@ -48,7 +48,10 @@ void main() {
     matching: find.text('$number'),
   );
 
-  Future<void> pumpScreen(WidgetTester tester) async {
+  Future<void> pumpScreen(
+    WidgetTester tester, {
+    Future<void> Function(String path)? saveImage,
+  }) async {
     // iPhone 16 Pro Max.
     tester.view.physicalSize = const Size(1320, 2868);
     tester.view.devicePixelRatio = 3;
@@ -58,7 +61,7 @@ void main() {
         locale: const Locale('es'),
         localizationsDelegates: AppLocalizations.localizationsDelegates,
         supportedLocales: AppLocalizations.supportedLocales,
-        home: RecorderScreen(controller: controller),
+        home: RecorderScreen(controller: controller, saveImage: saveImage),
       ),
     );
     await tester.pumpAndSettle();
@@ -340,6 +343,42 @@ void main() {
     expect(find.byType(PhotoPreviewScreen), findsNothing);
     expect(photoTile(1), findsOneWidget);
     expect(photoTile(2), findsOneWidget);
+  });
+
+  testWidgets('the ✕ on a strip tile deletes that photo in place', (
+    tester,
+  ) async {
+    await pumpScreen(tester);
+    await tester.tap(find.byKey(const Key('mode-photo')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ShutterButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ShutterButton));
+    await tester.pumpAndSettle();
+    expect(controller.photos, hasLength(2));
+
+    await tester.tap(find.byKey(const ValueKey('delete-photo-1')));
+    await tester.pumpAndSettle();
+    expect(controller.photos, hasLength(1));
+    expect(find.byType(PhotoPreviewScreen), findsNothing);
+  });
+
+  testWidgets('save all photos puts every one in the gallery', (tester) async {
+    final saved = <String>[];
+    await pumpScreen(tester, saveImage: (path) async => saved.add(path));
+    await tester.tap(find.byKey(const Key('mode-photo')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ShutterButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(ShutterButton));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('save-all-photos')));
+    await tester.pumpAndSettle();
+    expect(saved, [for (final p in controller.photos) p.path]);
+    expect(find.text('2 fotos guardadas'), findsOneWidget);
+    expect(controller.photos, hasLength(2), reason: 'saving keeps them');
+    await tester.pumpAndSettle(const Duration(seconds: 3));
   });
 
   testWidgets('tapping a photo opens it; closing keeps it, delete removes it', (

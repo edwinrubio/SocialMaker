@@ -886,6 +886,30 @@ abstract class AppLocalizations {
   /// **'Delete all photos'**
   String get deleteAllPhotosTooltip;
 
+  /// No description provided for @saveAllPhotosTooltip.
+  ///
+  /// In en, this message translates to:
+  /// **'Save all photos'**
+  String get saveAllPhotosTooltip;
+
+  /// No description provided for @photosSavedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 photo saved} other{{count} photos saved}}'**
+  String photosSavedCount(int count);
+
+  /// No description provided for @photosSaveFailedCount.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 photo couldn\'t be saved} other{{count} photos couldn\'t be saved}}'**
+  String photosSaveFailedCount(int count);
+
+  /// No description provided for @deletePhotoLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete photo {number}'**
+  String deletePhotoLabel(int number);
+
   /// No description provided for @errorPhoto.
   ///
   /// In en, this message translates to:

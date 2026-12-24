@@ -17,12 +17,17 @@ class PhotoStrip extends StatelessWidget {
     required this.photos,
     required this.selectedIndex,
     required this.onTap,
+    this.onDelete,
     this.isProcessing,
   });
 
   final List<CapturedPhoto> photos;
   final int? selectedIndex;
   final ValueChanged<int> onTap;
+
+  /// Shows a small ✕ on each thumbnail that deletes that photo; hidden
+  /// when null (while recording or processing).
+  final ValueChanged<int>? onDelete;
 
   /// True while a beauty look is still being applied to that photo's file
   /// (a spinner covers its number meanwhile).
@@ -49,6 +54,7 @@ class PhotoStrip extends StatelessWidget {
             selected: index == selectedIndex,
             processing: isProcessing?.call(photos[index].path) ?? false,
             onTap: () => onTap(index),
+            onDelete: onDelete == null ? null : () => onDelete!(index),
           ),
         ),
       ),
@@ -63,6 +69,7 @@ class _Thumbnail extends StatelessWidget {
     required this.selected,
     required this.processing,
     required this.onTap,
+    required this.onDelete,
   });
 
   final CapturedPhoto photo;
@@ -70,6 +77,7 @@ class _Thumbnail extends StatelessWidget {
   final bool selected;
   final bool processing;
   final VoidCallback onTap;
+  final VoidCallback? onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -135,6 +143,33 @@ class _Thumbnail extends StatelessWidget {
                             ),
                           ),
                   ),
+                  if (onDelete != null && !processing)
+                    Positioned(
+                      top: 0,
+                      right: 0,
+                      child: Semantics(
+                        button: true,
+                        label: l.deletePhotoLabel(number),
+                        child: GestureDetector(
+                          key: ValueKey('delete-photo-$number'),
+                          behavior: HitTestBehavior.opaque,
+                          onTap: onDelete,
+                          child: const Padding(
+                            padding: EdgeInsets.all(2),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                color: Colors.black54,
+                                shape: BoxShape.circle,
+                              ),
+                              child: Padding(
+                                padding: EdgeInsets.all(2),
+                                child: Icon(Icons.close, size: 12),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),

@@ -88,8 +88,9 @@ class _PhotoPreviewScreenState extends State<PhotoPreviewScreen> {
   Future<void> _save() => _run(() async {
     final path = _photo.path;
     await (widget.saveImage ?? Gal.putImage)(path);
+    // No snackbar on success: it would cover the buttons while the user
+    // saves the next photos; the button itself turns into "Saved ✓".
     if (mounted) setState(() => _saved.add(path));
-    _snack(_l.photoSaved);
   });
 
   Future<void> _share() => _run(() async {
@@ -134,8 +135,14 @@ class _PhotoPreviewScreenState extends State<PhotoPreviewScreen> {
 
   void _snack(String message) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    // Floating and short, so it never sits on the action buttons.
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 2),
+        content: Text(message),
+      ),
+    );
   }
 
   @override
