@@ -520,7 +520,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get gestureActionsHint =>
-      'O que cada gesto faz. Capturar grava um trecho no modo vídeo e inicia uma contagem de 3 segundos no modo foto.';
+      'Escolha um sinal para cada ação; cada sinal faz uma coisa só. Capturar grava um fragmento no modo vídeo e inicia uma contagem de 3 segundos no modo foto.';
 
   @override
   String get tourSkip => 'Pular';
@@ -579,6 +579,9 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get gestureActionSwitchCamera => 'Trocar câmera';
+
+  @override
+  String get gestureNoSign => 'Nenhum';
 
   @override
   String get gestureActionNone => 'Nada';

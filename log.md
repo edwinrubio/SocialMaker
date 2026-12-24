@@ -342,3 +342,7 @@
 - Señas nuevas: ✌️ (paz), 👍 (pulgar), ✊ (puño) en el clasificador propio (21 puntos MediaPipe/Vision); por defecto no hacen nada. Nueva acción "Cambiar cámara" asignable a cualquier seña en Configuración (funciona grabando; no durante la cuenta de foto). Hoja de ayuda de gestos ahora desplazable.
 - iOS: al volver de minimizada la sesión arranca en willEnterForeground en vez de esperar interruptionEnded — la cámara en vivo vuelve antes (antes se quedaba el último frame congelado unos segundos).
 - analyze limpio, 294/294 tests. Instalado en iPhone (release); pendiente validación del usuario (recorrido en una reinstalación limpia, señas nuevas y reanudar desde minimizada).
+
+## 2026-12-23 — Gestos: una fila por acción, señas únicas
+- Configuración de gestos invertida: fila por acción (Capturar / Detener / Cambiar cámara) con tira de señas (Ninguno ✋ 👌 ✌️ 👍 ✊). Elegir una seña usada por otra acción se la quita (la otra queda en Ninguno): una seña = una acción, sin solapes.
+- analyze limpio, 294/294 tests. Instalado en iPhone (release).

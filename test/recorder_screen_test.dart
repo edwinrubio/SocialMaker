@@ -552,17 +552,38 @@ void main() {
     expect(camera.photosTaken, 0);
   });
 
-  testWidgets('settings change what each gesture does', (tester) async {
+  testWidgets('settings pick one sign per action, and signs stay unique', (
+    tester,
+  ) async {
     await pumpScreen(tester);
     await tester.tap(find.byTooltip('Configuración'));
     await tester.pumpAndSettle();
-    final palm = find.byKey(const Key('gesture-action-openPalm'));
-    await tester.ensureVisible(palm);
+    final capture = find.byKey(const Key('action-gesture-capture'));
+    await tester.ensureVisible(capture);
     await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: palm, matching: find.text('Nada')));
+
+    // Capture loses its sign.
+    await tester.tap(
+      find.descendant(of: capture, matching: find.text('Ninguno')),
+    );
     await tester.pumpAndSettle();
     expect(controller.gestureActions[HandGesture.openPalm], GestureAction.none);
-    expect(find.text('Resolución del video'), findsOneWidget, reason: 'open');
+
+    // Giving 👌 to switch-camera steals it from stop: unique per action.
+    final switcher = find.byKey(const Key('action-gesture-switchCamera'));
+    await tester.ensureVisible(switcher);
+    await tester.pumpAndSettle();
+    await tester.tap(find.descendant(of: switcher, matching: find.text('👌')));
+    await tester.pumpAndSettle();
+    expect(
+      controller.gestureActions[HandGesture.ok],
+      GestureAction.switchCamera,
+    );
+    expect(
+      controller.gestureActions.values.where((a) => a == GestureAction.stop),
+      isEmpty,
+      reason: 'stop was left without a sign',
+    );
 
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();

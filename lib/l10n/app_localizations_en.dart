@@ -515,7 +515,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get gestureActionsHint =>
-      'What each hand sign does. Capture records a clip in video mode and starts a 3-second countdown in photo mode.';
+      'Pick a sign for each action; each sign does only one thing. Capture records a fragment in video mode and starts a 3-second countdown in photo mode.';
 
   @override
   String get tourSkip => 'Skip';
@@ -574,6 +574,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get gestureActionSwitchCamera => 'Switch camera';
+
+  @override
+  String get gestureNoSign => 'None';
 
   @override
   String get gestureActionNone => 'Nothing';

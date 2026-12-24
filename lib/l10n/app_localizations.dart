@@ -925,7 +925,7 @@ abstract class AppLocalizations {
   /// No description provided for @gestureActionsHint.
   ///
   /// In en, this message translates to:
-  /// **'What each hand sign does. Capture records a clip in video mode and starts a 3-second countdown in photo mode.'**
+  /// **'Pick a sign for each action; each sign does only one thing. Capture records a fragment in video mode and starts a 3-second countdown in photo mode.'**
   String get gestureActionsHint;
 
   /// No description provided for @tourSkip.
@@ -1029,6 +1029,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Switch camera'**
   String get gestureActionSwitchCamera;
+
+  /// No description provided for @gestureNoSign.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get gestureNoSign;
 
   /// No description provided for @gestureActionNone.
   ///

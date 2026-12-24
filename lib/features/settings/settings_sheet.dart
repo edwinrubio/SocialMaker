@@ -487,6 +487,26 @@ class _GestureActionsState extends State<_GestureActions> {
     widget.onChanged(gesture, action);
   }
 
+  /// The sign doing [action], or null when none does.
+  HandGesture? _gestureFor(GestureAction action) {
+    for (final gesture in HandGesture.values) {
+      if ((_actions[gesture] ?? defaultGestureActions[gesture]!) == action) {
+        return gesture;
+      }
+    }
+    return null;
+  }
+
+  /// Gives [action] to [gesture] (or to nobody with null). A sign does one
+  /// thing and a thing has one sign: the action's old sign goes inert, and
+  /// the chosen sign is taken away from whatever it did before.
+  void _choose(GestureAction action, HandGesture? gesture) {
+    final previous = _gestureFor(action);
+    if (previous == gesture) return;
+    if (previous != null) _set(previous, GestureAction.none);
+    if (gesture != null) _set(gesture, action);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = AppLocalizations.of(context);
@@ -497,39 +517,51 @@ class _GestureActionsState extends State<_GestureActions> {
       GestureAction.switchCamera => l.gestureActionSwitchCamera,
       GestureAction.none => l.gestureActionNone,
     };
+    // One row per action with the signs to pick from; HandGesture? and
+    // null stands for "no sign".
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final gesture in HandGesture.values)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Row(
-              children: [
-                Text(gesture.emoji, style: const TextStyle(fontSize: 28)),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: SegmentedButton<GestureAction>(
-                    key: Key('gesture-action-${gesture.name}'),
-                    showSelectedIcon: false,
-                    segments: [
-                      for (final action in GestureAction.values)
-                        ButtonSegment(
-                          value: action,
-                          label: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(label(action)),
-                          ),
-                        ),
-                    ],
-                    selected: {
-                      _actions[gesture] ?? defaultGestureActions[gesture]!,
-                    },
-                    onSelectionChanged: (s) => _set(gesture, s.single),
+        for (final action in GestureAction.values)
+          if (action != GestureAction.none)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: Row(
+                children: [
+                  SizedBox(
+                    width: 88,
+                    child: Text(
+                      label(action),
+                      style: theme.textTheme.bodyMedium,
+                    ),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: SegmentedButton<HandGesture?>(
+                        key: Key('action-gesture-${action.name}'),
+                        showSelectedIcon: false,
+                        segments: [
+                          ButtonSegment<HandGesture?>(
+                            value: null,
+                            label: Text(l.gestureNoSign),
+                          ),
+                          for (final gesture in HandGesture.values)
+                            ButtonSegment<HandGesture?>(
+                              value: gesture,
+                              label: Text(gesture.emoji),
+                            ),
+                        ],
+                        selected: {_gestureFor(action)},
+                        onSelectionChanged: (s) => _choose(action, s.single),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
         Text(
           l.gestureActionsHint,
           style: theme.textTheme.bodySmall?.copyWith(color: Colors.white60),
