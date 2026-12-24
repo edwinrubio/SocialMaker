@@ -1,7 +1,7 @@
 {
   "proyecto": "SocialMaker",
   "esquema": 1,
-  "actualizado": "2026-11-11",
+  "actualizado": "2026-12-23",
   "features": [
     {
       "id": "entorno-hearness",
@@ -242,6 +242,16 @@
       "criterio": "En iPhone físico: primera instalación muestra la guía (una sola vez), tarjeta abre su modo; con cámara negada en Ajustes, el botón 'Abrir Ajustes' lleva a la página de la app y al conceder y volver la cámara arranca sola.",
       "bloqueo": null,
       "actualizado": "2026-12-18"
+    },
+    {
+      "id": "recorrido-interactivo",
+      "nombre": "Recorrido interactivo + señas nuevas",
+      "descripcion": "Tour guiado de primera instalación sobre los controles reales (grabar, borrar con ✕, foto, herramientas, ajustes) y señas ✌️👍✊ con acción asignable (incl. cambiar cámara).",
+      "estado": "en-revision",
+      "responsable": "Ejecutor-Flutter",
+      "criterio": "En una instalación limpia en iPhone el recorrido aparece tras la guía y cada paso avanza al usar el control real; las señas nuevas disparan la acción elegida en Configuración.",
+      "bloqueo": null,
+      "actualizado": "2026-12-23"
     }
   ]
 }
