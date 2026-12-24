@@ -361,3 +361,9 @@
 - Compartir diagnóstico extraído a lib/diagnostics/diagnostics_share.dart (lo usan el diálogo y Configuración).
 - Nota: los crashes NATIVOS ya llegan a Apple (App Store Connect) y Google (Android vitals) por los canales del sistema si el usuario los tiene activados; este flujo cubre los errores de Dart que esos paneles no ven.
 - analyze limpio, 296/296 tests. Instalado en iPhone (release).
+
+## 2026-12-23 — Firebase Crashlytics
+- Proyecto Firebase `socialmaker-app` creado; apps iOS (com.edwinrubio.socialMaker) y Android (com.edwinrubio.social_maker) registradas con `flutterfire configure`.
+- firebase_core + firebase_crashlytics añadidos. `main()` inicializa Firebase (protegido: si falla, la app sigue igual) y conecta `CrashLog.reporter`: cada ERROR que registra el log local se reenvía también a Crashlytics. Los breadcrumbs (`note`) NO se envían. Crashlytics además captura crashes nativos (subida de dSYM cableada en el build de Xcode; plugin de gradle en Android).
+- Nota tooling: el host de descarga del pod onnxruntime (download.onnxruntime.ai) sirve un certificado roto (lado Microsoft); se re-empaquetaron los pods ya instalados como zips locales y se apuntaron los specs cacheados ahí para que `pod install` pasara.
+- analyze limpio, 298/298 tests. Instalado y lanzado en iPhone (release).

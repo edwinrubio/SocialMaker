@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "156606284744",
+    "project_id": "socialmaker-app",
+    "storage_bucket": "socialmaker-app.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:156606284744:android:ef7aa806e625533b33f6fd",
+        "android_client_info": {
+          "package_name": "com.edwinrubio.social_maker"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCCQLdEM0gSPtpmGxnpNosSBvlDq9RQaUE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

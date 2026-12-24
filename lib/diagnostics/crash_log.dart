@@ -46,6 +46,10 @@ abstract final class CrashLog {
   /// on [init]); the app offers to share the report then.
   static bool crashedLastSession = false;
 
+  /// Optional remote reporter (Crashlytics): called once per recorded
+  /// error, after the local log entry. Must never throw into [record].
+  static void Function(Object error, StackTrace stack)? reporter;
+
   /// A repeating message (an error loop) collapses into one repeat line
   /// instead of flooding the file.
   static String? _lastBody;
@@ -78,6 +82,7 @@ abstract final class CrashLog {
     _markerWritten = false;
     _earlyError = false;
     crashedLastSession = false;
+    reporter = null;
   }
 
   /// Installs the handlers and opens the log file. Call before [runApp].
@@ -169,6 +174,9 @@ abstract final class CrashLog {
     final where = context == null || context.isEmpty ? '' : ' [$context]';
     _log('ERROR$where ${_clip('$error')}\n$kept$cut');
     _writeMarker();
+    try {
+      reporter?.call(error, stack);
+    } catch (_) {}
   }
 
   /// Leaves the crash-pending marker for the next launch to find.

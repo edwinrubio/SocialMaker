@@ -109,6 +109,20 @@ void main() {
     expect(File('${dir.path}/crash-pending').existsSync(), isTrue);
   });
 
+  test('a recorded error reaches the remote reporter, notes do not', () {
+    final reported = <Object>[];
+    CrashLog.reporter = (error, stack) => reported.add(error);
+    CrashLog.note('breadcrumb');
+    final boom = StateError('boom');
+    CrashLog.record(boom, StackTrace.current);
+    expect(reported, [boom]);
+  });
+
+  test('a throwing reporter never breaks record', () {
+    CrashLog.reporter = (error, stack) => throw StateError('reporter down');
+    CrashLog.record(StateError('boom'), StackTrace.current);
+  });
+
   test('never throws when the directory disappears', () async {
     dir.deleteSync(recursive: true);
     CrashLog.note('ghost');

@@ -1,8 +1,11 @@
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_crashlytics/firebase_crashlytics.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'diagnostics/crash_log.dart';
 import 'features/recorder/recorder_screen.dart';
+import 'firebase_options.dart';
 import 'l10n/app_localizations.dart';
 import 'brand.dart';
 import 'ui/tokens.dart';
@@ -10,6 +13,16 @@ import 'ui/tokens.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await CrashLog.init();
+  // Crashlytics mirrors every error the local log records; the app works
+  // the same when Firebase cannot start (no network, missing config).
+  try {
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+    CrashLog.reporter = (error, stack) {
+      FirebaseCrashlytics.instance.recordError(error, stack);
+    };
+  } catch (_) {}
   SystemChrome.setPreferredOrientations([DeviceOrientation.portraitUp]);
   runApp(const SocialMakerApp());
 }
