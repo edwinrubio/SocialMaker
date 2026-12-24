@@ -367,3 +367,9 @@
 - firebase_core + firebase_crashlytics añadidos. `main()` inicializa Firebase (protegido: si falla, la app sigue igual) y conecta `CrashLog.reporter`: cada ERROR que registra el log local se reenvía también a Crashlytics. Los breadcrumbs (`note`) NO se envían. Crashlytics además captura crashes nativos (subida de dSYM cableada en el build de Xcode; plugin de gradle en Android).
 - Nota tooling: el host de descarga del pod onnxruntime (download.onnxruntime.ai) sirve un certificado roto (lado Microsoft); se re-empaquetaron los pods ya instalados como zips locales y se apuntaron los specs cacheados ahí para que `pod install` pasara.
 - analyze limpio, 298/298 tests. Instalado y lanzado en iPhone (release).
+
+## 2026-12-23 — 1.3.1 (11) subida a tiendas
+- Bump 1.3.0+10 → 1.3.1+11. Incluye: X para borrar fotos/fragmentos, guardar todas las fotos, snackbars que no bloquean, salida del modo reacción, recorrido interactivo de primera vez, señas ✌️👍✊ + acciones por fila (únicas), capturar/detener fusionado con 👌 por defecto, cámara al instante al volver de minimizada, oferta de informe tras fallo, Firebase Crashlytics.
+- iOS: `flutter build ipa` + `xcodebuild -exportArchive` destination=upload → "Upload succeeded", build 11 procesándose en ASC. NO enviado a revisión.
+- Android: plugin google-services 4.3.10 → 4.4.4 (Crashlytics gradle 3 lo exige). `flutter build appbundle` → ~/Desktop/SocialMaker-1.3.1-11.aab (156 MB, firma de subida). Pendiente (usuario): subirlo a Play Console.
+- IMPORTANTE pendiente (usuario): las fichas declaran "no recopila datos"; con Crashlytics hay que actualizar App Store Privacy (Diagnóstico → datos de fallos) y Play Data Safety antes de enviar a revisión.
