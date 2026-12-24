@@ -1348,6 +1348,7 @@ class RecorderController extends ChangeNotifier {
     final acted = switch (gestureActions[gesture] ?? GestureAction.none) {
       GestureAction.capture => await _actCapture(),
       GestureAction.stop => await _actStop(),
+      GestureAction.switchCamera => await _actSwitchCamera(),
       GestureAction.none => false,
     };
     if (!acted) return;
@@ -1370,6 +1371,14 @@ class RecorderController extends ChangeNotifier {
     } else {
       return false;
     }
+    return true;
+  }
+
+  /// Flips the camera (or swaps them in dual mode); not during a photo
+  /// countdown, which the flip would reframe mid-count.
+  Future<bool> _actSwitchCamera() async {
+    if (countdownSeconds != null || preview == null) return false;
+    await switchCamera();
     return true;
   }
 

@@ -6,6 +6,7 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import '../export/export_screen.dart';
 import '../filters/filters_sheet.dart';
+import '../onboarding/feature_tour.dart';
 import '../onboarding/welcome_sheet.dart';
 import '../gestures/gesture_action.dart';
 import '../gestures/hand_gesture.dart';
@@ -62,25 +63,28 @@ class _RecorderScreenState extends State<RecorderScreen>
   }
 
   static const _welcomeKey = 'welcome-seen';
+  static const _tourKey = 'tour-seen';
 
-  /// The first time the app opens, walks through how it works.
+  /// The first time the app opens, walks through how it works, then — when
+  /// the user did not jump into a mode — tours the real controls.
   Future<void> _maybeShowWelcome() async {
     final c = _controller;
     if (await c.settings.read(_welcomeKey) != null) return;
     await c.settings.write(_welcomeKey, '1');
     if (!mounted) return;
-    await _openWelcome();
+    final action = await _openWelcome();
+    if (action == null) await _maybeStartTour();
   }
 
   /// The three-step guide; its last step jumps into a mode.
-  Future<void> _openWelcome() async {
+  Future<WelcomeAction?> _openWelcome() async {
     final c = _controller;
     c.gesturesSuspended = true;
     final action = await showWelcomeSheet(
       context,
       dualSupported: c.dualSupported,
     );
-    if (!mounted) return;
+    if (!mounted) return action;
     c.gesturesSuspended = false;
     switch (action) {
       case WelcomeAction.teleprompter:
@@ -91,6 +95,72 @@ class _RecorderScreenState extends State<RecorderScreen>
         if (!c.dualEnabled) await c.toggleDual();
       case null:
     }
+    return action;
+  }
+
+  // The guided tour dims everything but one real control at a time and has
+  // the user press it; these anchor each step to its widget.
+  final _tourCaptureKey = GlobalKey();
+  final _tourSegmentsKey = GlobalKey();
+  final _tourModeKey = GlobalKey();
+  final _tourPillsKey = GlobalKey();
+  final _tourSettingsKey = GlobalKey();
+  bool _tourActive = false;
+
+  /// Starts the tour once per install; hand signs stay off while it runs
+  /// (a sign mid-tour would record under the overlay).
+  Future<void> _maybeStartTour() async {
+    final c = _controller;
+    if (await c.settings.read(_tourKey) != null) return;
+    await c.settings.write(_tourKey, '1');
+    if (!mounted || c.preview == null) return;
+    c.gesturesSuspended = true;
+    setState(() => _tourActive = true);
+  }
+
+  void _endTour() {
+    _controller.gesturesSuspended = false;
+    setState(() => _tourActive = false);
+  }
+
+  List<TourStep> _tourSteps(AppLocalizations l) {
+    final c = _controller;
+    return [
+      TourStep(
+        targetKey: _tourCaptureKey,
+        title: l.tourRecordTitle,
+        body: l.tourRecordBody,
+        advanceWhen: () => c.segments.isNotEmpty && !c.isRecording,
+      ),
+      TourStep(
+        targetKey: _tourSegmentsKey,
+        title: l.tourDeleteTitle,
+        body: l.tourDeleteBody,
+        advanceWhen: () => c.segments.isEmpty,
+      ),
+      TourStep(
+        targetKey: _tourModeKey,
+        title: l.tourPhotoModeTitle,
+        body: l.tourPhotoModeBody,
+        advanceWhen: () => c.captureMode == CaptureMode.photo,
+      ),
+      TourStep(
+        targetKey: _tourCaptureKey,
+        title: l.tourShutterTitle,
+        body: l.tourShutterBody,
+        advanceWhen: () => c.photos.isNotEmpty,
+      ),
+      TourStep(
+        targetKey: _tourPillsKey,
+        title: l.tourToolsTitle,
+        body: l.tourToolsBody,
+      ),
+      TourStep(
+        targetKey: _tourSettingsKey,
+        title: l.tourSettingsTitle,
+        body: l.tourSettingsBody,
+      ),
+    ];
   }
 
   /// Like the system camera, the screen stays on while the camera is open:
@@ -494,6 +564,16 @@ class _RecorderScreenState extends State<RecorderScreen>
                   ),
                 ),
               SafeArea(child: _buildOverlay()),
+              if (_tourActive)
+                FeatureTour(
+                  steps: _tourSteps(AppLocalizations.of(context)),
+                  listenable: _controller,
+                  onDone: _endTour,
+                  nextLabel: AppLocalizations.of(context).welcomeNext,
+                  skipLabel: AppLocalizations.of(context).tourSkip,
+                  stepLabel: (current, total) =>
+                      AppLocalizations.of(context).tourStepOf(current, total),
+                ),
             ],
           );
         },
@@ -642,6 +722,7 @@ class _RecorderScreenState extends State<RecorderScreen>
             ),
           if (hasSegments && video) ...[
             Row(
+              key: _tourSegmentsKey,
               children: [
                 Expanded(
                   child: SegmentStrip(
@@ -730,16 +811,21 @@ class _RecorderScreenState extends State<RecorderScreen>
                       : null,
                 ),
               ),
-              if (video)
-                RecordButton(
-                  recording: c.isRecording,
-                  enabled: c.canRecord,
-                  onStart: c.startSegment,
-                  onStop: c.stopSegment,
-                  onZoom: c.setZoom,
-                )
-              else
-                ShutterButton(enabled: c.canTakePhoto, onCapture: c.takePhoto),
+              KeyedSubtree(
+                key: _tourCaptureKey,
+                child: video
+                    ? RecordButton(
+                        recording: c.isRecording,
+                        enabled: c.canRecord,
+                        onStart: c.startSegment,
+                        onStop: c.stopSegment,
+                        onZoom: c.setZoom,
+                      )
+                    : ShutterButton(
+                        enabled: c.canTakePhoto,
+                        onCapture: c.takePhoto,
+                      ),
+              ),
               videoOnly(
                 ControlButton(
                   icon: Icons.check_circle,
@@ -770,6 +856,7 @@ class _RecorderScreenState extends State<RecorderScreen>
           ],
           // Its own layer, so flipping the pill repaints only the selector.
           RepaintBoundary(
+            key: _tourModeKey,
             child: _ModeSelector(
               mode: c.captureMode,
               onChanged: c.canChangeMode ? c.setCaptureMode : null,
@@ -778,6 +865,7 @@ class _RecorderScreenState extends State<RecorderScreen>
           const SizedBox(height: 8),
           // One line; shrinks a little on narrow phones instead of overflowing.
           FittedBox(
+            key: _tourPillsKey,
             fit: BoxFit.scaleDown,
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -795,12 +883,15 @@ class _RecorderScreenState extends State<RecorderScreen>
                   onPressed: c.preview != null ? _openFilters : null,
                 ),
                 const SizedBox(width: 8),
-                PillButton(
-                  key: const Key('settings'),
-                  icon: Icons.settings_outlined,
-                  label: l.settings,
-                  tooltip: l.settings,
-                  onPressed: idle && c.preview != null ? _openSettings : null,
+                KeyedSubtree(
+                  key: _tourSettingsKey,
+                  child: PillButton(
+                    key: const Key('settings'),
+                    icon: Icons.settings_outlined,
+                    label: l.settings,
+                    tooltip: l.settings,
+                    onPressed: idle && c.preview != null ? _openSettings : null,
+                  ),
                 ),
                 const SizedBox(width: 8),
                 PillButton(
@@ -1002,6 +1093,7 @@ class _GesturesHelp extends StatelessWidget {
       title: Text(switch (actions[gesture] ?? GestureAction.none) {
         GestureAction.capture => l.gestureDoesCapture,
         GestureAction.stop => l.gestureDoesStop,
+        GestureAction.switchCamera => l.gestureDoesSwitchCamera,
         GestureAction.none => l.gestureDoesNone,
       }),
     );
@@ -1026,7 +1118,18 @@ class _GesturesHelp extends StatelessWidget {
                 style: const TextStyle(color: Colors.white70),
               ),
             ),
-            for (final gesture in HandGesture.values) row(gesture),
+            // Five signs no longer fit every screen: the list scrolls.
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final gesture in HandGesture.values) row(gesture),
+                  ],
+                ),
+              ),
+            ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
               child: FilledButton(

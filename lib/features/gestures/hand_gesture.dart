@@ -6,7 +6,16 @@ enum HandGesture {
   openPalm('✋'),
 
   /// 👌 Closes the fragment being recorded.
-  ok('👌');
+  ok('👌'),
+
+  /// ✌️ Index and middle finger extended, the rest curled.
+  peace('✌️'),
+
+  /// 👍 Thumb out, every finger curled.
+  thumbsUp('👍'),
+
+  /// ✊ Everything curled, thumb tucked in.
+  fist('✊');
 
   const HandGesture(this.emoji);
 
@@ -38,15 +47,29 @@ HandGesture? classifyHand(List<Offset> joints) {
   bool extended(({int mcp, int pip, int tip}) f) =>
       dist(_wrist, f.tip) > dist(_wrist, f.pip) * 1.1;
   final index = extended(_fingers[0]);
-  final others = _fingers.skip(1).map(extended).toList();
+  final middle = extended(_fingers[1]);
+  final ring = extended(_fingers[2]);
+  final little = extended(_fingers[3]);
   final thumbOut =
       dist(_thumbTip, _fingers[0].mcp) > 0.5 * size &&
       dist(_wrist, _thumbTip) > dist(_wrist, _thumbIp);
 
   if (dist(_thumbTip, _fingers[0].tip) < 0.35 * size &&
-      others.every((e) => e)) {
+      middle &&
+      ring &&
+      little) {
     return HandGesture.ok;
   }
-  if (index && others.every((e) => e) && thumbOut) return HandGesture.openPalm;
+  if (index && middle && ring && little && thumbOut) {
+    return HandGesture.openPalm;
+  }
+  if (index && middle && !ring && !little) return HandGesture.peace;
+  if (!index && !middle && !ring && !little) {
+    // Same closed fingers; the thumb tells 👍 from ✊. For 👍 it must also
+    // stand clear of the index knuckles, so a loosely tucked thumb is ✊.
+    return thumbOut && dist(_thumbTip, _fingers[0].pip) > 0.6 * size
+        ? HandGesture.thumbsUp
+        : HandGesture.fist;
+  }
   return null;
 }

@@ -522,10 +522,62 @@ class AppLocalizationsEs extends AppLocalizations {
       'Qué hace cada gesto. Capturar graba un fragmento en modo video e inicia una cuenta de 3 segundos en modo foto.';
 
   @override
+  String get tourSkip => 'Saltar';
+
+  @override
+  String tourStepOf(int current, int total) {
+    return '$current de $total';
+  }
+
+  @override
+  String get tourRecordTitle => 'Graba tu primer fragmento';
+
+  @override
+  String get tourRecordBody =>
+      'Toca el botón para empezar a grabar y tócalo otra vez para parar. También puedes mantenerlo presionado.';
+
+  @override
+  String get tourDeleteTitle => 'Borra lo que no te guste';
+
+  @override
+  String get tourDeleteBody =>
+      'Cada fragmento aparece aquí. Toca la ✕ de la miniatura para borrar el de prueba.';
+
+  @override
+  String get tourPhotoModeTitle => 'También toma fotos';
+
+  @override
+  String get tourPhotoModeBody => 'Toca Foto para cambiar de modo.';
+
+  @override
+  String get tourShutterTitle => 'Toma una foto';
+
+  @override
+  String get tourShutterBody =>
+      'Toca el disparador. Las fotos van a su propia tira, con ✕ para borrar y un botón para guardarlas todas.';
+
+  @override
+  String get tourToolsTitle => 'Tus herramientas';
+
+  @override
+  String get tourToolsBody =>
+      'Aquí viven los filtros y belleza, el teleprompter, las 2 cámaras a la vez y reaccionar a un video.';
+
+  @override
+  String get tourSettingsTitle => 'Todo listo';
+
+  @override
+  String get tourSettingsBody =>
+      'En Configuración ajustas calidad, FPS y los gestos de mano (✋ ✌️ 👍 y más) para controlar la cámara sin tocarla. Al terminar, ✓ une tus fragmentos.';
+
+  @override
   String get gestureActionCapture => 'Capturar';
 
   @override
   String get gestureActionStop => 'Detener';
+
+  @override
+  String get gestureActionSwitchCamera => 'Cambiar cámara';
 
   @override
   String get gestureActionNone => 'Nada';
@@ -537,6 +589,9 @@ class AppLocalizationsEs extends AppLocalizations {
   @override
   String get gestureDoesStop =>
       'Termina el fragmento o cancela la cuenta regresiva';
+
+  @override
+  String get gestureDoesSwitchCamera => 'Cambia de cámara';
 
   @override
   String get gestureDoesNone => 'No hace nada (cámbialo en Configuración)';

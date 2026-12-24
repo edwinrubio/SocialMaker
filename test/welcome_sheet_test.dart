@@ -4,8 +4,10 @@ import 'package:bg_camera/bg_camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:social_maker/features/onboarding/welcome_sheet.dart';
+import 'package:social_maker/features/recorder/record_button.dart';
 import 'package:social_maker/features/recorder/recorder_controller.dart';
 import 'package:social_maker/features/recorder/recorder_screen.dart';
+import 'package:social_maker/features/recorder/shutter_button.dart';
 import 'package:social_maker/features/settings/settings_sheet.dart';
 import 'package:social_maker/l10n/app_localizations.dart';
 
@@ -127,6 +129,58 @@ void main() {
       await tester.pumpWidget(app(RecorderScreen(controller: controller())));
       await settle(tester);
     }
+
+    testWidgets('after the guide, the tour walks the real controls', (
+      tester,
+    ) async {
+      await pumpScreen(tester);
+      // Dismiss the welcome sheet without picking a mode.
+      await tester.tapAt(const Offset(10, 10));
+      await settle(tester);
+      expect(find.byKey(const Key('feature-tour')), findsOneWidget);
+      expect(settings.values['tour-seen'], '1');
+
+      // Step 1: record a fragment with the real button (tap starts, tap
+      // stops).
+      await tester.tap(find.byType(RecordButton));
+      await settle(tester);
+      await tester.tap(find.byType(RecordButton));
+      await settle(tester);
+
+      // Step 2: delete it with the thumbnail's X.
+      await tester.tap(find.byKey(const ValueKey('delete-segment-1')));
+      await settle(tester);
+
+      // Step 3: switch to photo mode.
+      await tester.tap(find.byKey(const Key('mode-photo')));
+      await settle(tester);
+
+      // Step 4: take a photo with the shutter.
+      await tester.tap(find.byType(ShutterButton));
+      await settle(tester);
+
+      // Steps 5 and 6 are informational.
+      await tester.tap(find.byKey(const Key('tour-next')));
+      await settle(tester);
+      await tester.tap(find.byKey(const Key('tour-next')));
+      await settle(tester);
+      expect(find.byKey(const Key('feature-tour')), findsNothing);
+
+      // Relaunch: no tour again.
+      await tester.pumpWidget(const SizedBox());
+      await pumpScreen(tester);
+      expect(find.byKey(const Key('feature-tour')), findsNothing);
+    });
+
+    testWidgets('the tour can be skipped', (tester) async {
+      await pumpScreen(tester);
+      await tester.tapAt(const Offset(10, 10));
+      await settle(tester);
+      expect(find.byKey(const Key('feature-tour')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('tour-skip')));
+      await settle(tester);
+      expect(find.byKey(const Key('feature-tour')), findsNothing);
+    });
 
     testWidgets('shows the guide once and never again', (tester) async {
       await pumpScreen(tester);

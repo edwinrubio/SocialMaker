@@ -518,10 +518,62 @@ class AppLocalizationsEn extends AppLocalizations {
       'What each hand sign does. Capture records a clip in video mode and starts a 3-second countdown in photo mode.';
 
   @override
+  String get tourSkip => 'Skip';
+
+  @override
+  String tourStepOf(int current, int total) {
+    return '$current of $total';
+  }
+
+  @override
+  String get tourRecordTitle => 'Record your first fragment';
+
+  @override
+  String get tourRecordBody =>
+      'Tap the button to start recording and tap it again to stop. You can also hold it down.';
+
+  @override
+  String get tourDeleteTitle => 'Delete what you don\'t like';
+
+  @override
+  String get tourDeleteBody =>
+      'Every fragment shows up here. Tap the ✕ on the thumbnail to delete the test one.';
+
+  @override
+  String get tourPhotoModeTitle => 'It takes photos too';
+
+  @override
+  String get tourPhotoModeBody => 'Tap Photo to switch modes.';
+
+  @override
+  String get tourShutterTitle => 'Take a photo';
+
+  @override
+  String get tourShutterBody =>
+      'Tap the shutter. Photos get their own strip, with an ✕ to delete and a button to save them all.';
+
+  @override
+  String get tourToolsTitle => 'Your tools';
+
+  @override
+  String get tourToolsBody =>
+      'Filters and beauty, the teleprompter, both cameras at once and reacting to a video all live here.';
+
+  @override
+  String get tourSettingsTitle => 'All set';
+
+  @override
+  String get tourSettingsBody =>
+      'Settings holds quality, FPS and the hand signs (✋ ✌️ 👍 and more) to control the camera without touching it. When you\'re done, ✓ merges your fragments.';
+
+  @override
   String get gestureActionCapture => 'Capture';
 
   @override
   String get gestureActionStop => 'Stop';
+
+  @override
+  String get gestureActionSwitchCamera => 'Switch camera';
 
   @override
   String get gestureActionNone => 'Nothing';
@@ -532,6 +584,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get gestureDoesStop => 'Stops the clip, or cancels the countdown';
+
+  @override
+  String get gestureDoesSwitchCamera => 'Switches the camera';
 
   @override
   String get gestureDoesNone => 'Does nothing (change it in Settings)';

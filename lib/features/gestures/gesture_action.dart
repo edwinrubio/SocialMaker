@@ -10,14 +10,21 @@ enum GestureAction {
   /// Stops the fragment being recorded, or cancels the photo countdown.
   stop,
 
+  /// Flips between the front and back camera.
+  switchCamera,
+
   /// Ignored.
   none,
 }
 
-/// ✋ captures and 👌 stops, as before the actions could be changed.
+/// ✋ captures and 👌 stops, as before the actions could be changed; the
+/// newer signs start inert so nobody records by accident.
 const defaultGestureActions = <HandGesture, GestureAction>{
   HandGesture.openPalm: GestureAction.capture,
   HandGesture.ok: GestureAction.stop,
+  HandGesture.peace: GestureAction.none,
+  HandGesture.thumbsUp: GestureAction.none,
+  HandGesture.fist: GestureAction.none,
 };
 
 /// `openPalm:capture,ok:stop`.

@@ -19,7 +19,15 @@ final okJoints = palmWith({
   8: const Offset(0.43, 0.54),
 });
 
-/// 👍: a fist on its side with the thumb pointing up (not a sign anymore).
+/// ✌️: index and middle up, ring and little curled to the palm.
+final peaceJoints = palmWith({
+  15: const Offset(0.55, 0.58),
+  16: const Offset(0.55, 0.60),
+  19: const Offset(0.61, 0.64),
+  20: const Offset(0.61, 0.66),
+});
+
+/// 👍: a fist on its side with the thumb pointing up.
 final thumbsUpJoints = [
   const Offset(0.50, 0.70), // wrist
   const Offset(0.46, 0.63), const Offset(0.45, 0.56),
@@ -34,7 +42,7 @@ final thumbsUpJoints = [
   const Offset(0.56, 0.70), const Offset(0.54, 0.69), // little
 ];
 
-/// A relaxed fist: no sign.
+/// ✊: like 👍 but with the thumb tucked against the fingers.
 final fistJoints = [
   for (var i = 0; i < 21; i++)
     i == 4 ? const Offset(0.47, 0.62) : thumbsUpJoints[i],
@@ -44,11 +52,12 @@ void main() {
   test('recognises each sign', () {
     expect(classifyHand(openPalmJoints), HandGesture.openPalm);
     expect(classifyHand(okJoints), HandGesture.ok);
+    expect(classifyHand(peaceJoints), HandGesture.peace);
+    expect(classifyHand(thumbsUpJoints), HandGesture.thumbsUp);
+    expect(classifyHand(fistJoints), HandGesture.fist);
   });
 
-  test('other hands and bad input are no sign', () {
-    expect(classifyHand(fistJoints), isNull);
-    expect(classifyHand(thumbsUpJoints), isNull);
+  test('bad input is no sign', () {
     expect(classifyHand(const []), isNull);
     expect(classifyHand(List.filled(21, const Offset(0.5, 0.5))), isNull);
   });
@@ -60,6 +69,9 @@ void main() {
     ];
     expect(classifyHand(shrink(openPalmJoints)), HandGesture.openPalm);
     expect(classifyHand(shrink(okJoints)), HandGesture.ok);
+    expect(classifyHand(shrink(peaceJoints)), HandGesture.peace);
+    expect(classifyHand(shrink(thumbsUpJoints)), HandGesture.thumbsUp);
+    expect(classifyHand(shrink(fistJoints)), HandGesture.fist);
   });
 
   group('debouncer', () {

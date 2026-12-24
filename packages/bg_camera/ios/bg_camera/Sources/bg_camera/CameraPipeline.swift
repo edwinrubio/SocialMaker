@@ -513,6 +513,18 @@ final class CameraPipeline: NSObject, FlutterTexture,
       ) { [weak self] _ in
         self?.onQueue { self?.dropPreparedWriter(reason: "app in background") }
       },
+      // Coming back to the foreground, start the session at once instead of
+      // waiting for interruptionEnded, which can arrive seconds later and
+      // leaves the user staring at the last frozen frame meanwhile.
+      NotificationCenter.default.addObserver(
+        forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil
+      ) { [weak self] _ in
+        guard let self else { return }
+        self.onQueuePausingFrames("app in foreground") {
+          self.sessionRestarts = 0
+          if !self.session.isRunning { self.session.startRunning() }
+        }
+      },
       NotificationCenter.default.addObserver(
         forName: AVAudioSession.interruptionNotification,
         object: AVAudioSession.sharedInstance(), queue: nil

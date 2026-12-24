@@ -523,10 +523,62 @@ class AppLocalizationsPt extends AppLocalizations {
       'O que cada gesto faz. Capturar grava um trecho no modo vídeo e inicia uma contagem de 3 segundos no modo foto.';
 
   @override
+  String get tourSkip => 'Pular';
+
+  @override
+  String tourStepOf(int current, int total) {
+    return '$current de $total';
+  }
+
+  @override
+  String get tourRecordTitle => 'Grave seu primeiro fragmento';
+
+  @override
+  String get tourRecordBody =>
+      'Toque no botão para começar a gravar e toque de novo para parar. Também dá para segurar.';
+
+  @override
+  String get tourDeleteTitle => 'Apague o que não gostar';
+
+  @override
+  String get tourDeleteBody =>
+      'Cada fragmento aparece aqui. Toque no ✕ da miniatura para apagar o de teste.';
+
+  @override
+  String get tourPhotoModeTitle => 'Também tira fotos';
+
+  @override
+  String get tourPhotoModeBody => 'Toque em Foto para trocar de modo.';
+
+  @override
+  String get tourShutterTitle => 'Tire uma foto';
+
+  @override
+  String get tourShutterBody =>
+      'Toque no obturador. As fotos têm sua própria tira, com ✕ para apagar e um botão para salvar todas.';
+
+  @override
+  String get tourToolsTitle => 'Suas ferramentas';
+
+  @override
+  String get tourToolsBody =>
+      'Filtros e beleza, teleprompter, as 2 câmeras ao mesmo tempo e reagir a um vídeo moram aqui.';
+
+  @override
+  String get tourSettingsTitle => 'Tudo pronto';
+
+  @override
+  String get tourSettingsBody =>
+      'Em Configurações você ajusta qualidade, FPS e os gestos de mão (✋ ✌️ 👍 e mais) para controlar a câmera sem tocar nela. No fim, ✓ une seus fragmentos.';
+
+  @override
   String get gestureActionCapture => 'Capturar';
 
   @override
   String get gestureActionStop => 'Parar';
+
+  @override
+  String get gestureActionSwitchCamera => 'Trocar câmera';
 
   @override
   String get gestureActionNone => 'Nada';
@@ -538,6 +590,9 @@ class AppLocalizationsPt extends AppLocalizations {
   @override
   String get gestureDoesStop =>
       'Termina o trecho ou cancela a contagem regressiva';
+
+  @override
+  String get gestureDoesSwitchCamera => 'Troca a câmera';
 
   @override
   String get gestureDoesNone => 'Não faz nada (mude em Configurações)';

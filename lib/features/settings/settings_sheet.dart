@@ -494,6 +494,7 @@ class _GestureActionsState extends State<_GestureActions> {
     String label(GestureAction action) => switch (action) {
       GestureAction.capture => l.gestureActionCapture,
       GestureAction.stop => l.gestureActionStop,
+      GestureAction.switchCamera => l.gestureActionSwitchCamera,
       GestureAction.none => l.gestureActionNone,
     };
     return Column(

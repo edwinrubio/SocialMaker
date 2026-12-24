@@ -928,6 +928,90 @@ abstract class AppLocalizations {
   /// **'What each hand sign does. Capture records a clip in video mode and starts a 3-second countdown in photo mode.'**
   String get gestureActionsHint;
 
+  /// No description provided for @tourSkip.
+  ///
+  /// In en, this message translates to:
+  /// **'Skip'**
+  String get tourSkip;
+
+  /// No description provided for @tourStepOf.
+  ///
+  /// In en, this message translates to:
+  /// **'{current} of {total}'**
+  String tourStepOf(int current, int total);
+
+  /// No description provided for @tourRecordTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Record your first fragment'**
+  String get tourRecordTitle;
+
+  /// No description provided for @tourRecordBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the button to start recording and tap it again to stop. You can also hold it down.'**
+  String get tourRecordBody;
+
+  /// No description provided for @tourDeleteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete what you don\'t like'**
+  String get tourDeleteTitle;
+
+  /// No description provided for @tourDeleteBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Every fragment shows up here. Tap the ✕ on the thumbnail to delete the test one.'**
+  String get tourDeleteBody;
+
+  /// No description provided for @tourPhotoModeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'It takes photos too'**
+  String get tourPhotoModeTitle;
+
+  /// No description provided for @tourPhotoModeBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap Photo to switch modes.'**
+  String get tourPhotoModeBody;
+
+  /// No description provided for @tourShutterTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Take a photo'**
+  String get tourShutterTitle;
+
+  /// No description provided for @tourShutterBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the shutter. Photos get their own strip, with an ✕ to delete and a button to save them all.'**
+  String get tourShutterBody;
+
+  /// No description provided for @tourToolsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Your tools'**
+  String get tourToolsTitle;
+
+  /// No description provided for @tourToolsBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Filters and beauty, the teleprompter, both cameras at once and reacting to a video all live here.'**
+  String get tourToolsBody;
+
+  /// No description provided for @tourSettingsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'All set'**
+  String get tourSettingsTitle;
+
+  /// No description provided for @tourSettingsBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings holds quality, FPS and the hand signs (✋ ✌️ 👍 and more) to control the camera without touching it. When you\'re done, ✓ merges your fragments.'**
+  String get tourSettingsBody;
+
   /// No description provided for @gestureActionCapture.
   ///
   /// In en, this message translates to:
@@ -939,6 +1023,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Stop'**
   String get gestureActionStop;
+
+  /// No description provided for @gestureActionSwitchCamera.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch camera'**
+  String get gestureActionSwitchCamera;
 
   /// No description provided for @gestureActionNone.
   ///
@@ -957,6 +1047,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Stops the clip, or cancels the countdown'**
   String get gestureDoesStop;
+
+  /// No description provided for @gestureDoesSwitchCamera.
+  ///
+  /// In en, this message translates to:
+  /// **'Switches the camera'**
+  String get gestureDoesSwitchCamera;
 
   /// No description provided for @gestureDoesNone.
   ///

@@ -336,3 +336,9 @@
 ## 2026-12-23 — ✕ también en miniaturas de fragmentos de video
 - SegmentStrip: misma ✕ que la tira de fotos; borra el fragmento en el sitio (removeSegmentAt ya ajusta selección y archivos). Oculta grabando, importando, retocando o reemplazando.
 - analyze limpio, 291/291 tests. Instalado en iPhone (release); pendiente validación del usuario.
+
+## 2026-12-23 — Recorrido interactivo, más señas de mano y cámara al volver
+- Recorrido guiado de primera instalación (tras la guía de bienvenida, si no saltó a un modo): oscurece todo menos el control real del paso y el usuario lo presiona de verdad — grabar un fragmento, borrarlo con la ✕, pasar a Foto, disparar; luego herramientas y Configuración. Saltable; una vez por instalación (clave tour-seen). lib/features/onboarding/feature_tour.dart.
+- Señas nuevas: ✌️ (paz), 👍 (pulgar), ✊ (puño) en el clasificador propio (21 puntos MediaPipe/Vision); por defecto no hacen nada. Nueva acción "Cambiar cámara" asignable a cualquier seña en Configuración (funciona grabando; no durante la cuenta de foto). Hoja de ayuda de gestos ahora desplazable.
+- iOS: al volver de minimizada la sesión arranca en willEnterForeground en vez de esperar interruptionEnded — la cámara en vivo vuelve antes (antes se quedaba el último frame congelado unos segundos).
+- analyze limpio, 294/294 tests. Instalado en iPhone (release); pendiente validación del usuario (recorrido en una reinstalación limpia, señas nuevas y reanudar desde minimizada).

@@ -254,8 +254,12 @@ class FakeBgCamera implements BgCamera {
   Future<void> setBeauty({double smoothing = 0, double brightness = 0}) async =>
       beauties.add((smoothing, brightness));
 
+  int cameraSwitches = 0;
+
   @override
-  Future<void> switchCamera() async {}
+  Future<void> switchCamera() async {
+    cameraSwitches++;
+  }
 
   bool dualSupported = true;
   final dualCalls = <bool>[];
@@ -1149,6 +1153,30 @@ void main() {
     expect(controller.gesturesEnabled, isTrue);
   });
 
+  test('a sign set to switch camera flips it, also mid recording', () async {
+    await controller.setGesturesEnabled(true);
+    await controller.setGestureAction(
+      HandGesture.peace,
+      GestureAction.switchCamera,
+    );
+
+    await controller.handleGesture(HandGesture.peace);
+    expect(camera.cameraSwitches, 1);
+
+    await controller.startSegment();
+    await controller.handleGesture(HandGesture.peace);
+    expect(camera.cameraSwitches, 2, reason: 'allowed while recording');
+    expect(controller.isRecording, isTrue);
+
+    await controller.stopSegment();
+    controller.captureMode = CaptureMode.photo;
+    controller.startPhotoCountdown();
+    expect(controller.countdownSeconds, isNotNull);
+    await controller.handleGesture(HandGesture.peace);
+    expect(camera.cameraSwitches, 2, reason: 'not during the countdown');
+    controller.cancelPhotoCountdown();
+  });
+
   test('every gesture blinks the flash with the back camera', () async {
     camera.hasTorch = true;
     await controller.switchCamera();
@@ -1499,6 +1527,9 @@ void main() {
       expect(defaultGestureActions, {
         HandGesture.openPalm: GestureAction.capture,
         HandGesture.ok: GestureAction.stop,
+        HandGesture.peace: GestureAction.none,
+        HandGesture.thumbsUp: GestureAction.none,
+        HandGesture.fist: GestureAction.none,
       });
     });
 
@@ -1577,7 +1608,10 @@ void main() {
         HandGesture.openPalm,
         GestureAction.none,
       );
-      expect(settings.values['gesture-actions'], 'openPalm:none,ok:stop');
+      expect(
+        settings.values['gesture-actions'],
+        'openPalm:none,ok:stop,peace:none,thumbsUp:none,fist:none',
+      );
 
       final next = RecorderController(
         camera: camera,
@@ -1586,8 +1620,8 @@ void main() {
       );
       await next.initialize();
       expect(next.gestureActions, {
+        ...defaultGestureActions,
         HandGesture.openPalm: GestureAction.none,
-        HandGesture.ok: GestureAction.stop,
       });
     });
 
@@ -1602,7 +1636,7 @@ void main() {
       expect(next.gestureActions, defaultGestureActions);
 
       expect(decodeGestureActions('ok:capture'), {
-        HandGesture.openPalm: GestureAction.capture,
+        ...defaultGestureActions,
         HandGesture.ok: GestureAction.capture,
       });
       expect(decodeGestureActions(null), defaultGestureActions);
