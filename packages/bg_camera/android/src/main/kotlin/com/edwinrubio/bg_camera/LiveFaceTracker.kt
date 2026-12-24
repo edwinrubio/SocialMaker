@@ -28,6 +28,9 @@ class LiveFaceTracker(
     // The delegate the current landmarker was built with, and whether it has
     // run one detection yet (a GPU graph can build and still fail on first use).
     private var delegate = Delegate.CPU
+
+    /** The delegate in use ("GPU" or "CPU"), for the timing log. */
+    val delegateName: String get() = delegate.name
     private var detected = false
     private var lastTimestampMs = -1L
 

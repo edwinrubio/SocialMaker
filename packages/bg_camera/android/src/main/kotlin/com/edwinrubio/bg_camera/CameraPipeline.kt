@@ -200,6 +200,11 @@ class CameraPipeline(
 
     // Timings, logged every STATS_INTERVAL_NS (see [logTimings]).
     private val faceStats = TimingStats()
+
+    // The face thread's two halves: the landmark detection and drawing the
+    // masks from them.
+    private val faceDetectStats = TimingStats()
+    private val faceMaskStats = TimingStats()
     private val segmentStats = TimingStats()
     private val maskLatencyStats = TimingStats()
     private val handStats = TimingStats()
@@ -245,6 +250,9 @@ class CameraPipeline(
     private val faceFilter = OneEuroFilter(minCutoff = 1.0, beta = 0.3, dCutoff = 1.0)
     private val faceMasks = FaceMaskPreparer()
     private val faceScales = FloatArray(2)
+
+    // Moves the smoothed landmarks ahead of a moving head (face thread only).
+    private val facePredictor = FaceMotionPredictor()
 
     /** Set when the tracked camera changes; the face thread then restarts the filter. */
     @Volatile private var faceReset = false
@@ -829,10 +837,13 @@ class CameraPipeline(
                 faceTrackerUnavailable = true
                 return
             }
+        val detectStartNs = SystemClock.elapsedRealtimeNanos()
         val raw = tracker.track(crop, sensorMs)
+        faceDetectStats.record(SystemClock.elapsedRealtimeNanos() - detectStartNs)
         if (faceReset) {
             faceReset = false
             faceFilter.reset()
+            facePredictor.reset()
             faceMasks.invalidate()
         }
         if (raw == null) {
@@ -847,10 +858,18 @@ class CameraPipeline(
         faceScales[0] = crop.width * scale
         faceScales[1] = crop.height * scale
         val points =
-            faceFilter.filter(raw, sensorMs / 1000.0, faceScales, GlRenderer.FACE_MAX_AGE_MS / 1000.0)
+            facePredictor.predict(
+                faceFilter.filter(raw, sensorMs / 1000.0, faceScales, GlRenderer.FACE_MAX_AGE_MS / 1000.0),
+                arrivalMs,
+                SystemClock.uptimeMillis(),
+                faceScales,
+                GlRenderer.FACE_MAX_AGE_MS,
+            )
         // Masks are drawn here, from the very points handed over with them,
         // so the GL thread never pairs landmarks with masks of another frame.
+        val maskStartNs = SystemClock.elapsedRealtimeNanos()
         val masks = faceMasks.prepare(points, renderer.faceMaskSpec)
+        faceMaskStats.record(SystemClock.elapsedRealtimeNanos() - maskStartNs)
         renderer.setFace(points, tracker.yaw, arrivalMs, masks)
     }
 
@@ -870,7 +889,9 @@ class CameraPipeline(
         Log.i(
             TAG,
             String.format(Locale.US, "analysis fps %.1f, ", fps) +
-                "face ${faceStats.drain()}, segment ${segmentStats.drain()}, " +
+                "face ${faceStats.drain()} " +
+                "[detect ${faceDetectStats.drain()} on ${faceTracker?.delegateName ?: "none"}, " +
+                "masks ${faceMaskStats.drain()}, lag ${facePredictor.drainStats()}], segment ${segmentStats.drain()}, " +
                 "mask latency ${maskLatencyStats.drain()}, hand ${handStats.drain()}",
         )
     }
