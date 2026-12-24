@@ -1347,7 +1347,6 @@ class RecorderController extends ChangeNotifier {
   Future<void> handleGesture(HandGesture gesture) async {
     final acted = switch (gestureActions[gesture] ?? GestureAction.none) {
       GestureAction.capture => await _actCapture(),
-      GestureAction.stop => await _actStop(),
       GestureAction.switchCamera => await _actSwitchCamera(),
       GestureAction.none => false,
     };
@@ -1356,11 +1355,15 @@ class RecorderController extends ChangeNotifier {
     await blinkTorch();
   }
 
-  /// Video: starts or stops a fragment. Photo: starts the countdown (a sign
-  /// held while it runs is ignored).
+  /// One sign toggles. Video: starts or stops a fragment. Photo: starts
+  /// the countdown, or cancels the one running.
   Future<bool> _actCapture() async {
     if (captureMode == CaptureMode.photo) {
-      if (countdownSeconds != null || !canTakePhoto) return false;
+      if (countdownSeconds != null) {
+        cancelPhotoCountdown();
+        return true;
+      }
+      if (!canTakePhoto) return false;
       startPhotoCountdown();
       return true;
     }
@@ -1379,17 +1382,6 @@ class RecorderController extends ChangeNotifier {
   Future<bool> _actSwitchCamera() async {
     if (countdownSeconds != null || preview == null) return false;
     await switchCamera();
-    return true;
-  }
-
-  /// Cancels the countdown, or else stops the fragment being recorded.
-  Future<bool> _actStop() async {
-    if (countdownSeconds != null) {
-      cancelPhotoCountdown();
-      return true;
-    }
-    if (!_recording) return false;
-    await stopSegment();
     return true;
   }
 

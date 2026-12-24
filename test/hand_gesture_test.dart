@@ -2,22 +2,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:social_maker/features/gestures/gesture_debouncer.dart';
 import 'package:social_maker/features/gestures/hand_gesture.dart';
 
-import 'recorder_controller_test.dart' show openPalmJoints;
+import 'recorder_controller_test.dart' show okJoints, openPalmJoints;
 
 /// [openPalmJoints] with some joints moved.
 List<Offset> palmWith(Map<int, Offset> changes) => [
   for (var i = 0; i < 21; i++) changes[i] ?? openPalmJoints[i],
 ];
-
-/// 👌: thumb and index tips touch, the other three fingers stay up.
-final okJoints = palmWith({
-  2: const Offset(0.40, 0.68),
-  3: const Offset(0.41, 0.60),
-  4: const Offset(0.43, 0.55),
-  6: const Offset(0.42, 0.55),
-  7: const Offset(0.42, 0.53),
-  8: const Offset(0.43, 0.54),
-});
 
 /// ✌️: index and middle up, ring and little curled to the palm.
 final peaceJoints = palmWith({

@@ -515,7 +515,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get gestureActionsHint =>
-      'Pick a sign for each action; each sign does only one thing. Capture records a fragment in video mode and starts a 3-second countdown in photo mode.';
+      'Pick a sign for each action; each sign does only one thing. The same sign records and stops.';
 
   @override
   String get tourSkip => 'Skip';
@@ -567,10 +567,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Settings holds quality, FPS and the hand signs (✋ ✌️ 👍 and more) to control the camera without touching it. When you\'re done, ✓ merges your fragments.';
 
   @override
-  String get gestureActionCapture => 'Capture';
-
-  @override
-  String get gestureActionStop => 'Stop';
+  String get gestureActionCapture => 'Capture / Stop';
 
   @override
   String get gestureActionSwitchCamera => 'Switch camera';
@@ -583,10 +580,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get gestureDoesCapture =>
-      'Starts or stops a clip; in photo mode, a 3-second countdown';
-
-  @override
-  String get gestureDoesStop => 'Stops the clip, or cancels the countdown';
+      'Starts or stops the fragment; in photo mode it starts or cancels the countdown';
 
   @override
   String get gestureDoesSwitchCamera => 'Switches the camera';

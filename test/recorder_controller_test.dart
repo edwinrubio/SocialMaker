@@ -1141,13 +1141,13 @@ void main() {
     expect(camera.torchCalls, [true, false, true]);
   });
 
-  test('open palm starts and stops a fragment', () async {
+  test('the OK sign starts and stops a fragment', () async {
     await controller.setGesturesEnabled(true);
 
-    await controller.handleGesture(HandGesture.openPalm);
+    await controller.handleGesture(HandGesture.ok);
     expect(controller.isRecording, isTrue);
 
-    await controller.handleGesture(HandGesture.openPalm);
+    await controller.handleGesture(HandGesture.ok);
     expect(controller.isRecording, isFalse);
     expect(controller.segments, hasLength(1));
     expect(controller.gesturesEnabled, isTrue);
@@ -1183,13 +1183,13 @@ void main() {
     await controller.setGesturesEnabled(true);
     expect(camera.handTrackingCalls, [true]);
 
-    await controller.handleGesture(HandGesture.ok);
-    expect(controller.isRecording, isFalse, reason: 'nothing to close');
+    await controller.handleGesture(HandGesture.openPalm);
+    expect(controller.isRecording, isFalse, reason: 'inert by default');
     expect(camera.torchCalls, isEmpty, reason: 'ignored: no blink');
 
-    await controller.handleGesture(HandGesture.openPalm);
+    await controller.handleGesture(HandGesture.ok);
     expect(controller.isRecording, isTrue);
-    expect(controller.lastGesture, HandGesture.openPalm);
+    expect(controller.lastGesture, HandGesture.ok);
     expect(camera.torchCalls, [true, false], reason: 'one flash');
 
     await controller.handleGesture(HandGesture.ok);
@@ -1197,8 +1197,8 @@ void main() {
     expect(controller.segments, hasLength(1));
     expect(camera.torchCalls, hasLength(4));
 
-    await controller.handleGesture(HandGesture.openPalm);
-    await controller.handleGesture(HandGesture.openPalm);
+    await controller.handleGesture(HandGesture.ok);
+    await controller.handleGesture(HandGesture.ok);
     expect(controller.segments, hasLength(2));
     expect(controller.gesturesEnabled, isTrue, reason: 'only the button');
     expect(camera.torchCalls, hasLength(8));
@@ -1207,8 +1207,8 @@ void main() {
 
   test('gestures do not blink with the front camera', () async {
     await controller.setGesturesEnabled(true);
-    await controller.handleGesture(HandGesture.openPalm);
-    await controller.handleGesture(HandGesture.openPalm);
+    await controller.handleGesture(HandGesture.ok);
+    await controller.handleGesture(HandGesture.ok);
     expect(controller.segments, hasLength(1));
     expect(camera.torchCalls, isEmpty);
   });
@@ -1522,55 +1522,41 @@ void main() {
   });
 
   group('gesture actions', () {
-    test('default to open palm capturing and OK stopping', () {
+    test('default to OK capturing and stopping, the rest inert', () {
       expect(controller.gestureActions, defaultGestureActions);
       expect(defaultGestureActions, {
-        HandGesture.openPalm: GestureAction.capture,
-        HandGesture.ok: GestureAction.stop,
+        HandGesture.openPalm: GestureAction.none,
+        HandGesture.ok: GestureAction.capture,
         HandGesture.peace: GestureAction.none,
         HandGesture.thumbsUp: GestureAction.none,
         HandGesture.fist: GestureAction.none,
       });
     });
 
-    test('open palm in photo mode starts the countdown, once', () {
+    test('in photo mode the sign starts the countdown and cancels it', () {
       fakeAsync((async) {
         controller.setCaptureMode(CaptureMode.photo);
         controller.setGesturesEnabled(true);
         async.flushMicrotasks();
 
-        controller.handleGesture(HandGesture.openPalm);
+        controller.handleGesture(HandGesture.ok);
         async.flushMicrotasks();
         expect(controller.countdownSeconds, 3);
         expect(controller.isRecording, isFalse);
-        expect(controller.lastGesture, HandGesture.openPalm);
+        expect(controller.lastGesture, HandGesture.ok);
 
+        // The same sign again cancels: one toggle for everything.
         async.elapse(const Duration(seconds: 1));
-        controller.handleGesture(HandGesture.openPalm);
-        async.flushMicrotasks();
-        expect(controller.countdownSeconds, 2, reason: 'ignored meanwhile');
-
-        async.elapse(const Duration(seconds: 2));
-        expect(camera.photosTaken, 1);
-      });
-    });
-
-    test('OK cancels the countdown', () {
-      fakeAsync((async) {
-        controller.setCaptureMode(CaptureMode.photo);
-        async.flushMicrotasks();
-        controller.handleGesture(HandGesture.ok);
-        async.flushMicrotasks();
-        expect(controller.lastGesture, isNull, reason: 'nothing to stop');
-
-        controller.handleGesture(HandGesture.openPalm);
-        async.flushMicrotasks();
         controller.handleGesture(HandGesture.ok);
         async.flushMicrotasks();
         expect(controller.countdownSeconds, isNull);
-        expect(controller.lastGesture, HandGesture.ok);
         async.elapse(const Duration(seconds: 5));
         expect(camera.photosTaken, 0);
+
+        controller.handleGesture(HandGesture.ok);
+        async.flushMicrotasks();
+        async.elapse(const Duration(seconds: 3));
+        expect(camera.photosTaken, 1);
       });
     });
 
@@ -1587,30 +1573,30 @@ void main() {
       expect(camera.torchCalls, isEmpty);
     });
 
-    test('swapped actions are respected', () async {
+    test('reassigned signs are respected', () async {
+      await controller.setGestureAction(HandGesture.ok, GestureAction.none);
       await controller.setGestureAction(
-        HandGesture.openPalm,
-        GestureAction.stop,
+        HandGesture.fist,
+        GestureAction.capture,
       );
-      await controller.setGestureAction(HandGesture.ok, GestureAction.capture);
 
-      await controller.handleGesture(HandGesture.openPalm);
-      expect(controller.isRecording, isFalse, reason: 'stop: nothing to stop');
       await controller.handleGesture(HandGesture.ok);
+      expect(controller.isRecording, isFalse, reason: 'OK does nothing now');
+      await controller.handleGesture(HandGesture.fist);
       expect(controller.isRecording, isTrue);
-      await controller.handleGesture(HandGesture.openPalm);
+      await controller.handleGesture(HandGesture.fist);
       expect(controller.isRecording, isFalse);
       expect(controller.segments, hasLength(1));
     });
 
     test('are remembered and restored', () async {
       await controller.setGestureAction(
-        HandGesture.openPalm,
-        GestureAction.none,
+        HandGesture.peace,
+        GestureAction.switchCamera,
       );
       expect(
         settings.values['gesture-actions'],
-        'openPalm:none,ok:stop,peace:none,thumbsUp:none,fist:none',
+        'openPalm:none,ok:capture,peace:switchCamera,thumbsUp:none,fist:none',
       );
 
       final next = RecorderController(
@@ -1621,7 +1607,7 @@ void main() {
       await next.initialize();
       expect(next.gestureActions, {
         ...defaultGestureActions,
-        HandGesture.openPalm: GestureAction.none,
+        HandGesture.peace: GestureAction.switchCamera,
       });
     });
 
@@ -1640,6 +1626,13 @@ void main() {
         HandGesture.ok: GestureAction.capture,
       });
       expect(decodeGestureActions(null), defaultGestureActions);
+      // A pre-merge value ('stop' is gone): the invalid entry falls back
+      // to the default, and the dedupe keeps one sign per action.
+      expect(decodeGestureActions('openPalm:capture,ok:stop'), {
+        ...defaultGestureActions,
+        HandGesture.openPalm: GestureAction.capture,
+        HandGesture.ok: GestureAction.none,
+      });
     });
   });
 
@@ -1703,13 +1696,13 @@ void main() {
   test('a held sign from the camera acts once', () async {
     await controller.setGesturesEnabled(true);
     for (var i = 0; i < 8; i++) {
-      camera.hands.add(openPalmJoints);
+      camera.hands.add(okJoints);
       await Future<void>.delayed(Duration.zero);
     }
     expect(controller.isRecording, isTrue);
     await controller.stopSegment();
     for (var i = 0; i < 8; i++) {
-      camera.hands.add(openPalmJoints);
+      camera.hands.add(okJoints);
       await Future<void>.delayed(Duration.zero);
     }
     expect(controller.isRecording, isFalse);
@@ -2729,6 +2722,20 @@ class _FailingStart extends FakeBgCamera {
 }
 
 /// An open hand, palm to the camera, fingers up (y down).
+/// 👌 for the camera: thumb and index tips touch, the rest extended.
+final okJoints = [
+  for (var i = 0; i < 21; i++)
+    const {
+      2: Offset(0.40, 0.68),
+      3: Offset(0.41, 0.60),
+      4: Offset(0.43, 0.55),
+      6: Offset(0.42, 0.55),
+      7: Offset(0.42, 0.53),
+      8: Offset(0.43, 0.54),
+    }[i] ??
+        openPalmJoints[i],
+];
+
 final openPalmJoints = [
   const Offset(0.50, 0.80), // wrist
   const Offset(0.42, 0.75), const Offset(0.37, 0.70),

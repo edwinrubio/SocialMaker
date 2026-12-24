@@ -1092,7 +1092,6 @@ class _GesturesHelp extends StatelessWidget {
       leading: Text(gesture.emoji, style: const TextStyle(fontSize: 32)),
       title: Text(switch (actions[gesture] ?? GestureAction.none) {
         GestureAction.capture => l.gestureDoesCapture,
-        GestureAction.stop => l.gestureDoesStop,
         GestureAction.switchCamera => l.gestureDoesSwitchCamera,
         GestureAction.none => l.gestureDoesNone,
       }),

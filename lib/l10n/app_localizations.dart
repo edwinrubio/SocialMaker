@@ -925,7 +925,7 @@ abstract class AppLocalizations {
   /// No description provided for @gestureActionsHint.
   ///
   /// In en, this message translates to:
-  /// **'Pick a sign for each action; each sign does only one thing. Capture records a fragment in video mode and starts a 3-second countdown in photo mode.'**
+  /// **'Pick a sign for each action; each sign does only one thing. The same sign records and stops.'**
   String get gestureActionsHint;
 
   /// No description provided for @tourSkip.
@@ -1015,14 +1015,8 @@ abstract class AppLocalizations {
   /// No description provided for @gestureActionCapture.
   ///
   /// In en, this message translates to:
-  /// **'Capture'**
+  /// **'Capture / Stop'**
   String get gestureActionCapture;
-
-  /// No description provided for @gestureActionStop.
-  ///
-  /// In en, this message translates to:
-  /// **'Stop'**
-  String get gestureActionStop;
 
   /// No description provided for @gestureActionSwitchCamera.
   ///
@@ -1045,14 +1039,8 @@ abstract class AppLocalizations {
   /// No description provided for @gestureDoesCapture.
   ///
   /// In en, this message translates to:
-  /// **'Starts or stops a clip; in photo mode, a 3-second countdown'**
+  /// **'Starts or stops the fragment; in photo mode it starts or cancels the countdown'**
   String get gestureDoesCapture;
-
-  /// No description provided for @gestureDoesStop.
-  ///
-  /// In en, this message translates to:
-  /// **'Stops the clip, or cancels the countdown'**
-  String get gestureDoesStop;
 
   /// No description provided for @gestureDoesSwitchCamera.
   ///

@@ -230,7 +230,7 @@ void main() {
   ) async {
     await pumpScreen(tester);
     await toggleGestures(tester);
-    await show(tester, openPalmJoints);
+    await show(tester, okJoints);
     expect(controller.isRecording, isTrue);
 
     await tester.tap(find.byKey(const Key('record-button-core')));
@@ -249,7 +249,7 @@ void main() {
     await toggleGestures(tester);
     expect(controller.gesturesEnabled, isTrue);
 
-    await show(tester, openPalmJoints);
+    await show(tester, okJoints);
     expect(controller.isRecording, isTrue);
     // The cooldown runs on a real clock, which a widget test doesn't move.
     await tester.runAsync(() => controller.handleGesture(HandGesture.ok));
@@ -562,32 +562,36 @@ void main() {
     await tester.ensureVisible(capture);
     await tester.pumpAndSettle();
 
-    // Capture loses its sign.
-    await tester.tap(
-      find.descendant(of: capture, matching: find.text('Ninguno')),
-    );
+    // Capture moves from 👌 to ✋.
+    await tester.tap(find.descendant(of: capture, matching: find.text('✋')));
     await tester.pumpAndSettle();
-    expect(controller.gestureActions[HandGesture.openPalm], GestureAction.none);
+    expect(
+      controller.gestureActions[HandGesture.openPalm],
+      GestureAction.capture,
+    );
+    expect(controller.gestureActions[HandGesture.ok], GestureAction.none);
 
-    // Giving 👌 to switch-camera steals it from stop: unique per action.
+    // Giving ✋ to switch-camera steals it from capture: unique per action.
     final switcher = find.byKey(const Key('action-gesture-switchCamera'));
     await tester.ensureVisible(switcher);
     await tester.pumpAndSettle();
-    await tester.tap(find.descendant(of: switcher, matching: find.text('👌')));
+    await tester.tap(find.descendant(of: switcher, matching: find.text('✋')));
     await tester.pumpAndSettle();
     expect(
-      controller.gestureActions[HandGesture.ok],
+      controller.gestureActions[HandGesture.openPalm],
       GestureAction.switchCamera,
     );
     expect(
-      controller.gestureActions.values.where((a) => a == GestureAction.stop),
+      controller.gestureActions.values.where(
+        (a) => a == GestureAction.capture,
+      ),
       isEmpty,
-      reason: 'stop was left without a sign',
+      reason: 'capture was left without a sign',
     );
 
     await tester.tapAt(const Offset(10, 10));
     await tester.pumpAndSettle();
-    await controller.handleGesture(HandGesture.openPalm);
+    await controller.handleGesture(HandGesture.ok);
     expect(controller.isRecording, isFalse);
   });
 

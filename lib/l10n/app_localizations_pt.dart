@@ -520,7 +520,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get gestureActionsHint =>
-      'Escolha um sinal para cada ação; cada sinal faz uma coisa só. Capturar grava um fragmento no modo vídeo e inicia uma contagem de 3 segundos no modo foto.';
+      'Escolha um sinal para cada ação; cada sinal faz uma coisa só. O mesmo sinal grava e para.';
 
   @override
   String get tourSkip => 'Pular';
@@ -572,10 +572,7 @@ class AppLocalizationsPt extends AppLocalizations {
       'Em Configurações você ajusta qualidade, FPS e os gestos de mão (✋ ✌️ 👍 e mais) para controlar a câmera sem tocar nela. No fim, ✓ une seus fragmentos.';
 
   @override
-  String get gestureActionCapture => 'Capturar';
-
-  @override
-  String get gestureActionStop => 'Parar';
+  String get gestureActionCapture => 'Capturar / Parar';
 
   @override
   String get gestureActionSwitchCamera => 'Trocar câmera';
@@ -588,11 +585,7 @@ class AppLocalizationsPt extends AppLocalizations {
 
   @override
   String get gestureDoesCapture =>
-      'Começa ou para um trecho; no modo foto, contagem de 3 segundos';
-
-  @override
-  String get gestureDoesStop =>
-      'Termina o trecho ou cancela a contagem regressiva';
+      'Começa ou para o fragmento; no modo foto inicia ou cancela a contagem';
 
   @override
   String get gestureDoesSwitchCamera => 'Troca a câmera';

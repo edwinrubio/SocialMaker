@@ -346,3 +346,8 @@
 ## 2026-12-23 — Gestos: una fila por acción, señas únicas
 - Configuración de gestos invertida: fila por acción (Capturar / Detener / Cambiar cámara) con tira de señas (Ninguno ✋ 👌 ✌️ 👍 ✊). Elegir una seña usada por otra acción se la quita (la otra queda en Ninguno): una seña = una acción, sin solapes.
 - analyze limpio, 294/294 tests. Instalado en iPhone (release).
+
+## 2026-12-23 — Capturar y Detener fusionados; 👌 por defecto
+- Una sola acción "Capturar / Detener" (toggle): la misma seña graba/para el fragmento y, en foto, inicia/cancela la cuenta. Acción Detener eliminada.
+- Seña por defecto ahora 👌 (la palma abierta salía por accidente); ✋ queda libre. Valores guardados viejos ("ok:stop") migran sin romperse y un dedupe garantiza una seña por acción.
+- analyze limpio, 293/293 tests. Instalado en iPhone (release).
