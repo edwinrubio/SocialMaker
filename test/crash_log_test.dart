@@ -83,6 +83,32 @@ void main() {
     expect(text.indexOf('== session'), lessThan(text.indexOf('early bird')));
   });
 
+  test('a recorded error is offered as a crash on the next launch', () async {
+    expect(CrashLog.crashedLastSession, isFalse);
+    CrashLog.record(StateError('boom'), StackTrace.current);
+    await CrashLog.flush();
+    expect(File('${dir.path}/crash-pending').existsSync(), isTrue);
+
+    // Next launch: the marker reads as a crash, once.
+    CrashLog.resetForTesting();
+    CrashLog.initForDirectory(dir, version: '0.0.0+test');
+    expect(CrashLog.crashedLastSession, isTrue);
+    expect(File('${dir.path}/crash-pending').existsSync(), isFalse);
+
+    // And a clean session leaves nothing behind.
+    CrashLog.resetForTesting();
+    CrashLog.initForDirectory(dir, version: '0.0.0+test');
+    expect(CrashLog.crashedLastSession, isFalse);
+  });
+
+  test('an error before the file opens still leaves the marker', () async {
+    CrashLog.resetForTesting();
+    CrashLog.record(StateError('early boom'), StackTrace.current);
+    CrashLog.initForDirectory(dir, version: '0.0.0+test');
+    await CrashLog.flush();
+    expect(File('${dir.path}/crash-pending').existsSync(), isTrue);
+  });
+
   test('never throws when the directory disappears', () async {
     dir.deleteSync(recursive: true);
     CrashLog.note('ghost');

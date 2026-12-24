@@ -355,3 +355,9 @@
 ## 2026-12-23 — Emojis de gestos legibles
 - Fila de cada acción ahora en columna (etiqueta arriba, tira a lo ancho) con emojis a 24 pt; antes el FittedBox los encogía hasta casi invisibles.
 - analyze limpio, tests verdes. Instalado en iPhone (release).
+
+## 2026-12-23 — Detección de fallos con oferta de envío
+- CrashLog deja un marcador (crash-pending) cuando registra un ERROR; al siguiente arranque la app lo detecta y ofrece un diálogo "Algo falló la última vez" con "Compartir informe" (hoja de compartir del sistema) o "Ahora no". Se ofrece una vez por fallo; nada sale del teléfono sin elegir destino.
+- Compartir diagnóstico extraído a lib/diagnostics/diagnostics_share.dart (lo usan el diálogo y Configuración).
+- Nota: los crashes NATIVOS ya llegan a Apple (App Store Connect) y Google (Android vitals) por los canales del sistema si el usuario los tiene activados; este flujo cubre los errores de Dart que esos paneles no ven.
+- analyze limpio, 296/296 tests. Instalado en iPhone (release).

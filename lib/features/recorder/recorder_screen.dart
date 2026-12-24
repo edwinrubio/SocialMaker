@@ -1,6 +1,9 @@
 import 'package:bg_camera/bg_camera.dart';
 import 'package:flutter/material.dart';
 import 'package:gal/gal.dart';
+
+import '../../diagnostics/crash_log.dart';
+import '../../diagnostics/diagnostics_share.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -59,7 +62,10 @@ class _RecorderScreenState extends State<RecorderScreen>
     WidgetsBinding.instance.addObserver(this);
     _keepScreenOn(true);
     // The guide waits for the camera, so it knows what the device supports.
-    _controller.initialize().then((_) => _maybeShowWelcome());
+    _controller
+        .initialize()
+        .then((_) => _maybeShowWelcome())
+        .then((_) => _maybeOfferCrashReport());
   }
 
   static const _welcomeKey = 'welcome-seen';
@@ -161,6 +167,38 @@ class _RecorderScreenState extends State<RecorderScreen>
         body: l.tourSettingsBody,
       ),
     ];
+  }
+
+  /// The previous session recorded an error: offer to share the report
+  /// once. Nothing leaves the device unless the user picks a destination.
+  Future<void> _maybeOfferCrashReport() async {
+    if (!CrashLog.crashedLastSession || !mounted) return;
+    CrashLog.crashedLastSession = false;
+    final l = AppLocalizations.of(context);
+    final c = _controller;
+    c.gesturesSuspended = true;
+    final send = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(l.crashNoticeTitle),
+        content: Text(l.crashNoticeBody),
+        actions: [
+          TextButton(
+            key: const Key('crash-notice-later'),
+            onPressed: () => Navigator.pop(context, false),
+            child: Text(l.crashNoticeLater),
+          ),
+          FilledButton(
+            key: const Key('crash-notice-share'),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(l.crashNoticeShare),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    c.gesturesSuspended = false;
+    if (send == true) await shareDiagnostics();
   }
 
   /// Like the system camera, the screen stays on while the camera is open:

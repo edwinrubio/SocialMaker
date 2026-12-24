@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:social_maker/diagnostics/crash_log.dart';
 import 'package:social_maker/features/gestures/gesture_action.dart';
 import 'package:social_maker/features/gestures/hand_gesture.dart';
 import 'package:social_maker/features/photo/photo_preview_screen.dart';
@@ -550,6 +551,21 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pump(const Duration(seconds: 4));
     expect(camera.photosTaken, 0);
+  });
+
+  testWidgets('a crash in the previous session offers the report once', (
+    tester,
+  ) async {
+    CrashLog.crashedLastSession = true;
+    addTearDown(() => CrashLog.crashedLastSession = false);
+    await pumpScreen(tester);
+    expect(find.byKey(const Key('crash-notice-share')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('crash-notice-later')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('crash-notice-share')), findsNothing);
+    expect(CrashLog.crashedLastSession, isFalse, reason: 'offered once');
+    expect(controller.gesturesSuspended, isFalse);
   });
 
   testWidgets('settings pick one sign per action, and signs stay unique', (

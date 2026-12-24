@@ -1012,6 +1012,30 @@ abstract class AppLocalizations {
   /// **'Settings holds quality, FPS and the hand signs (✋ ✌️ 👍 and more) to control the camera without touching it. When you\'re done, ✓ merges your fragments.'**
   String get tourSettingsBody;
 
+  /// No description provided for @crashNoticeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong last time'**
+  String get crashNoticeTitle;
+
+  /// No description provided for @crashNoticeBody.
+  ///
+  /// In en, this message translates to:
+  /// **'The app recorded an error in the previous session. Share the diagnostics report so it can be fixed; nothing leaves your phone unless you pick a destination.'**
+  String get crashNoticeBody;
+
+  /// No description provided for @crashNoticeShare.
+  ///
+  /// In en, this message translates to:
+  /// **'Share report'**
+  String get crashNoticeShare;
+
+  /// No description provided for @crashNoticeLater.
+  ///
+  /// In en, this message translates to:
+  /// **'Not now'**
+  String get crashNoticeLater;
+
   /// No description provided for @gestureActionCapture.
   ///
   /// In en, this message translates to:

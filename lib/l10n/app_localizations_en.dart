@@ -567,6 +567,19 @@ class AppLocalizationsEn extends AppLocalizations {
       'Settings holds quality, FPS and the hand signs (✋ ✌️ 👍 and more) to control the camera without touching it. When you\'re done, ✓ merges your fragments.';
 
   @override
+  String get crashNoticeTitle => 'Something went wrong last time';
+
+  @override
+  String get crashNoticeBody =>
+      'The app recorded an error in the previous session. Share the diagnostics report so it can be fixed; nothing leaves your phone unless you pick a destination.';
+
+  @override
+  String get crashNoticeShare => 'Share report';
+
+  @override
+  String get crashNoticeLater => 'Not now';
+
+  @override
   String get gestureActionCapture => 'Capture / Stop';
 
   @override

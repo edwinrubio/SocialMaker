@@ -33,6 +33,19 @@ abstract final class CrashLog {
   static bool _handlersInstalled = false;
   static final List<String> _early = [];
 
+  /// Marker file next to the log: it exists while a session that recorded
+  /// an error has not been followed by a fresh launch yet.
+  static File? _marker;
+  static bool _markerWritten = false;
+
+  /// True when an error was recorded before [init] resolved the directory;
+  /// the marker is created as soon as it attaches.
+  static bool _earlyError = false;
+
+  /// Whether the previous session recorded an error (checked and cleared
+  /// on [init]); the app offers to share the report then.
+  static bool crashedLastSession = false;
+
   /// A repeating message (an error loop) collapses into one repeat line
   /// instead of flooding the file.
   static String? _lastBody;
@@ -61,6 +74,10 @@ abstract final class CrashLog {
     _early.clear();
     _lastBody = null;
     _repeats = 0;
+    _marker = null;
+    _markerWritten = false;
+    _earlyError = false;
+    crashedLastSession = false;
   }
 
   /// Installs the handlers and opens the log file. Call before [runApp].
@@ -94,6 +111,13 @@ abstract final class CrashLog {
 
   static void _attach(Directory directory, {required String version}) {
     _file = File('${directory.path}/socialmaker.log');
+    final marker = _marker = File('${directory.path}/crash-pending');
+    try {
+      crashedLastSession = marker.existsSync();
+      if (crashedLastSession) marker.deleteSync();
+    } catch (_) {}
+    _markerWritten = false;
+    if (_earlyError) _writeMarker();
     _header =
         'session ${DateTime.now().toIso8601String()} '
         'v$version ${Platform.operatingSystem} ${Platform.operatingSystemVersion}';
@@ -144,6 +168,22 @@ abstract final class CrashLog {
         : '';
     final where = context == null || context.isEmpty ? '' : ' [$context]';
     _log('ERROR$where ${_clip('$error')}\n$kept$cut');
+    _writeMarker();
+  }
+
+  /// Leaves the crash-pending marker for the next launch to find.
+  static void _writeMarker() {
+    final marker = _marker;
+    if (marker == null) {
+      _earlyError = true;
+      return;
+    }
+    if (_markerWritten) return;
+    _markerWritten = true;
+    _earlyError = false;
+    try {
+      marker.createSync();
+    } catch (_) {}
   }
 
   /// Logs a one-line breadcrumb.
