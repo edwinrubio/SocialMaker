@@ -71,6 +71,8 @@ jobs:
           persist-credentials: false
       - run: tool/ci/install_flutter.sh
       - run: flutter pub get --enforce-lockfile
+      # The Podfile reads the iOS engine from the SDK's cache.
+      - run: flutter precache --ios
       - run: tool/ci/seed_onnxruntime_pods.sh
       - name: Skip the Crashlytics symbol upload
         run: |

@@ -82,6 +82,8 @@ jobs:
           persist-credentials: false
       - run: tool/ci/install_flutter.sh
       - run: flutter pub get --enforce-lockfile
+      # The Podfile reads the iOS engine from the SDK's cache.
+      - run: flutter precache --ios
       - run: tool/ci/seed_onnxruntime_pods.sh
       # An Xcode build phase uses it to send the dSYMs to Crashlytics.
       - run: dart pub global activate flutterfire_cli 1.5.0
