@@ -1,0 +1,173 @@
+# Pushing a tag such as v1.3.2 builds that version and uploads it to Google
+# Play's internal testing track and to TestFlight. Nothing here reaches the
+# public: that is promote.yml.
+#
+# The build jobs run third-party code (Gradle plugins, pods, pub packages) and
+# get no secrets. The publish jobs get secrets and run only code from this
+# repository, after a person approves the "store-upload" environment.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check the tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.tag.outputs.version }}
+      build: ${{ steps.tag.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: tag
+        run: tool/ci/check_release_tag.sh
+
+  ci:
+    name: CI
+    needs: check
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  build-android:
+    name: Build Android
+    needs: ci
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: tool/ci/install_flutter.sh
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter build appbundle --release --no-pub
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android-unsigned
+          path: build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 7
+
+  build-ios:
+    name: Build iOS
+    needs: ci
+    runs-on: xcode-27
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tool/ci/install_flutter.sh
+      - run: flutter pub get --enforce-lockfile
+      - run: tool/ci/seed_onnxruntime_pods.sh
+      # An Xcode build phase uses it to send the dSYMs to Crashlytics.
+      - run: dart pub global activate flutterfire_cli 1.5.0
+      - run: pod install --deployment
+        working-directory: ios
+      - run: flutter build ipa --release --no-codesign --no-pub
+      # A tar keeps the symlinks and file modes the artifact zip would lose.
+      - run: tar -czf Runner.xcarchive.tgz -C build/ios/archive Runner.xcarchive
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ios-unsigned
+          path: Runner.xcarchive.tgz
+          if-no-files-found: error
+          retention-days: 7
+
+  publish-android:
+    name: Google Play (internal testing)
+    needs: [check, build-android]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    environment: store-upload
+    permissions:
+      contents: read
+      id-token: write # Google sign-in without a stored key, and the attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: android-unsigned
+      - run: tool/ci/sign_aab.sh app-release.aab
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: app-release.aab
+      - id: google
+        uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.PLAY_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/androidpublisher
+          access_token_lifetime: 1200s
+          create_credentials_file: false
+      - run: python3 tool/ci/store.py play-upload app-release.aab "$VERSION"
+        env:
+          PLAY_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
+          VERSION: ${{ needs.check.outputs.version }}
+
+  publish-ios:
+    name: TestFlight
+    needs: [check, build-ios]
+    runs-on: xcode-27
+    timeout-minutes: 45
+    environment: store-upload
+    permissions:
+      contents: read
+      id-token: write # attestation
+      attestations: write
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ios-unsigned
+      - run: tar -xzf Runner.xcarchive.tgz
+      - run: tool/ci/export_ipa.sh Runner.xcarchive ipa
+        env:
+          DIST_CERT_P12_BASE64: ${{ secrets.IOS_DIST_CERT_P12_BASE64 }}
+          DIST_CERT_PASSWORD: ${{ secrets.IOS_DIST_CERT_PASSWORD }}
+          PROFILE_BASE64: ${{ secrets.IOS_PROFILE_BASE64 }}
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ipa/*.ipa
+      - name: Upload to App Store Connect
+        run: tool/ci/upload_ipa.sh ipa/*.ipa
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}

@@ -1,0 +1,27 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    # Lets a hijacked release be noticed before it is proposed here.
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ['*']
+  - package-ecosystem: pub
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      minor:
+        update-types: [minor, patch]
+  - package-ecosystem: gradle
+    directories: [/android, /packages/bg_camera/android]
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

@@ -1,0 +1,13 @@
+[extend]
+useDefault = true
+
+# Firebase client keys ship inside every copy of the app: they identify the
+# project and grant nothing by themselves.
+[[allowlists]]
+description = "Firebase client configuration"
+targetRules = ["gcp-api-key", "generic-api-key"]
+paths = [
+  '''android/app/google-services\.json$''',
+  '''ios/Runner/GoogleService-Info\.plist$''',
+  '''lib/firebase_options\.dart$''',
+]

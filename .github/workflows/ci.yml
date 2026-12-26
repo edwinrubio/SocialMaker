@@ -1,0 +1,82 @@
+# Every pull request and every push to main. Holds no secrets, so it is safe to
+# run on code from forks. release.yml calls it before building a release.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_call:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  flutter:
+    name: Analyze and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tool/ci/install_flutter.sh
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze --no-pub
+      - run: flutter test --no-pub
+      - run: flutter test
+        working-directory: packages/bg_camera
+      - run: flutter test
+        working-directory: packages/beauty_engine
+      - name: Test the store client
+        run: python3 -m unittest discover -s tool/ci -p '*_test.py'
+
+  android:
+    name: Android build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: tool/ci/install_flutter.sh
+      - run: flutter pub get --enforce-lockfile
+      # Also writes the Gradle wrapper, which is not in git.
+      - run: flutter build apk --debug --no-pub
+      - run: ./gradlew :bg_camera:testDebugUnitTest
+        working-directory: android
+
+  ios:
+    name: iOS build
+    runs-on: xcode-27
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: tool/ci/install_flutter.sh
+      - run: flutter pub get --enforce-lockfile
+      - run: tool/ci/seed_onnxruntime_pods.sh
+      - name: Skip the Crashlytics symbol upload
+        run: |
+          mkdir -p "$HOME/.pub-cache/bin"
+          printf '#!/bin/sh\nexit 0\n' > "$HOME/.pub-cache/bin/flutterfire"
+          chmod +x "$HOME/.pub-cache/bin/flutterfire"
+      - run: pod install --deployment
+        working-directory: ios
+      - run: flutter build ios --release --no-codesign --no-pub

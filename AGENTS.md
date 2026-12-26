@@ -22,7 +22,10 @@ quedan y cuáles se borran antes de exportar. Incluye un filtro de **reemplazo d
   - **Android (Kotlin):** CameraX + MediaPipe Tasks `ImageSegmenter` + OpenGL ES + MediaCodec /
     Media3 Transformer. minSdk 24.
 - **Base de datos / backend:** ninguno (todo local en el dispositivo).
-- **Deploy:** ninguno por ahora (builds locales a dispositivo).
+- **CI/CD:** GitHub Actions ([`.github/workflows/`](.github/workflows/)). Un tag `vX.Y.Z` sube a
+  prueba interna de Play y TestFlight; `promote.yml` (manual) publica en las tiendas. Los jobs
+  que compilan código de terceros nunca reciben secretos. Detalle en
+  [docs/store/README.md](docs/store/README.md).
 
 ## 3. Idioma
 
@@ -47,7 +50,9 @@ Commits). Docs de Hearness, planes y comunicación con el humano en **español**
   firma (Team, keystores, provisioning) sin aprobación.
 - Subir builds a App Store / Play Store / TestFlight solo cuando el usuario lo pida
   explícitamente; enviar a revisión de Apple o publicar en producción requiere su
-  confirmación aparte.
+  confirmación aparte. En GitHub Actions esa confirmación es la aprobación del humano en los
+  environments `store-upload` y `production`; un agente nunca la aprueba ni crea tags `v*` sin
+  que se lo pidan.
 - No agregar dependencias con licencia **GPL** (por eso no se usa ffmpeg-kit GPL).
 - No mandar video/audio del usuario a ningún servicio remoto: todo el procesamiento es local.
 
