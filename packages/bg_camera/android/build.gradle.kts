@@ -2,7 +2,7 @@ group = "com.edwinrubio.bg_camera"
 version = "1.0-SNAPSHOT"
 
 buildscript {
-    val kotlinVersion = "2.4.0"
+    val kotlinVersion = "2.5.0"
     repositories {
         google()
         mavenCentral()
