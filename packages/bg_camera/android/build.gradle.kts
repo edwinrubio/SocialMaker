@@ -91,7 +91,7 @@ dependencies {
     implementation("androidx.media3:media3-effect:$media3Version")
     implementation("androidx.media3:media3-common:$media3Version")
     implementation("androidx.exifinterface:exifinterface:1.4.1")
-    implementation("com.google.ai.edge.litert:litert:1.4.1")
+    implementation("com.google.ai.edge.litert:litert:2.5.0")
     // Hand landmarks for gesture control (Apache 2.0; CPU delegate).
     implementation("com.google.mediapipe:tasks-vision:0.10.35")
     testImplementation("org.jetbrains.kotlin:kotlin-test")
